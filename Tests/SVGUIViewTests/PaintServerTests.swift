@@ -85,4 +85,34 @@ struct PaintServerTests {
         + #"<rect width="20" height="20" fill="url(#p)"/>"#, x: 4, y: 4)
     #expect(scaled == [255, 0, 0, 255], "\(scaled)")
   }
+
+  /// Paint servers with the ID `p` that paint lime everywhere: gradients, and patterns drawn cell by cell on the
+  /// pixels, under a rotation, and by Core Graphics.
+  private nonisolated static let limePaints = [
+    #"<linearGradient id="p"><stop stop-color="lime"/><stop offset="1" stop-color="lime"/></linearGradient>"#,
+    #"<radialGradient id="p"><stop stop-color="lime"/><stop offset="1" stop-color="lime"/></radialGradient>"#,
+    #"<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="lime"/>"#
+      + "</pattern>",
+    #"<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">"#
+      + #"<rect width="20" height="20" fill="lime"/></pattern>"#,
+    #"<pattern id="p" width="0.1" height="0.1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="lime"/>"#
+      + "</pattern>",
+  ]
+
+  @Test("a gradient or a pattern fills by the fill rule", arguments: limePaints)
+  func fillRule(paint: String) async throws {
+    // A square with a square hole by evenodd, which nonzero fills, as both go the same way.
+    func middle(_ rule: String) async throws -> [UInt8] {
+      try await pixel(
+        paint + #"<path d="M0 0 H20 V20 H0 Z M5 5 H15 V15 H5 Z" fill="url(#p)" fill-rule="\#(rule)"/>"#, x: 10,
+        y: 10)
+    }
+    let evenOdd = try await middle("evenodd")
+    let nonZero = try await middle("nonzero")
+    let ring = try await pixel(
+      paint + #"<path d="M0 0 H20 V20 H0 Z M5 5 H15 V15 H5 Z" fill="url(#p)" fill-rule="evenodd"/>"#, x: 2, y: 2)
+    #expect(evenOdd[3] == 0, "\(evenOdd)")
+    #expect(nonZero == [0, 255, 0, 255], "\(nonZero)")
+    #expect(ring == [0, 255, 0, 255], "\(ring)")
+  }
 }

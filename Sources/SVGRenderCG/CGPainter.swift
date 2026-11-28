@@ -164,17 +164,19 @@ package struct CGPainter {
   private func paint(
     _ fill: FillPaint, path: CGPath, frame: CGRect, fillRule: CGPathDrawingMode, into graphics: CGContext
   ) async {
+    // The inside of a gradient or a pattern is clipped by the same rule.
+    let rule: CGPathFillRule = fillRule == .eoFill ? .evenOdd : .winding
     switch fill {
     case .color(let color):
       graphics.setFillColor(color)
     case .gradient(let gradient):
-      gradient?.paint(path, frame: frame, in: graphics)
+      gradient?.paint(path, fillRule: rule, frame: frame, in: graphics)
       return
     case .pattern(let pattern):
       guard let pattern else { return }
       graphics.saveGState()
       await inLayer(opacity: pattern.opacity, isNeeded: false, of: graphics) {
-        await paint(pattern, path: path, into: graphics)
+        await paint(pattern, path: path, fillRule: rule, into: graphics)
       }
       graphics.restoreGState()
       return
@@ -523,7 +525,7 @@ package struct CGPainter {
   // MARK: - Patterns
 
   /// Fills a path with a pattern.
-  private func paint(_ pattern: PatternPaint, path: CGPath, into graphics: CGContext) async {
+  private func paint(_ pattern: PatternPaint, path: CGPath, fillRule: CGPathFillRule, into graphics: CGContext) async {
     let tileScale = tileScale(of: pattern, path: path, in: graphics)
     guard
       let tile = CGContext.bitmap(size: pattern.tileSize, scale: tileScale, space: pattern.colorInterpolation.colorSpace)
@@ -564,12 +566,14 @@ package struct CGPainter {
       .translatedBy(x: pattern.origin.x, y: pattern.origin.y)
       .scaledBy(x: scaleX, y: scaleY)
       .concatenating(graphics.ctm)
-    if paintCells(of: tileImage, matrix: matrix, path: path, into: graphics) { return }
+    if paintCells(of: tileImage, matrix: matrix, path: path, fillRule: fillRule, into: graphics) { return }
     // Cells under a rotation or a skew are put side by side into one image, so that the edges between them aren't
     // antialiased, as a pattern of Core Graphics antialiases the edges of each cell. A pattern of Core Graphics also
     // handles a cell at the pixels of the device, so a cell much larger than what shows, such as the tile of a pattern
     // in a much enlarged space, can't be drawn that way.
-    if paintTransformedCells(of: tileImage, matrix: matrix, path: path, into: graphics) { return }
+    if paintTransformedCells(of: tileImage, matrix: matrix, path: path, fillRule: fillRule, into: graphics) {
+      return
+    }
     guard
       let cgPattern = CGPattern(
         info: Unmanaged.passRetained(tileImage).toOpaque(),
@@ -587,7 +591,7 @@ package struct CGPainter {
     graphics.addPath(path)
     graphics.setFillColorSpace(patternSpace)
     graphics.setFillPattern(cgPattern, colorComponents: &alpha)
-    graphics.drawPath(using: .fill)
+    graphics.drawPath(using: fillRule == .evenOdd ? .eoFill : .fill)
   }
 
   /// The pixels in a unit of the tile of a pattern that fills a path, from `bitmapScale(for:)`.
@@ -617,14 +621,16 @@ package struct CGPainter {
   /// where the drawing starts, so the cells of the same pattern could lie a pixel apart in a layer and in one bitmap.
   ///
   /// - Parameter matrix: The transform from the space of the pattern, the pixels of the tile, to the device.
-  private func paintCells(of tile: CGImage, matrix: CGAffineTransform, path: CGPath, into graphics: CGContext) -> Bool {
+  private func paintCells(
+    of tile: CGImage, matrix: CGAffineTransform, path: CGPath, fillRule: CGPathFillRule, into graphics: CGContext
+  ) -> Bool {
     let width = CGFloat(tile.width)
     let height = CGFloat(tile.height)
     guard matrix.b == 0, matrix.c == 0, abs(matrix.a) * width >= 1, abs(matrix.d) * height >= 1 else { return false }
     graphics.saveGState()
     defer { graphics.restoreGState() }
     graphics.addPath(path)
-    graphics.clip()
+    graphics.clip(using: fillRule)
     let visible = graphics.boundingBoxOfClipPath
     guard !visible.isEmpty else { return true }
     let visiblePixels = visible.applying(graphics.ctm)
@@ -701,7 +707,7 @@ package struct CGPainter {
   ///
   /// - Parameter matrix: The transform from the space of the pattern, the pixels of the tile, to the device.
   private func paintTransformedCells(
-    of tile: CGImage, matrix: CGAffineTransform, path: CGPath, into graphics: CGContext
+    of tile: CGImage, matrix: CGAffineTransform, path: CGPath, fillRule: CGPathFillRule, into graphics: CGContext
   ) -> Bool {
     let width = CGFloat(tile.width)
     let height = CGFloat(tile.height)
@@ -724,7 +730,7 @@ package struct CGPainter {
     graphics.saveGState()
     defer { graphics.restoreGState() }
     graphics.addPath(path)
-    graphics.clip()
+    graphics.clip(using: fillRule)
     graphics.concatenate(graphics.ctm.inverted())
     graphics.concatenate(matrix)
     if let context = CGContext.bitmap(

@@ -3,17 +3,17 @@ import Foundation
 import SVGCore
 
 extension GradientPaint {
-  /// Paints the inside of a path with the gradient, whose `objectBoundingBox` units are `frame`.
-  func paint(_ path: CGPath, frame: CGRect, in graphics: CGContext) {
+  /// Paints the inside of a path by the fill rule with the gradient, whose `objectBoundingBox` units are `frame`.
+  func paint(_ path: CGPath, fillRule: CGPathFillRule, frame: CGRect, in graphics: CGContext) {
     switch self {
-    case .linear(let gradient): gradient.paint(path, frame: frame, in: graphics)
-    case .radial(let gradient): gradient.paint(path, frame: frame, in: graphics)
+    case .linear(let gradient): gradient.paint(path, fillRule: fillRule, frame: frame, in: graphics)
+    case .radial(let gradient): gradient.paint(path, fillRule: fillRule, frame: frame, in: graphics)
     }
   }
 }
 
 extension LinearGradientPaint {
-  func paint(_ path: CGPath, frame units: CGRect, in graphics: CGContext) {
+  func paint(_ path: CGPath, fillRule: CGPathFillRule, frame units: CGRect, in graphics: CGContext) {
     let space = gradientSpace(colors: colors, interpolation: colorInterpolation)
     guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations) else {
       return
@@ -25,7 +25,7 @@ extension LinearGradientPaint {
     graphics.saveGState()
     defer { graphics.restoreGState() }
     graphics.addPath(path)
-    graphics.clip()
+    graphics.clip(using: fillRule)
     graphics.concatenate(transform)
 
     let start = CGPoint(x: x1, y: y1)
@@ -68,7 +68,7 @@ extension LinearGradientPaint {
 }
 
 extension RadialGradientPaint {
-  func paint(_ path: CGPath, frame: CGRect, in graphics: CGContext) {
+  func paint(_ path: CGPath, fillRule: CGPathFillRule, frame: CGRect, in graphics: CGContext) {
     let space = gradientSpace(colors: colors, interpolation: colorInterpolation)
     guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations) else {
       return
@@ -77,7 +77,7 @@ extension RadialGradientPaint {
     graphics.saveGState()
     defer { graphics.restoreGState() }
     graphics.addPath(path)
-    graphics.clip()
+    graphics.clip(using: fillRule)
     graphics.concatenate(transform)
     let center = CGPoint(x: cx, y: cy)
     let focus = CGPoint(x: fx, y: fy)
