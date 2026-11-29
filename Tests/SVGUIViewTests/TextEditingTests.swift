@@ -118,6 +118,25 @@ struct TextEditingTests {
     #expect(caret.range == 3..<3)
   }
 
+  @Test("the caret shows again after the keyboard begins, changes, and commits marked text")
+  func caretOfMarkedText() async throws {
+    let view = view(##"<text id="t" x="10" y="50">a</text>"##)
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    let display = try #require(view.textEditing?.display)
+    // UIKit deactivates the display of the caret right after the keyboard sets or commits marked text.
+    for change in [
+      { view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0)) },
+      { view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0)) },
+      { view.unmarkText() },
+    ] {
+      change()
+      display.isActivated = false
+      for _ in 0..<10 where !display.isActivated { await Task.yield() }
+      #expect(display.isActivated)
+    }
+  }
+
   @Test("the caret and the closest position are where the characters are, also on an empty line")
   func geometry() async throws {
     let view = view(##"<text id="t" x="10" y="50">ab</text>"##)
