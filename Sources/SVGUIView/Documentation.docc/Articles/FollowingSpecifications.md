@@ -97,6 +97,9 @@ without them:
 - The `FillPaint` and `StrokePaint` inputs of filter primitives.
 - SVG Tiny 1.2.
 - HTML inside `<foreignObject>`.
+- Wrapping text by `inline-size`, which browsers don't render either. A text
+  that a person types into with ``SVGDocument/Element/inlineSize`` has the lines
+  that it wraps into written as `<tspan>` elements, which every renderer draws.
 - The network, unless ``ExternalResources/allowingNetwork()`` allows it. By
   default, only `data:` URLs, references within the document, and the files
   that ``ExternalResources`` allows are loaded. `http` URLs are never read.
@@ -190,8 +193,7 @@ These features are planned, but not supported yet:
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
 - The `rect()`, `xywh()`, `path()` and `shape()` shapes of `clip-path`.
-- The `font` shorthand, and font features such as `font-variant` and
-  `font-stretch`.
+- Font features such as `font-variant` and `font-stretch`.
 - Synthetic bold and italic glyphs for fonts that don't have them.
 - Interpolating colors other than the legacy ones in Oklab.
 - Colors wider than Display P3.

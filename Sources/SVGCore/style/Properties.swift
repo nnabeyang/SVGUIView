@@ -711,6 +711,33 @@ enum VectorEffectProperty: StyleProperty {
   }
 }
 
+/// The width of the area that the lines of a text wrap in, which SVG 2 defines and isn't inherited.
+///
+/// SVGUIView doesn't wrap text by it, as browsers don't. Typing into a text with it writes the lines that wrap in it
+/// as elements, which every renderer draws.
+enum InlineSizeProperty: StyleProperty {
+  static let id = PropertyID.inlineSize
+  static let isInherited = false
+  static let initial = InlineSize.auto
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.inlineSize }
+
+  static func accepts(attributeOn name: SVGElementName) -> Bool {
+    name == .text
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> InlineSize? {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if (origin == .css ? text.lowercased() : text) == "auto" { return .auto }
+    // A negative length is invalid, and a math function is clamped at 0.
+    guard !text.hasPrefix("-") else { return nil }
+    return SVGLength(property: text, isNonNegative: true).map { .length($0) }
+  }
+
+  static func compute(_ size: InlineSize, in resolver: StyleResolver) -> InlineSize {
+    if case .length(let length) = size { .length(resolvingFontRelative(length, in: resolver)) } else { size }
+  }
+}
+
 enum ClipRuleProperty: StyleProperty {
   static let id = PropertyID.clipRule
   static let isInherited = true

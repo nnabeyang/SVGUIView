@@ -83,7 +83,7 @@ final class TextDemoModel {
   var outlined = true
   /// Whether the picture is narrower, which changes the size of the view.
   var isNarrow = false
-  var status = "Tap the picture to add text."
+  var status = "Tap to add text, or drag to add a box of text."
   /// The selected text, which the controls change.
   var element: SVGDocument.Element?
   /// Called after the style of the selected text changed, which moves its frame.
@@ -96,10 +96,13 @@ final class TextDemoModel {
     case added(SVGDocument.Element)
     /// The styled text of a text changed from the one before.
     case text(SVGDocument.Element, SVGStyledText)
+    /// The width that the lines of a text wrap in changed from the one before, which is `nil` for a text whose lines
+    /// don't wrap.
+    case width(SVGDocument.Element, CGFloat?)
 
     var element: SVGDocument.Element {
       switch self {
-      case .added(let element), .text(let element, _): element
+      case .added(let element), .text(let element, _), .width(let element, _): element
       }
     }
   }
@@ -122,6 +125,12 @@ final class TextDemoModel {
     canUndo = true
   }
 
+  /// Remembers a change of the width that the lines of a text wrap in, which undo puts back.
+  func registerUndo(of element: SVGDocument.Element, fromWidth oldWidth: CGFloat?) {
+    undoStack.append(.width(element, oldWidth))
+    canUndo = true
+  }
+
   /// Forgets the changes of a text that was removed, which undo can't put back.
   func forget(_ element: SVGDocument.Element) {
     undoStack.removeAll { $0.element == element }
@@ -136,6 +145,9 @@ final class TextDemoModel {
       removeText?(element)
     case .text(let element, let oldText):
       element.setStyledText(oldText)
+      styleDidChange?()
+    case .width(let element, let oldWidth):
+      element.inlineSize = oldWidth
       styleDidChange?()
     }
     canUndo = !undoStack.isEmpty
@@ -235,6 +247,31 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private let svgView: SVGUIView
   /// The frame of the selected text.
   private let frameLayer = CAShapeLayer()
+  /// The handle on the side of the frame of the selected text that changes the width that its lines wrap in.
+  private let handleLayer = CAShapeLayer()
+  /// The box that a finger draws across the picture to add a text whose lines wrap in its width.
+  private let boxLayer = CAShapeLayer()
+  /// The box of the text whose lines wrap in a width while it's edited, as wide as the width and as tall as its
+  /// lines, in the layer of the view, so that it moves with the view when the keyboard moves it.
+  private let editFrameLayer = CAShapeLayer()
+  /// Where the handle of the width is, in the coordinates of the canvas.
+  private var handlePoint: CGPoint?
+  /// The width that the lines of the selected text wrap in, or the width of its glyphs if they don't wrap, in its
+  /// user space.
+  private var currentWidth: CGFloat = 0
+  /// What the finger that drags does.
+  private enum Drag {
+    /// It moves the selected text.
+    case move
+    /// It draws a box to add a text in.
+    case box
+    /// It changes the width that the lines of the selected text wrap in, from the width when it began.
+    case width(start: CGFloat, old: CGFloat?)
+  }
+
+  private var drag = Drag.move
+  /// Whether the double tap that is recognized began on the handle of the width.
+  private var onHandle = false
   /// The placement of each text, which the gestures change.
   private var placements = [SVGDocument.Element: Placement]()
   /// The frame of the selected text in the coordinates of the canvas, which the gestures hit-test.
@@ -282,6 +319,22 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     frameLayer.strokeColor = UIColor.systemBlue.cgColor
     frameLayer.lineWidth = 1.5
     layer.addSublayer(frameLayer)
+    handleLayer.fillColor = UIColor.white.cgColor
+    handleLayer.strokeColor = UIColor.systemBlue.cgColor
+    handleLayer.lineWidth = 1.5
+    layer.addSublayer(handleLayer)
+    boxLayer.fillColor = nil
+    boxLayer.strokeColor = UIColor.systemBlue.cgColor
+    boxLayer.lineWidth = 1.5
+    boxLayer.lineDashPattern = [6, 4]
+    layer.addSublayer(boxLayer)
+    editFrameLayer.fillColor = nil
+    editFrameLayer.strokeColor = UIColor.systemBlue.cgColor
+    editFrameLayer.lineWidth = 1.5
+    editFrameLayer.lineDashPattern = [6, 4]
+    // Above the layers that the view draws the document in.
+    editFrameLayer.zPosition = 1
+    svgView.layer.addSublayer(editFrameLayer)
 
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
     doubleTap.numberOfTapsRequired = 2
@@ -297,6 +350,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     }
     model.styleDidChange = { [weak self] in
       self?.updateFrame()
+      self?.updateEditFrame()
       // Undo changes the text that is edited too.
       self?.showCount()
     }
@@ -335,11 +389,29 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     guard svgView.editedTextElement == nil else { return false }
     switch gesture {
     case is UIPanGestureRecognizer:
-      guard let selectedFrame, selectedFrame.contains(touch.location(in: self)) else { return false }
+      let location = touch.location(in: self)
       touchDown = touch.location(in: svgView)
+      if let handlePoint, let element = model.element, hypot(location.x - handlePoint.x, location.y - handlePoint.y) < 22 {
+        drag = .width(start: element.inlineSize ?? currentWidth, old: element.inlineSize)
+        return true
+      }
+      if let selectedFrame, selectedFrame.contains(location) {
+        drag = .move
+        return true
+      }
+      // With nothing selected, a drag across the picture draws a box to add a text in.
+      guard model.element == nil else { return false }
+      drag = .box
       return true
     case is UIRotationGestureRecognizer:
       return model.element != nil
+    case let tap as UITapGestureRecognizer where tap.numberOfTapsRequired == 2:
+      // A double tap on the handle of the width makes the lines of the text not wrap.
+      if let handlePoint {
+        let location = touch.location(in: self)
+        onHandle = hypot(location.x - handlePoint.x, location.y - handlePoint.y) < 22
+      }
+      return true
     default:
       return true
     }
@@ -354,9 +426,10 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
 
   /// The text at a point of the view: a `text` element, or the one of a line that a `tspan` element is.
   private func text(at point: CGPoint) async -> SVGDocument.Element? {
-    guard let hit = await svgView.document.element(at: point, tolerance: 8) else { return nil }
-    if hit.localName == "text" { return hit }
-    return hit.parent.flatMap { $0.localName == "text" ? $0 : nil }
+    // The hit is the text, or a tspan in it: a line, a run, or a line in a paragraph of a text that wraps.
+    var element = await svgView.document.element(at: point, tolerance: 8)
+    while let current = element, current.localName == "tspan" { element = current.parent }
+    return element?.localName == "text" ? element : nil
   }
 
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
@@ -382,6 +455,14 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
 
   @objc private func doubleTap(_ gesture: UITapGestureRecognizer) {
     let point = gesture.location(in: svgView)
+    if onHandle, let element = model.element {
+      onHandle = false
+      guard let old = element.inlineSize else { return }
+      element.inlineSize = nil
+      model.registerUndo(of: element, fromWidth: old)
+      updateFrame()
+      return
+    }
     Task {
       guard let text = await text(at: point) else { return }
       select(text)
@@ -391,6 +472,16 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   @objc private func pan(_ gesture: UIPanGestureRecognizer) {
+    switch drag {
+    case .box:
+      drawBox(gesture)
+      return
+    case .width(let start, let old):
+      changeWidth(gesture, from: start, old: old)
+      return
+    case .move:
+      break
+    }
     guard let element = model.element else { return }
     switch gesture.state {
     case .began:
@@ -404,6 +495,54 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       placement.offset = CGPoint(
         x: startPlacement.offset.x + translation.x / scale, y: startPlacement.offset.y + translation.y / scale)
       place(element, placement)
+    default:
+      break
+    }
+  }
+
+  /// Draws the box that the finger drags across, and adds a text whose lines wrap in its width where it ends.
+  private func drawBox(_ gesture: UIPanGestureRecognizer) {
+    let location = gesture.location(in: svgView)
+    let box = CGRect(
+      x: min(touchDown.x, location.x), y: min(touchDown.y, location.y), width: abs(location.x - touchDown.x),
+      height: abs(location.y - touchDown.y))
+    switch gesture.state {
+    case .changed:
+      boxLayer.path = CGPath(rect: svgView.convert(box, to: self), transform: nil)
+    case .ended:
+      boxLayer.path = nil
+      // A short drag adds no box.
+      guard box.width >= 30 else { return }
+      let anchor = model.anchor
+      let x = anchor == "middle" ? box.midX : anchor == "end" ? box.maxX : box.minX
+      Task {
+        // The first line is below the top of the box by about the ascent of the font.
+        let scale = documentScale()
+        let baseline = CGPoint(x: x, y: box.minY + 0.8 * CGFloat(model.fontSize) * scale)
+        await addText(at: baseline, width: box.width / scale)
+      }
+    default:
+      boxLayer.path = nil
+    }
+  }
+
+  /// Changes the width that the lines of the selected text wrap in, as the finger moves the handle along the text.
+  private func changeWidth(_ gesture: UIPanGestureRecognizer, from start: CGFloat, old: CGFloat?) {
+    guard let element = model.element else { return }
+    switch gesture.state {
+    case .changed:
+      let location = gesture.location(in: svgView)
+      let angle = (placements[element]?.angle ?? 0) * .pi / 180
+      // How far the finger moved along the text, in its user space.
+      let along = ((location.x - touchDown.x) * cos(angle) + (location.y - touchDown.y) * sin(angle)) / documentScale()
+      // The handle is on the side that moves: the right one, or the left one for text that ends at its x. Text
+      // centered on its x grows on both sides.
+      let anchor = element.attribute("text-anchor") ?? "start"
+      let change = anchor == "end" ? -along : anchor == "middle" ? 2 * along : along
+      element.inlineSize = max(20, start + change)
+      updateFrame()
+    case .ended:
+      if element.inlineSize != old { model.registerUndo(of: element, fromWidth: old) }
     default:
       break
     }
@@ -438,7 +577,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     updateFrame()
   }
 
-  private func addText(at point: CGPoint) async {
+  private func addText(at point: CGPoint, width: CGFloat? = nil) async {
     let document = svgView.document
     guard let root = document.rootElement, let transform = await root.transformToView() else { return }
     let location = point.applying(transform.inverted())
@@ -449,6 +588,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     model.registerAdding(text)
     select(text)
     model.applyStyle()
+    text.inlineSize = width
     await svgView.beginTextEditing(of: text)
   }
 
@@ -456,9 +596,9 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     model.element = element
     if let element {
       model.read(element)
-      model.status = "Drag the text, or turn it with two fingers. Tap it again to type."
+      model.status = "Drag or turn the text, drag the handle to wrap it, or tap it to type."
     } else {
-      model.status = "Tap the picture to add text, or a text to select it."
+      model.status = "Tap to add text, drag to add a box of text, or tap a text to select it."
     }
     updateFrame()
   }
@@ -468,6 +608,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private func updateFrame() {
     guard let element = model.element, svgView.editedTextElement == nil else {
       frameLayer.path = nil
+      handleLayer.path = nil
+      handlePoint = nil
       selectedFrame = nil
       return
     }
@@ -484,6 +626,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       // A text without characters, which undo can leave, has no frame.
       guard !element.textContent.isEmpty else {
         frameLayer.path = nil
+        handleLayer.path = nil
+        handlePoint = nil
         selectedFrame = nil
         return
       }
@@ -492,7 +636,21 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         placements[element] = Placement(center: CGPoint(x: box.midX, y: box.midY))
       }
       let margin: CGFloat = 6
-      let frame = glyphs.insetBy(dx: -margin, dy: -margin)
+      // The frame of a text whose lines wrap is as wide as the width that they wrap in, from where its anchor puts it.
+      var area = glyphs
+      let anchor = element.attribute("text-anchor") ?? "start"
+      if let width = element.inlineSize, let x = Double(element.attribute("x") ?? "") {
+        let left = anchor == "middle" ? x - width / 2 : anchor == "end" ? x - width : x
+        area = CGRect(x: left, y: glyphs.minY, width: width, height: glyphs.height)
+      }
+      currentWidth = element.inlineSize ?? glyphs.width
+      let frame = area.insetBy(dx: -margin, dy: -margin)
+      // The handle is beside the first line, so that it stays on the screen when the text is long.
+      let handle = CGPoint(x: anchor == "end" ? frame.minX : frame.maxX, y: min(frame.midY, frame.minY + 24))
+      let center = svgView.convert(handle.applying(transform), to: self)
+      handlePoint = center
+      handleLayer.path = CGPath(
+        ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12), transform: nil)
       let corners = [
         CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
         CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
@@ -524,10 +682,18 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       // The bottom of the edited text in the window, without the move. The caret and the lines of a turned text are
       // rectangles in a frame that their transforms turn into the coordinates of the view.
       let end = svgView.endOfDocument
+      let caret = svgView.selectedTextRange?.end ?? end
       var text = svgView.caretRect(for: end).applying(svgView.caretTransform(for: end))
       for rect in svgView.selectionRects(for: range) { text = text.union(rect.rect.applying(rect.transform)) }
-      let bottom = svgView.convert(text, to: nil).maxY - svgView.transform.ty
-      shift = min(0, keyboardTop - 16 - bottom)
+      let window = svgView.convert(text, to: nil).offsetBy(dx: 0, dy: -svgView.transform.ty)
+      shift = min(0, keyboardTop - 16 - window.maxY)
+      // A tall text, such as a box whose lines wrap, moves only as far as its top stays in the view, unless the caret
+      // would be under the keyboard.
+      let top = svgView.superview.map { $0.convert($0.bounds, to: nil).minY } ?? 0
+      let caretBottom =
+        svgView.convert(svgView.caretRect(for: caret).applying(svgView.caretTransform(for: caret)), to: nil).maxY
+        - svgView.transform.ty
+      shift = min(max(shift, min(top - window.minY, 0)), min(0, keyboardTop - 16 - caretBottom))
     }
     guard svgView.transform.ty != shift else { return }
     UIView.animate(withDuration: 0.25) {
@@ -541,9 +707,12 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     model.element = element
     model.read(element)
     frameLayer.path = nil
+    handleLayer.path = nil
+    handlePoint = nil
     selectedFrame = nil
     model.status = "Type. Tap outside the text to finish."
     avoidKeyboard()
+    updateEditFrame()
   }
 
   func svgView(
@@ -551,12 +720,55 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   ) {
     model.registerUndo(of: element, from: oldText)
     showCount()
+    updateEditFrame()
+  }
+
+  /// Draws the box of the edited text whose lines wrap in a width: as wide as the width, from where its anchor puts
+  /// it, and as tall as its lines, with its transform. A text whose lines don't wrap has no box.
+  private func updateEditFrame() {
+    guard let element = svgView.editedTextElement, element.inlineSize != nil else {
+      editFrameLayer.path = nil
+      return
+    }
+    Task {
+      guard let box = await element.boundingBox(), let transform = await element.transformToView(),
+        svgView.editedTextElement == element, let width = element.inlineSize,
+        let x = Double(element.attribute("x") ?? ""), let y = Double(element.attribute("y") ?? "")
+      else { return }
+      // The lines are as tall as the outlines of their glyphs, which leave the same room above and below them as the
+      // frame of the selected text does. A text of spaces has its bounding box, and an empty text is as tall as a
+      // line of capitals of its font.
+      let outlines = await element.path()?.boundingBoxOfPath ?? .null
+      guard svgView.editedTextElement == element else { return }
+      let glyphs = outlines.isNull || outlines.isEmpty ? box : outlines
+      let fontSize = CGFloat(Double(element.attribute("font-size") ?? "") ?? 16)
+      let lines =
+        glyphs.height > 0 ? (glyphs.minY, glyphs.maxY) : (CGFloat(y) - 0.72 * fontSize, CGFloat(y))
+      let anchor = element.attribute("text-anchor") ?? "start"
+      let left = anchor == "middle" ? x - width / 2 : anchor == "end" ? x - width : x
+      let frame = CGRect(x: left, y: lines.0, width: width, height: lines.1 - lines.0).insetBy(dx: -6, dy: -6)
+      let corners = [
+        CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+        CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
+      ].map { $0.applying(transform) }
+      let path = CGMutablePath()
+      path.addLines(between: corners)
+      path.closeSubpath()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      editFrameLayer.path = path
+      CATransaction.commit()
+    }
   }
 
   /// Shows how many characters and lines the edited text has, after it changed.
   private func showCount() {
-    guard let text = svgView.editedText else { return }
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
+    guard let text = svgView.editedText, let element = svgView.editedTextElement else { return }
+    // The paragraphs of a text that wraps have the lines that they wrap into.
+    let lines =
+      element.inlineSize == nil
+      ? text.split(separator: "\n", omittingEmptySubsequences: false).count
+      : element.children.reduce(0) { $0 + $1.children.count }
     model.status =
       "\(text.count) \(text.count == 1 ? "character" : "characters"), \(lines) \(lines == 1 ? "line" : "lines")"
     // A new line can go under the keyboard.
@@ -576,6 +788,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
+    editFrameLayer.path = nil
     // A text left empty is removed, and one with text stays selected.
     if element.textContent.isEmpty {
       element.remove()

@@ -11,7 +11,8 @@ public protocol SVGUIViewTextEditingDelegate: AnyObject {
   func svgViewDidBeginTextEditing(_ view: SVGUIView, element: SVGDocument.Element)
   /// The text of the element changed, from the text before it, which an app can register to undo.
   ///
-  /// The text is the one that ``SVGUIView/editedText`` gives, with a line feed between the lines. Characters that the
+  /// The text is the one that ``SVGUIView/editedText`` gives, with a line feed between the lines, and none where a
+  /// paragraph of a text with an ``SVGDocument/Element/inlineSize`` wraps into another line. Characters that the
   /// keyboard marks while they're composed, such as Japanese before it's converted, change the text once when
   /// they're committed.
   func svgView(_ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, from oldText: String)
@@ -323,6 +324,15 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     cachedLayout = nil
   }
 
+  /// The offsets where the lines start: after each line feed, and where a paragraph of a text that wraps in a width
+  /// wraps into another line.
+  var lineStarts: [Int] {
+    var starts = [0]
+    for (index, character) in text.enumerated() where character == "\n" { starts.append(index + 1) }
+    let wraps = StyledTextContent.wrapOffsets(of: element)
+    return wraps.isEmpty ? starts : Array(Set(starts + wraps)).sorted()
+  }
+
   func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
     guard let view else { return true }
     // A tap outside the text ends the editing, unless the delegate keeps it, as a tap outside a text view does. The
@@ -347,6 +357,9 @@ extension SVGUIView {
   }
 
   /// The text that a person types into, with a line feed between the lines, or `nil` if the view doesn't edit text.
+  ///
+  /// A text with an ``SVGDocument/Element/inlineSize`` has a line feed between its paragraphs, and none where a
+  /// paragraph wraps into another line.
   public var editedText: String? {
     textEditing.map { String($0.text) }
   }
@@ -565,15 +578,9 @@ extension SVGUIView {
       return (character.end, character.ascent, character.descent)
     }
     // An empty line is a line after the nearest line with a character, or the position of the text.
-    let line = text[..<offset].count(where: { $0 == "\n" })
+    let lineStarts = session.lineStarts
+    let line = lineStarts.lastIndex(where: { $0 <= offset }) ?? 0
     let lineHeight = 1.2 * fontSize
-    var lineStarts = [Int]()
-    var start = 0
-    for (index, character) in text.enumerated() where character == "\n" {
-      lineStarts.append(start)
-      start = index + 1
-    }
-    lineStarts.append(start)
     for (other, lineStart) in lineStarts.enumerated() where lineStart < text.count && text[lineStart] != "\n" {
       guard characters.indices.contains(rendered(lineStart)), let character = characters[rendered(lineStart)] else {
         continue
@@ -714,8 +721,7 @@ extension SVGUIView: UITextInput {
     case .up, .down:
       // The position in the line before or after, at the same column, or at the end of a shorter line.
       let text = session.text
-      var lineStarts = [0]
-      for (index, character) in text.enumerated() where character == "\n" { lineStarts.append(index + 1) }
+      let lineStarts = session.lineStarts
       guard let line = lineStarts.lastIndex(where: { $0 <= position.offset }) else { return nil }
       let column = position.offset - lineStarts[line]
       let target = line + (direction == .down ? offset : -offset)
@@ -816,11 +822,12 @@ extension SVGUIView: UITextInput {
     var rects = [TurnedRect]()
     var rendered = 0
     var line: [CGPoint]?
+    let wraps = Set(StyledTextContent.wrapOffsets(of: session.element))
     for (offset, character) in text.enumerated() {
-      if character == "\n" {
+      if character == "\n" || wraps.contains(offset) {
         if let current = line { rects.append(TurnedRect(around: current, angle: angle)) }
         line = nil
-        continue
+        if character == "\n" { continue }
       }
       defer { rendered += 1 }
       guard range.range.contains(offset), characters.indices.contains(rendered),

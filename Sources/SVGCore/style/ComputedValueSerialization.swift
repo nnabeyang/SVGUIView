@@ -92,6 +92,11 @@ extension ComputedStyle {
     case .isolation: isolation.rawValue
     case .maskType: maskType.rawValue
     case .vectorEffect: vectorEffect.rawValue
+    case .inlineSize:
+      switch inlineSize {
+      case .auto: "auto"
+      case .length(let length): CSSText.length(length)
+      }
     case .transform: CSSText.transform(transform)
     case .transformOrigin: "\(CSSText.length(transformOrigin.x)) \(CSSText.length(transformOrigin.y))"
     case .transformBox: transformBox.rawValue
