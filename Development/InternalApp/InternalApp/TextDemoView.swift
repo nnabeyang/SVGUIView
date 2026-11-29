@@ -735,10 +735,15 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         svgView.editedTextElement == element, let width = element.inlineSize,
         let x = Double(element.attribute("x") ?? ""), let y = Double(element.attribute("y") ?? "")
       else { return }
-      // An empty text is as tall as a line of its font.
+      // The lines are as tall as the outlines of their glyphs, which leave the same room above and below them as the
+      // frame of the selected text does. A text of spaces has its bounding box, and an empty text is as tall as a
+      // line of capitals of its font.
+      let outlines = await element.path()?.boundingBoxOfPath ?? .null
+      guard svgView.editedTextElement == element else { return }
+      let glyphs = outlines.isNull || outlines.isEmpty ? box : outlines
       let fontSize = CGFloat(Double(element.attribute("font-size") ?? "") ?? 16)
       let lines =
-        box.height > 0 ? (box.minY, box.maxY) : (CGFloat(y) - 0.8 * fontSize, CGFloat(y) + 0.4 * fontSize)
+        glyphs.height > 0 ? (glyphs.minY, glyphs.maxY) : (CGFloat(y) - 0.72 * fontSize, CGFloat(y))
       let anchor = element.attribute("text-anchor") ?? "start"
       let left = anchor == "middle" ? x - width / 2 : anchor == "end" ? x - width : x
       let frame = CGRect(x: left, y: lines.0, width: width, height: lines.1 - lines.0).insetBy(dx: -6, dy: -6)
