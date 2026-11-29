@@ -251,6 +251,9 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private let handleLayer = CAShapeLayer()
   /// The box that a finger draws across the picture to add a text whose lines wrap in its width.
   private let boxLayer = CAShapeLayer()
+  /// The box of the text whose lines wrap in a width while it's edited, as wide as the width and as tall as its
+  /// lines, in the layer of the view, so that it moves with the view when the keyboard moves it.
+  private let editFrameLayer = CAShapeLayer()
   /// Where the handle of the width is, in the coordinates of the canvas.
   private var handlePoint: CGPoint?
   /// The width that the lines of the selected text wrap in, or the width of its glyphs if they don't wrap, in its
@@ -325,6 +328,13 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     boxLayer.lineWidth = 1.5
     boxLayer.lineDashPattern = [6, 4]
     layer.addSublayer(boxLayer)
+    editFrameLayer.fillColor = nil
+    editFrameLayer.strokeColor = UIColor.systemBlue.cgColor
+    editFrameLayer.lineWidth = 1.5
+    editFrameLayer.lineDashPattern = [6, 4]
+    // Above the layers that the view draws the document in.
+    editFrameLayer.zPosition = 1
+    svgView.layer.addSublayer(editFrameLayer)
 
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
     doubleTap.numberOfTapsRequired = 2
@@ -340,6 +350,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     }
     model.styleDidChange = { [weak self] in
       self?.updateFrame()
+      self?.updateEditFrame()
       // Undo changes the text that is edited too.
       self?.showCount()
     }
@@ -701,6 +712,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     selectedFrame = nil
     model.status = "Type. Tap outside the text to finish."
     avoidKeyboard()
+    updateEditFrame()
   }
 
   func svgView(
@@ -708,6 +720,40 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   ) {
     model.registerUndo(of: element, from: oldText)
     showCount()
+    updateEditFrame()
+  }
+
+  /// Draws the box of the edited text whose lines wrap in a width: as wide as the width, from where its anchor puts
+  /// it, and as tall as its lines, with its transform. A text whose lines don't wrap has no box.
+  private func updateEditFrame() {
+    guard let element = svgView.editedTextElement, element.inlineSize != nil else {
+      editFrameLayer.path = nil
+      return
+    }
+    Task {
+      guard let box = await element.boundingBox(), let transform = await element.transformToView(),
+        svgView.editedTextElement == element, let width = element.inlineSize,
+        let x = Double(element.attribute("x") ?? ""), let y = Double(element.attribute("y") ?? "")
+      else { return }
+      // An empty text is as tall as a line of its font.
+      let fontSize = CGFloat(Double(element.attribute("font-size") ?? "") ?? 16)
+      let lines =
+        box.height > 0 ? (box.minY, box.maxY) : (CGFloat(y) - 0.8 * fontSize, CGFloat(y) + 0.4 * fontSize)
+      let anchor = element.attribute("text-anchor") ?? "start"
+      let left = anchor == "middle" ? x - width / 2 : anchor == "end" ? x - width : x
+      let frame = CGRect(x: left, y: lines.0, width: width, height: lines.1 - lines.0).insetBy(dx: -6, dy: -6)
+      let corners = [
+        CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+        CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
+      ].map { $0.applying(transform) }
+      let path = CGMutablePath()
+      path.addLines(between: corners)
+      path.closeSubpath()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      editFrameLayer.path = path
+      CATransaction.commit()
+    }
   }
 
   /// Shows how many characters and lines the edited text has, after it changed.
@@ -737,6 +783,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
+    editFrameLayer.path = nil
     // A text left empty is removed, and one with text stays selected.
     if element.textContent.isEmpty {
       element.remove()
