@@ -315,6 +315,49 @@ attributes of its runs as an ``SVGStyledText``, and
 edits text wraps an ``SVGUIView/SVGUIView`` in a `UIViewRepresentable` of its
 own.
 
+### Wrapping the lines of a box of text
+
+A text with a width, which ``SVGDocument/Element/inlineSize`` sets as its
+`inline-size`, wraps its lines in the width as a person types, as the boxes of
+text of editing apps do. A line feed that the person types starts a paragraph,
+and each paragraph wraps into lines at the places where Unicode allows a line
+break. A word that is wider than the width breaks between its characters.
+
+```swift
+@objc func addBox(_ gesture: UIPanGestureRecognizer) {
+  // ... the box that the finger drew, in the user space of the document
+  let text = svgView.document.createElement("text")
+  text.setAttribute("x", to: "\(box.minX)")
+  text.setAttribute("y", to: "\(box.minY + 30)")
+  try? svgView.document.rootElement?.append(text)
+  text.inlineSize = box.width
+  Task { await svgView.beginTextEditing(of: text) }
+}
+```
+
+Browsers don't wrap text by `inline-size`, which SVG 2 defines, and SVGUIView
+doesn't either, so the lines are written as elements, which every renderer
+draws: each paragraph is a `<tspan>` element without position attributes, and
+the lines that it wraps into are `<tspan>` elements in it, each with `x` and
+`dy`. The space where a line wraps stays at the end of the line.
+
+```xml
+<text x="10" y="40" style="inline-size:150px" xml:space="preserve">
+  <tspan><tspan x="10" dy="0">The quick brown </tspan><tspan x="10" dy="1.2em">fox</tspan></tspan>
+  <tspan><tspan x="10" dy="1.2em">A second paragraph</tspan></tspan>
+</text>
+```
+
+The text that the view edits, ``SVGDocument/Element/styledText`` and the text
+that the delegate gives have a line feed between the paragraphs, and none
+where a paragraph wraps, so undoing a change wraps the paragraphs again.
+Setting the width again wraps the lines in the new width, and setting `nil`
+makes each paragraph one line. An app that lets a person change the width,
+such as with a handle on the side of the box, keeps the width before the change
+to undo it. The view that shows the document measures the characters to wrap
+them, so a text that no view shows has each paragraph as one line until it's
+written again in a view.
+
 ### Measuring shapes
 
 An app places things along a shape, or lets a finger slide along it, with

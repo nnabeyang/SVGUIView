@@ -116,6 +116,12 @@ package enum VectorEffect: String, CaseIterable, Sendable {
   case nonScalingStroke = "non-scaling-stroke"
 }
 
+/// The width of the area that the lines of a text wrap in, or `auto` for a text whose lines don't wrap.
+enum InlineSize: Equatable, Sendable {
+  case auto
+  case length(SVGLength)
+}
+
 /// Whether a mask masks with the luminance or the alpha of its content.
 package enum MaskType: String, CaseIterable, Sendable {
   case luminance, alpha

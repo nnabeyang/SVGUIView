@@ -136,12 +136,54 @@ enum StyledTextContent {
     return runs
   }
 
+  /// Whether an element is the `tspan` of a paragraph of a text that wraps: one without position attributes, whose
+  /// children are the lines that the paragraph wraps into.
+  private static func isParagraph(_ element: SVGDocument.Element, lineAttribute: String) -> Bool {
+    let children = element.children
+    return element.localName == "tspan" && !children.isEmpty
+      && element.attributes.keys.allSatisfy { !positionAttributes.contains($0) }
+      && children.allSatisfy { isLine($0, lineAttribute: lineAttribute) }
+  }
+
+  /// The paragraphs of a text that wraps, or `nil` if its children aren't paragraphs.
+  private static func paragraphs(of text: SVGDocument.Element) -> [SVGDocument.Element]? {
+    let children = text.children
+    let lineAttribute = lineAttribute(of: text)
+    guard !children.isEmpty, children.allSatisfy({ isParagraph($0, lineAttribute: lineAttribute) }) else { return nil }
+    return children
+  }
+
+  /// The offsets in the text where the lines that a paragraph wraps into start, after the first line of each
+  /// paragraph. The text has a line feed between the paragraphs and none where a paragraph wraps.
+  static func wrapOffsets(of text: SVGDocument.Element) -> [Int] {
+    guard let paragraphs = paragraphs(of: text) else { return [] }
+    var offsets = [Int]()
+    var offset = 0
+    for (index, paragraph) in paragraphs.enumerated() {
+      if index > 0 { offset += 1 }
+      for (line, element) in paragraph.children.enumerated() {
+        if line > 0 { offsets.append(offset) }
+        offset += element.textContent.count
+      }
+    }
+    return offsets
+  }
+
   /// The styled text of a `text` element, or `nil` if it isn't one line of character data and run `tspan` elements,
-  /// or lines of them.
+  /// lines of them, or paragraphs of such lines.
   static func read(_ text: SVGDocument.Element) -> SVGStyledText? {
     guard text.localName == "text" else { return nil }
     let children = text.children
     let lineAttribute = lineAttribute(of: text)
+    if let paragraphs = paragraphs(of: text) {
+      // The lines that a paragraph wraps into are one line of the text.
+      var runs = [SVGStyledText.Run]()
+      for (index, paragraph) in paragraphs.enumerated() {
+        if index > 0 { runs.append(SVGStyledText.Run("\n")) }
+        for line in paragraph.children { runs += Self.runs(of: line) }
+      }
+      return SVGStyledText(runs: runs)
+    }
     if !children.isEmpty, children.allSatisfy({ isLine($0, lineAttribute: lineAttribute) }) {
       // The character data between the lines isn't part of the text.
       var runs = [SVGStyledText.Run]()
@@ -159,6 +201,10 @@ enum StyledTextContent {
   /// the runs that have attributes as `tspan` elements in the line. The elements of the lines and of the runs that
   /// are there are kept where they're written the same, so that typing changes only the character data.
   static func write(_ styled: SVGStyledText, into text: SVGDocument.Element) {
+    if let width = inlineSize(of: text) {
+      writeWrapped(styled, width: width, into: text)
+      return
+    }
     let lines = styled.lines
     let lineAttribute = lineAttribute(of: text)
     guard lines.count > 1 else {
@@ -189,6 +235,120 @@ enum StyledTextContent {
     }
     for (line, runs) in zip(children, lines) {
       write(runs, into: line)
+    }
+  }
+
+  // MARK: - Wrapping
+
+  /// The width that the lines of a text wrap in, in its user space, or `nil` if its `inline-size` is `auto`.
+  static func inlineSize(of text: SVGDocument.Element) -> CGFloat? {
+    guard let value = text.computedStyle.property("inline-size"), value.hasSuffix("px"),
+      let width = Double(value.dropLast(2)), width > 0
+    else { return nil }
+    return CGFloat(width)
+  }
+
+  /// The attribute that moves each line after the first one, and its value: `dy` for horizontal lines, and `dx` for
+  /// vertical ones, which go to the left in `vertical-rl`.
+  private static func lineAdvance(of text: SVGDocument.Element) -> (name: String, value: String) {
+    guard isVertical(text) else { return ("dy", "1.2em") }
+    return (text.computedStyle.property("writing-mode") ?? "") == "vertical-rl" ? ("dx", "-1.2em") : ("dx", "1.2em")
+  }
+
+  /// The first number of the line attribute of a text, where its lines start.
+  private static func lineStart(of text: SVGDocument.Element) -> String {
+    text.attribute(lineAttribute(of: text))?.split(whereSeparator: { $0 == " " || $0 == "," }).first
+      .map(String.init) ?? "0"
+  }
+
+  /// Writes the paragraphs of styled text into a text that wraps in a width: each paragraph as a `tspan` element, with
+  /// the lines that it wraps into as line `tspan` elements in it. The lines are found where the characters are when
+  /// each paragraph is one line, so the view that shows the document measures them. Without a view, each paragraph
+  /// is one line.
+  private static func writeWrapped(_ styled: SVGStyledText, width: CGFloat, into text: SVGDocument.Element) {
+    // The spaces at the ends of the lines are kept, so that the lines of a paragraph join into its characters.
+    if text.attribute("xml:space") != "preserve" { text.setAttribute("xml:space", to: "preserve") }
+    let paragraphs = styled.lines
+    writeParagraphs(paragraphs.map { [$0] }, into: text)
+    guard let view = text.document.host as? SVGUIView,
+      let measured = view.editedCharacterGeometry(of: text.id)
+    else { return }
+    let characters = paragraphs.map { runs in Array(runs.map(\.text).joined()) }
+    // The rendered characters are the characters without the line feeds, when the spaces are kept.
+    guard measured.text == Array(characters.joined()), measured.characters.count == measured.text.count else { return }
+    let isVertical = isVertical(text)
+    var rendered = 0
+    var wrapped = [[[SVGStyledText.Run]]]()
+    for (runs, characters) in zip(paragraphs, characters) {
+      let advances = characters.indices.map { index -> CGFloat in
+        guard let geometry = measured.characters[rendered + index] else { return 0 }
+        return isVertical ? abs(geometry.end.y - geometry.start.y) : abs(geometry.end.x - geometry.start.x)
+      }
+      rendered += characters.count
+      let breaks = TextWrapping.breaks(of: characters, advances: advances, width: width)
+      wrapped.append(split(runs, at: breaks))
+    }
+    if wrapped.contains(where: { $0.count > 1 }) {
+      writeParagraphs(wrapped, into: text)
+    }
+  }
+
+  /// The runs of a paragraph, split into lines at offsets of its characters.
+  private static func split(_ runs: [SVGStyledText.Run], at breaks: [Int]) -> [[SVGStyledText.Run]] {
+    var lines: [[SVGStyledText.Run]] = [[]]
+    var offset = 0
+    var breaks = breaks[...]
+    for run in runs {
+      var text = run.text[...]
+      while let next = breaks.first, next < offset + text.count {
+        let head = text.prefix(next - offset)
+        if !head.isEmpty { lines[lines.count - 1].append(SVGStyledText.Run(String(head), attributes: run.attributes)) }
+        lines.append([])
+        text = text.dropFirst(head.count)
+        offset = next
+        breaks = breaks.dropFirst()
+      }
+      if !text.isEmpty { lines[lines.count - 1].append(SVGStyledText.Run(String(text), attributes: run.attributes)) }
+      offset += text.count
+    }
+    return lines
+  }
+
+  /// Writes paragraphs of lines into a text, keeping the elements of the paragraphs and of the lines that are there
+  /// where there are as many as before, so that typing changes only the character data where no line wraps anew.
+  private static func writeParagraphs(_ paragraphs: [[[SVGStyledText.Run]]], into text: SVGDocument.Element) {
+    let lineAttribute = lineAttribute(of: text)
+    let advance = lineAdvance(of: text)
+    var existing = Self.paragraphs(of: text)
+    if existing?.count != paragraphs.count
+      || zip(existing ?? [], paragraphs).contains(where: { $0.children.count != $1.count })
+    {
+      let start = lineStart(of: text)
+      text.textContent = ""
+      existing = paragraphs.enumerated().map { index, lines in
+        let paragraph = text.document.createElement("tspan")
+        for line in lines.indices {
+          let tspan = text.document.createElement("tspan")
+          tspan.setAttribute(lineAttribute, to: start)
+          tspan.setAttribute(advance.name, to: index == 0 && line == 0 ? "0" : advance.value)
+          try? paragraph.append(tspan)
+        }
+        try? text.append(paragraph)
+        return paragraph
+      }
+    }
+    // Character data between the paragraphs and the lines would be rendered with the spaces kept.
+    if text.characterData.contains(where: { !$0.isEmpty }) {
+      text.characterData = Array(repeating: "", count: paragraphs.count + 1)
+    }
+    for (paragraph, lines) in zip(existing ?? [], paragraphs) {
+      let elements = paragraph.children
+      if paragraph.characterData.contains(where: { !$0.isEmpty }) {
+        paragraph.characterData = Array(repeating: "", count: elements.count + 1)
+      }
+      for (element, runs) in zip(elements, lines) {
+        write(runs, into: element)
+      }
     }
   }
 
@@ -264,5 +424,47 @@ extension SVGDocument.Element {
     guard localName == "text" else { return }
     StyledTextContent.write(text, into: self)
     (document.host as? SVGUIView)?.textDidChange(of: self)
+  }
+
+  /// The width that the lines of a `text` element wrap in, in its user
+  /// space, or `nil` if they don't wrap, which is its `inline-size`.
+  ///
+  /// Setting it writes the width as the `inline-size` property of the
+  /// `style` attribute, and writes the lines that each paragraph wraps
+  /// into as `tspan` elements, as typing into the text writes them: each
+  /// paragraph is a `tspan` element, with the lines in it. The paragraphs
+  /// are what a line feed separates in ``styledText``, which doesn't have the
+  /// lines that a paragraph wraps into. Setting `nil` removes the width and
+  /// writes each paragraph as one line. It does nothing for an element other
+  /// than a `text` element whose ``styledText`` isn't `nil`.
+  ///
+  /// SVGUIView, like browsers, doesn't wrap text by `inline-size`, which SVG 2
+  /// defines, so the lines are written as elements, which every renderer
+  /// draws. The view that shows the document measures the characters to
+  /// wrap them, so a text that no view shows has each paragraph as one line
+  /// until it's written again in a view.
+  ///
+  /// ```swift
+  /// // A box of text 200 wide, whose lines wrap as a person types.
+  /// let text = document.createElement("text")
+  /// text.setAttribute("x", to: "20")
+  /// text.setAttribute("y", to: "40")
+  /// try document.rootElement?.append(text)
+  /// text.inlineSize = 200
+  /// view.beginTextEditing(of: text)
+  /// ```
+  public var inlineSize: CGFloat? {
+    get { localName == "text" ? StyledTextContent.inlineSize(of: self) : nil }
+    nonmutating set {
+      guard localName == "text", let styled = styledText else { return }
+      if let newValue, newValue > 0 {
+        let number = newValue.rounded() == newValue ? String(Int(newValue)) : String(Double(newValue))
+        style.setProperty("inline-size", to: number + "px")
+      } else {
+        style.removeProperty("inline-size")
+      }
+      StyledTextContent.write(styled, into: self)
+      (document.host as? SVGUIView)?.textDidChange(of: self)
+    }
   }
 }

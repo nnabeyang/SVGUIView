@@ -54,6 +54,7 @@ enum PropertyID: String, CaseIterable, Sendable {
   case isolation
   case maskType = "mask-type"
   case vectorEffect = "vector-effect"
+  case inlineSize = "inline-size"
   case transform
   case transformOrigin = "transform-origin"
   case transformBox = "transform-box"
@@ -147,6 +148,7 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .isolation: visitor.visit(IsolationProperty.self)
     case .maskType: visitor.visit(MaskTypeProperty.self)
     case .vectorEffect: visitor.visit(VectorEffectProperty.self)
+    case .inlineSize: visitor.visit(InlineSizeProperty.self)
     case .transform: visitor.visit(TransformProperty.self)
     case .transformOrigin: visitor.visit(TransformOriginProperty.self)
     case .transformBox: visitor.visit(TransformBoxProperty.self)
@@ -291,13 +293,18 @@ struct ComputedStyle: Sendable, Equatable {
   /// The transform that SMIL `<animateMotion>` elements add after `transform`, which isn't a property.
   var motion: CGAffineTransform {
     get { rareValues?.motion ?? .identity }
-    set { setRareValues(motion: newValue, customProperties: customProperties) }
+    set { setRareValues(motion: newValue, customProperties: customProperties, inlineSize: inlineSize) }
   }
   /// The values of the custom properties by their names, with their `var()` substituted, which every element
   /// inherits. A custom property without a value has the guaranteed-invalid value of CSS Variables 1.
   var customProperties: [String: String] {
     get { rareValues?.customProperties ?? [:] }
-    set { setRareValues(motion: motion, customProperties: newValue) }
+    set { setRareValues(motion: motion, customProperties: newValue, inlineSize: inlineSize) }
+  }
+  /// The width that the lines of a text wrap in, which only the texts of editing apps have.
+  var inlineSize: InlineSize {
+    get { rareValues?.inlineSize ?? InlineSizeProperty.initial }
+    set { setRareValues(motion: motion, customProperties: customProperties, inlineSize: newValue) }
   }
   /// The values that few elements have, apart from the others, or `nil` if the element has none of them. A style is
   /// copied often, and each byte that it holds makes the copies longer, so these values are kept out of it.
@@ -307,21 +314,27 @@ struct ComputedStyle: Sendable, Equatable {
   private final class RareValues: Sendable, Equatable {
     let motion: CGAffineTransform
     let customProperties: [String: String]
+    let inlineSize: InlineSize
 
-    init(motion: CGAffineTransform, customProperties: [String: String]) {
+    init(motion: CGAffineTransform, customProperties: [String: String], inlineSize: InlineSize) {
       self.motion = motion
       self.customProperties = customProperties
+      self.inlineSize = inlineSize
     }
 
     static func == (lhs: RareValues, rhs: RareValues) -> Bool {
-      lhs === rhs || (lhs.motion == rhs.motion && lhs.customProperties == rhs.customProperties)
+      lhs === rhs
+        || (lhs.motion == rhs.motion && lhs.customProperties == rhs.customProperties
+          && lhs.inlineSize == rhs.inlineSize)
     }
   }
 
-  private mutating func setRareValues(motion: CGAffineTransform, customProperties: [String: String]) {
+  private mutating func setRareValues(
+    motion: CGAffineTransform, customProperties: [String: String], inlineSize: InlineSize
+  ) {
     rareValues =
-      motion == .identity && customProperties.isEmpty
-      ? nil : RareValues(motion: motion, customProperties: customProperties)
+      motion == .identity && customProperties.isEmpty && inlineSize == .auto
+      ? nil : RareValues(motion: motion, customProperties: customProperties, inlineSize: inlineSize)
   }
 
   /// The initial value of every property, which is the style of the parent of the root element.
