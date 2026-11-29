@@ -1393,9 +1393,11 @@ extension SVGDocument {
       return range.lowerBound + Int((progress * CGFloat(range.count)).rounded())
     }
 
-    /// A line across the text at a position between the characters, as tall
-    /// as their cells, where an app draws a caret, or `nil` for text without
-    /// rendered characters.
+    /// A line across the text at a position between the characters, from
+    /// the ascent to the descent of their fonts, where an app draws a caret,
+    /// or `nil` for text without rendered characters. It doesn't go down by
+    /// the leading below the descent, which the cells of the characters
+    /// have, as the caret of a text view doesn't.
     ///
     /// The line is at the start of the character after the position, or at
     /// the end of the last character, in the user space of the text.
@@ -1466,7 +1468,8 @@ extension SVGDocument {
     public let isRendered: Bool
     /// The corners of the cell, in order around it.
     let corners: [CGPoint]
-    /// How far the top and the bottom of the cell are from the baseline.
+    /// How far the ascent and the descent of the font are from the baseline,
+    /// which a caret goes between.
     let ascent: CGPoint
     let descent: CGPoint
 

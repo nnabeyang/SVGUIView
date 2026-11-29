@@ -414,6 +414,28 @@ struct TextEditingTests {
     #expect((view.selectedTextRange as? TextEditingRange)?.range == 0..<2)
   }
 
+  @Test("the caret and the selection of characters of a font with a large leading don't go down by the leading")
+  func leading() async throws {
+    // Japanese characters are in Hiragino, whose leading is half of its size, in place of Helvetica.
+    let view = view(##"<text id="t" x="10" y="100"></text>"##)
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.insertText("こんにちは")
+    let caret = view.caretRect(for: view.endOfDocument)
+    #expect(caret.height < 1.2 * 40)
+    let outlines = try #require(await text.path()).boundingBoxOfPath
+    #expect(abs(caret.maxY - outlines.maxY) < 0.2 * 40)
+    let all = try #require(view.textRange(from: view.beginningOfDocument, to: view.endOfDocument))
+    let rects = view.selectionRects(for: all)
+    #expect(rects.count == 1)
+    #expect(abs(rects[0].rect.height - caret.height) < 1)
+    // The cells of the characters, which the bounding box of the text has, still go down by the leading.
+    let layout = try #require(await text.textLayout())
+    #expect(layout.characters[0].extent.height > 1.3 * 40)
+    let line = try #require(layout.caretPath(at: 5)).boundingBoxOfPath
+    #expect(abs(line.height - caret.height) < 1)
+  }
+
   @Test("the typed text renders as the same text written in the document")
   func rendering() async throws {
     let typed = view(##"<text id="t" x="10" y="50"></text>"##)

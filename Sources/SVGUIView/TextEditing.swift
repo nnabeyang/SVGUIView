@@ -833,7 +833,7 @@ extension SVGUIView: UITextInput {
       guard range.range.contains(offset), characters.indices.contains(rendered),
         let geometry = characters[rendered]
       else { continue }
-      line = (line ?? []) + geometry.corners.map { $0.applying(session.transform) }
+      line = (line ?? []) + geometry.textCorners.map { $0.applying(session.transform) }
     }
     if let current = line { rects.append(TurnedRect(around: current, angle: angle)) }
     return rects.enumerated().map { index, rect in

@@ -108,9 +108,13 @@ package struct CharacterGeometry: Sendable, Equatable {
   /// The angle of the direction of the advance of the character, or of its outline where it stands upright in
   /// vertical text, in radians.
   package let angle: CGFloat
-  /// How far the top of the cell is from the baseline, across the line, which a caret goes up to.
+  /// The corners of the character from the ascent to the descent of its font, without the leading below the
+  /// descent that the cell has, in order around it, which the selection of a text that a person edits covers.
+  package let textCorners: [CGPoint]
+  /// How far the ascent of the font is from the baseline, across the line, which a caret goes up to.
   package let ascent: CGPoint
-  /// How far the bottom of the cell is from the baseline, across the line, which a caret goes down to.
+  /// How far the descent of the font is from the baseline, across the line, which a caret goes down to. A caret
+  /// doesn't go down by the leading, as the caret of a text view doesn't.
   package let descent: CGPoint
 }
 
@@ -263,9 +267,10 @@ struct TextPathLayout {
 struct TextLayout {
   /// The glyphs, in the order of the line.
   let glyphs: [PlacedGlyph]
-  /// The metrics of the fonts of each element: the largest ascent, and the largest descent with the leading, in the
-  /// coordinates of the line, which the bounds of its glyphs have.
-  private let metrics: [Int: (ascent: CGFloat, descent: CGFloat)]
+  /// The metrics of the fonts of each element: the largest ascent, the largest descent with the leading, which the
+  /// bounds of its glyphs have, and the largest descent without it, which a caret goes down to, in the coordinates
+  /// of the line.
+  private let metrics: [Int: (ascent: CGFloat, descent: CGFloat, textDescent: CGFloat)]
   /// The bounds of text without glyphs, at the current text position.
   private let emptyFrame: CGRect
   /// The characters whose glyphs aren't placed, because their middles aren't on their paths. The other characters
@@ -308,7 +313,7 @@ struct TextLayout {
       var isUpright = false
     }
     var lineGlyphs = [LineGlyph]()
-    var metrics = [Int: (ascent: CGFloat, descent: CGFloat)]()
+    var metrics = [Int: (ascent: CGFloat, descent: CGFloat, textDescent: CGFloat)]()
     // How far each combining mark that an element splits off is moved, and how far the glyphs after the marks move,
     // in the coordinates of the line.
     var markShifts = [Int: CGFloat]()
@@ -341,8 +346,12 @@ struct TextLayout {
             font: run.font, glyph: run.glyphs[index], position: run.positions[index], advance: advance,
             character: character, isRightToLeft: run.isRightToLeft, inlineStart: start, inlineAdvance: advance))
         let owner = characters[character].owner
-        let current = metrics[owner] ?? (0, 0)
-        metrics[owner] = (max(current.ascent, run.ascent), max(current.descent, run.descent))
+        // The bounds of a line go down by the leading below the descent, and a caret goes down to the descent.
+        let current = metrics[owner] ?? (0, 0, 0)
+        metrics[owner] = (
+          max(current.ascent, run.ascent), max(current.descent, run.descent + run.leading),
+          max(current.textDescent, run.descent)
+        )
       }
     }
     if isVertical {
@@ -766,7 +775,7 @@ struct TextLayout {
         }
         continue
       }
-      let (ascent, descent) = metrics[first.owner] ?? (0, 0)
+      let (ascent, descent, textDescent) = metrics[first.owner] ?? (0, 0, 0)
       func point(_ glyph: PlacedGlyph, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
         let point = CGPoint(x: x, y: y)
         return glyph.warp?.point(point) ?? point.applying(glyph.transform)
@@ -798,13 +807,16 @@ struct TextLayout {
         point(first, 0, -descent), point(last, last.advance, -descent), point(last, last.advance, ascent),
         point(first, 0, ascent),
       ]
+      let textCorners = [
+        point(first, 0, -textDescent), point(last, last.advance, -textDescent), corners[2], corners[3],
+      ]
       let axis = direction(of: first.outline ?? first.transform)
-      // The caret goes from the bottom to the top of the cell, across the line from the start of the character.
+      // The caret goes from the descent to the ascent of the font, across the line from the start of the character.
       let origin = aligned(point(first, 0, 0))
       let top = point(first, 0, ascent)
-      let bottom = point(first, 0, -descent)
+      let bottom = point(first, 0, -textDescent)
       result[index] = CharacterGeometry(
-        start: start, end: end, corners: corners, angle: atan2(axis.y, axis.x),
+        start: start, end: end, corners: corners, angle: atan2(axis.y, axis.x), textCorners: textCorners,
         ascent: CGPoint(x: top.x - origin.x, y: top.y - origin.y),
         descent: CGPoint(x: bottom.x - origin.x, y: bottom.y - origin.y))
     }
@@ -816,7 +828,7 @@ struct TextLayout {
   func cells(of owners: Set<Int>? = nil) -> CGMutablePath {
     let boxes = CGMutablePath()
     for glyph in glyphs where owners?.contains(glyph.owner) ?? true {
-      let (ascent, descent) = metrics[glyph.owner] ?? (0, 0)
+      let (ascent, descent, _) = metrics[glyph.owner] ?? (0, 0, 0)
       glyph.add(CGRect(x: 0, y: -descent, width: glyph.advance, height: ascent + descent), to: boxes)
     }
     return boxes
@@ -909,13 +921,13 @@ struct TextLayout {
   }
 
   /// The glyph runs of a line: the font, the glyphs, their positions, their advances and the UTF-16 offsets of their
-  /// characters, the ascent and the descent with the leading of the font, in the coordinates of the line, and whether
-  /// the run goes from right to left.
+  /// characters, the ascent, the descent and the leading of the font, in the coordinates of the line, and whether the
+  /// run goes from right to left.
   static func glyphRuns(
     of line: CTLine
   ) -> [(
     font: CTFont, glyphs: [CGGlyph], positions: [CGPoint], advances: [CGSize], stringIndices: [Int], ascent: CGFloat,
-    descent: CGFloat, isRightToLeft: Bool
+    descent: CGFloat, leading: CGFloat, isRightToLeft: Bool
   )] {
     let glyphRuns = CTLineGetGlyphRuns(line)
     return (0..<CFArrayGetCount(glyphRuns)).map { i in
@@ -937,9 +949,8 @@ struct TextLayout {
       var descent: CGFloat = 0
       var leading: CGFloat = 0
       CTRunGetTypographicBounds(glyphRun, CFRange(location: 0, length: 0), &ascent, &descent, &leading)
-      // The bounds of a line go down by the leading below the descent.
       let isRightToLeft = CTRunGetStatus(glyphRun).contains(.rightToLeft)
-      return (runFont, glyphs, positions, advances, stringIndices, ascent, descent + leading, isRightToLeft)
+      return (runFont, glyphs, positions, advances, stringIndices, ascent, descent, leading, isRightToLeft)
     }
   }
 }
