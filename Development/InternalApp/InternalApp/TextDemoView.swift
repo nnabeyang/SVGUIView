@@ -463,7 +463,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     updateFrame()
   }
 
-  /// Draws the frame of the selected text: its bounding box with its transform, in the coordinates of the canvas.
+  /// Draws the frame of the selected text: the box around the outlines of its glyphs with its transform, in the
+  /// coordinates of the canvas.
   private func updateFrame() {
     guard let element = model.element, svgView.editedTextElement == nil else {
       frameLayer.path = nil
@@ -474,6 +475,12 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       guard let box = await element.boundingBox(), let transform = await element.transformToView(),
         model.element == element, svgView.editedTextElement == nil
       else { return }
+      // The bounding box spans the ascent and the descent of the font, which leaves more room below the letters
+      // than above them. The outlines of the glyphs give the same room on each side, and a text of spaces, which
+      // has no outlines, keeps its bounding box.
+      let outlines = await element.path()?.boundingBoxOfPath ?? .null
+      let glyphs = outlines.isNull || outlines.isEmpty ? box : outlines
+      guard model.element == element, svgView.editedTextElement == nil else { return }
       // A text without characters, which undo can leave, has no frame.
       guard !element.textContent.isEmpty else {
         frameLayer.path = nil
@@ -485,7 +492,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         placements[element] = Placement(center: CGPoint(x: box.midX, y: box.midY))
       }
       let margin: CGFloat = 6
-      let frame = box.insetBy(dx: -margin, dy: -margin)
+      let frame = glyphs.insetBy(dx: -margin, dy: -margin)
       let corners = [
         CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
         CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
