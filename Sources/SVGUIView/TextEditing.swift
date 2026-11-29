@@ -508,6 +508,7 @@ extension SVGUIView {
     let movesSelection = session.marked == nil && marked == nil
     if movesSelection { session.inputDelegate?.selectionWillChange(self) }
     let old = session.styledText
+    let wasMarked = session.marked != nil
     if session.marked == nil, marked != nil {
       session.textBeforeMarking = old
     }
@@ -522,6 +523,19 @@ extension SVGUIView {
     updateMarkLayer(of: session)
     if movesSelection { session.inputDelegate?.selectionDidChange(self) }
     session.display?.setNeedsSelectionUpdate()
+    if wasMarked || session.marked != nil {
+      // When the keyboard begins or ends marking characters, UIKit deactivates the selection display of a view whose
+      // text interaction the view adds itself, right after it sets or commits them, which hides the caret until the
+      // editing ends. The display also keeps the selection that it had when the keyboard began marking, since the
+      // keyboard isn't told that the selection changes while it marks. The view activates the display again after
+      // each change of the marked characters, which reads the selection again.
+      Task { @MainActor [weak self] in
+        guard let self, textEditing === session, let display = session.display else { return }
+        display.isActivated = false
+        display.isActivated = true
+        display.setNeedsSelectionUpdate()
+      }
+    }
     if notifies { session.inputDelegate?.textDidChange(self) }
     // The marked characters change the text once, when they're committed.
     if session.marked == nil, session.styledText != (session.textBeforeMarking ?? old) {
