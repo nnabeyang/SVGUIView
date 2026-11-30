@@ -804,22 +804,29 @@ extension SVGAttributeScanner {
 
 // for svg length
 extension SVGAttributeScanner {
+  /// Reads the unit of a length, which is ASCII case-insensitive (CSS Values 4), in CSS and in attributes alike,
+  /// since SVG 2 parses the values of attributes as CSS values.
   mutating func scanLengthType() -> SVGLengthType {
     if reader.isEOF {
       return .number
     }
-    guard let first = reader.read() else { return .unknown }
+    // Lowers an ASCII uppercase letter.
+    func read() -> UInt8? {
+      guard let byte = reader.read() else { return nil }
+      return (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) ? byte | 0x20 : byte
+    }
+    guard let first = read() else { return .unknown }
     if reader.isEOF {
       switch first {
       case UInt8(ascii: "%"):
         return .percentage
-      case UInt8(ascii: "Q"):
+      case UInt8(ascii: "q"):
         return .q
       default:
         return .unknown
       }
     }
-    guard let second = reader.read() else { return .unknown }
+    guard let second = read() else { return .unknown }
     if reader.isEOF {
       switch (first, second) {
       case (UInt8(ascii: "e"), UInt8(ascii: "m")):
@@ -856,7 +863,7 @@ extension SVGAttributeScanner {
         return .unknown
       }
     }
-    guard let third = reader.read() else { return .unknown }
+    guard let third = read() else { return .unknown }
     if reader.isEOF {
       switch (first, second, third) {
       case (UInt8(ascii: "r"), UInt8(ascii: "e"), UInt8(ascii: "m")):
@@ -867,7 +874,7 @@ extension SVGAttributeScanner {
         return .unknown
       }
     }
-    guard let fourth = reader.read() else { return .unknown }
+    guard let fourth = read() else { return .unknown }
     guard reader.isEOF else { return .unknown }
     switch (first, second, third, fourth) {
     case (UInt8(ascii: "v"), UInt8(ascii: "m"), UInt8(ascii: "a"), UInt8(ascii: "x")):
