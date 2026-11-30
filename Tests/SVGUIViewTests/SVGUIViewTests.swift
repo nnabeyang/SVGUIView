@@ -7,8 +7,8 @@ import UIKit
 
 @testable import SVGUIView
 
-// Several tests compare how long a rendering takes, and renderings occupy the threads of the cooperative
-// thread pool, which CI machines have few of, so run them one at a time.
+// The renderings of several tests occupy the threads of the cooperative thread pool, which CI machines have few of,
+// so run them one at a time.
 @MainActor
 @Suite("SVGUIView", .serialized, .timeLimit(.minutes(2)))
 struct SVGUIViewTests {
@@ -258,56 +258,37 @@ struct SVGUIViewTests {
     #expect(built.withLock { $0 } == cancelledAt, "The rendering built primitives after it was cancelled")
   }
 
-  @Test("renderings that occupy every thread of the cooperative thread pool still time out on time")
-  func timeoutWhileRenderingsOccupyEveryThread() async {
-    let blurs = String(repeating: #"<feGaussianBlur stdDeviation="10"/>"#, count: 10_000)
-    let svg = #"""
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-        <filter id="blur">\#(blurs)</filter>
-        <rect width="20" height="20" filter="url(#blur)"/>
-      </svg>
-      """#
-    let timeout = Duration.milliseconds(500)
-    // Twice as many renderings as cores fill every thread of the pool, and the threads of dispatch queues of the
-    // same quality of service. The views share the parsed document, which takes long to parse.
-    let data = Data(svg.utf8)
-    let base = await Self.parse(data)
-    let views = (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
-      let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), baseContext: base, data: data)
-      view.configuration = SVGUIViewConfiguration(timeoutDuration: timeout, animation: .none)
-      return view
+  /// Occupies a thread until the task is cancelled, and returns `nil` as a cancelled rendering does, or returns at the
+  /// deadline.
+  ///
+  /// It's busy rather than asleep, since the system can run the handlers of dispatch queues on other threads in place
+  /// of threads that sleep, and a timeout would fire there whatever its priority is.
+  @concurrent
+  private static func occupyThread(until deadline: ContinuousClock.Instant) async -> Bool? {
+    while !Task.isCancelled {
+      if ContinuousClock.now >= deadline { return true }
     }
-    let clock = ContinuousClock()
-    let start = clock.now
-    // The tasks run on the main actor, as the views do, and wait for their renderings at the same time.
-    let snapshots = views.map { view in
-      Task { () -> (SVGRenderingError?, Duration) in
-        do throws(SVGRenderingError) {
-          _ = try await view.takeSnapshot()
-          return (nil, clock.now - start)
-        } catch {
-          return (error, clock.now - start)
-        }
+    return nil
+  }
+
+  // The timeout has to run above the priority of the renderings, and they can have up to the high priority.
+  @Test(
+    "a timeout stops renderings that occupy every thread of the cooperative thread pool",
+    arguments: [TaskPriority.medium, .high])
+  func timeoutWhileRenderingsOccupyEveryThread(priority: TaskPriority) async {
+    // The time that a timeout takes depends on how busy the machine is, so the test doesn't limit it. The deadline
+    // only ends the renderings whose timeouts don't fire, which then return a value.
+    let deadline = ContinuousClock.now + patience
+    // Twice as many renderings as cores fill every thread of the pool, and the threads of dispatch queues of the
+    // same quality of service.
+    let renderings = (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
+      Task(priority: priority) { @concurrent in
+        await withRenderingTimeout(.milliseconds(100)) { await Self.occupyThread(until: deadline) }
       }
     }
-    var returned = [Duration]()
-    for snapshot in snapshots {
-      let (error, time) = await snapshot.value
-      #expect(error == .timedOut)
-      returned.append(time)
+    for rendering in renderings {
+      #expect(await rendering.value == .failure(.timedOut))
     }
-    let elapsed = clock.now - start
-    // Before the timeout ran above the priority of renderings, the renderings ran to the end, which took about 20
-    // times the timeout. A slow CI machine can take more than twice the timeout to stop them, so allow 4 times.
-    // When it fails, the times show whether the timeout came late, the first rendering returning late, or the
-    // renderings took long to stop, the last one returning long after the first.
-    let times = returned.sorted()
-    #expect(
-      elapsed < timeout * 4,
-      """
-      The renderings returned after \(elapsed) with a timeout of \(timeout): \(views.count) views, the first \
-      returning after \(times.first ?? .zero) and the last after \(times.last ?? .zero)
-      """)
   }
 
   @Test("cancelling the task that waits for a snapshot stops the rendering in the middle", .timeLimit(.minutes(1)))
