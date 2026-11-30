@@ -238,6 +238,26 @@ struct SVGUIViewTests {
     try await expectStopped(counter)
   }
 
+  @Test("a cancelled rendering stops building a filter before its next primitive", .timeLimit(.minutes(1)))
+  func cancellationStopsBuildingFilter() async {
+    let view = await makeLargeView(Self.blurs)
+    let built = Mutex(0)
+    let cancelledAt = 10
+    // The filter is built in the task that the timeout cancels. Cancelling that task while it builds a primitive, as
+    // the timeout can, makes the number of primitives that it builds not depend on the time.
+    let image = await RenderingProgress.$onFilterPrimitiveBuilding.withValue({
+      let count = built.withLock { count in
+        count += 1
+        return count
+      }
+      if count == cancelledAt { withUnsafeCurrentTask { $0?.cancel() } }
+    }) {
+      try? await view.takeSnapshot()
+    }
+    #expect(image == nil)
+    #expect(built.withLock { $0 } == cancelledAt, "The rendering built primitives after it was cancelled")
+  }
+
   @Test("renderings that occupy every thread of the cooperative thread pool still time out on time")
   func timeoutWhileRenderingsOccupyEveryThread() async {
     let blurs = String(repeating: #"<feGaussianBlur stdDeviation="10"/>"#, count: 10_000)
