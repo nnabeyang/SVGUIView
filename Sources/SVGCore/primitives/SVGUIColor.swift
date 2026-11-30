@@ -116,8 +116,15 @@ extension SVGColor {
 
 struct SVGColorName: SVGUIColor {
   let name: String
+  /// The value of the name, as `0xRRGGBBTT` with the transparency in the last byte, from the named colors, or from
+  /// the system colors.
+  private var value: UInt64? {
+    let name = name.lowercased()
+    return Self.colors[name] ?? Self.systemColors[name]
+  }
+
   func toCGColor(opacity: Double) -> CGColor? {
-    guard let value = Self.colors[name.lowercased()] else { return nil }
+    guard let value else { return nil }
     let t = value & 0xFF
     let b = (value >> 8) & 0xFF
     let g = (value >> 16) & 0xFF
@@ -132,7 +139,7 @@ struct SVGColorName: SVGUIColor {
   }
 
   var rgba: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
-    let value = Self.colors[name.lowercased()] ?? 0
+    let value = value ?? 0
     let t = UInt8(value & 0xFF)
     let blue = CGFloat((value >> 8) & 0xFF)
     let green = CGFloat((value >> 16) & 0xFF)
@@ -143,6 +150,64 @@ struct SVGColorName: SVGUIColor {
 
   /// The names of the colors, which are the named colors of CSS Color and `transparent`.
   static var names: Set<String> { Set(colors.keys) }
+
+  /// The system colors of CSS Color 4 and the deprecated system colors, which it maps to them, in the light color
+  /// scheme. The user agent chooses the values, which are those that Chrome uses, other than `AccentColor`, which is
+  /// the one that Firefox and Safari use. SVGUIView has no color scheme, so they don't follow the dark mode
+  /// (svg_ui_view-400).
+  private static let systemColors: [String: UInt64] = {
+    let canvas: UInt64 = 0xFFFF_FF00
+    let canvasText: UInt64 = 0x0000_0000
+    let buttonFace: UInt64 = 0xEFEF_EF00
+    let buttonBorder: UInt64 = 0x0000_0000
+    let grayText: UInt64 = 0x8080_8000
+    return [
+      "canvas": canvas,
+      "canvastext": canvasText,
+      "linktext": 0x0000_EE00,
+      "visitedtext": 0x551A_8B00,
+      "activetext": 0xFF00_0000,
+      "buttonface": buttonFace,
+      "buttontext": 0x0000_0000,
+      "buttonborder": buttonBorder,
+      "field": 0xFFFF_FF00,
+      "fieldtext": 0x0000_0000,
+      // 60% opaque.
+      "highlight": 0x80BC_FE66,
+      "highlighttext": 0x0000_0000,
+      "selecteditem": 0xB3D7_FF00,
+      "selecteditemtext": 0x0000_0000,
+      "mark": 0xFFFF_0000,
+      "marktext": 0x0000_0000,
+      "graytext": grayText,
+      "accentcolor": 0x007A_FF00,
+      "accentcolortext": 0xFFFF_FF00,
+      // The deprecated system colors.
+      "activeborder": buttonBorder,
+      "activecaption": canvas,
+      "appworkspace": canvas,
+      "background": canvas,
+      "buttonhighlight": buttonFace,
+      "buttonshadow": buttonFace,
+      "captiontext": canvasText,
+      "inactiveborder": buttonBorder,
+      "inactivecaption": canvas,
+      "inactivecaptiontext": grayText,
+      "infobackground": canvas,
+      "infotext": canvasText,
+      "menu": canvas,
+      "menutext": canvasText,
+      "scrollbar": canvas,
+      "threeddarkshadow": buttonBorder,
+      "threedface": buttonFace,
+      "threedhighlight": buttonBorder,
+      "threedlightshadow": buttonBorder,
+      "threedshadow": buttonBorder,
+      "window": canvas,
+      "windowframe": buttonBorder,
+      "windowtext": canvasText,
+    ]
+  }()
 
   private static let colors: [String: UInt64] = [
     "aliceblue": 0xF0F8_FF00,
