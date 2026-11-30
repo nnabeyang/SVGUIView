@@ -318,6 +318,44 @@ struct ColorParsingTests {
     #expect(rgba(of: Paint("transparent")) == [0, 0, 0, 0])
   }
 
+  @Test(
+    "a system color is a color of the light color scheme, whatever case it's in",
+    arguments: [
+      ("Canvas", [255.0, 255, 255, 1]), ("canvastext", [0, 0, 0, 1]), ("BUTTONFACE", [239, 239, 239, 1]),
+      ("ButtonBorder", [0, 0, 0, 1]), ("Highlight", [128, 188, 254, 0.6]), ("AccentColor", [0, 122, 255, 1]),
+      ("GrayText", [128, 128, 128, 1]),
+    ])
+  func systemColors(name: String, expected: [Double]) {
+    #expect(isClose(rgba(of: Paint(name)), expected))
+    #expect(ColorValue(name) != nil)
+  }
+
+  @Test(
+    "a deprecated system color is the system color that CSS Color 4 maps it to",
+    arguments: [
+      ("ActiveBorder", "ButtonBorder"), ("Window", "Canvas"), ("ThreeDFace", "ButtonFace"),
+      ("WindowText", "CanvasText"), ("ButtonShadow", "ButtonFace"), ("InactiveCaptionText", "GrayText"),
+      ("Background", "Canvas"), ("MenuText", "CanvasText"),
+    ])
+  func deprecatedSystemColors(name: String, systemColor: String) {
+    let expected = rgba(of: Paint(systemColor))
+    #expect(expected != nil)
+    #expect(rgba(of: Paint(name)) == expected)
+  }
+
+  @Test("fill, stroke, color and stop-color read the system colors")
+  func systemColorProperties() throws {
+    let base = parse(
+      #"<rect id="a" fill="Window" stroke="ActiveBorder" color="ButtonFace"/><stop id="s" stop-color="CanvasText"/>"#)
+    let elements = base.root?.elements ?? []
+    let rect = try #require(elements.first { $0.base.id == "a" })
+    #expect(isClose(rgba(of: rect.style.fill), [255, 255, 255, 1]))
+    #expect(isClose(rgba(of: rect.style.stroke), [0, 0, 0, 1]))
+    #expect(rect.style.color == SVGAttributeScanner.parseColor(description: "#efefef"))
+    let stop = try #require(elements.first { $0.base.id == "s" })
+    #expect(stop.style.stopColor == .color(SVGAttributeScanner.parseColor(description: "black")!))
+  }
+
   @Test("a paint server reference takes a fallback of none, a color or currentColor, and nothing else after it")
   func paintServerFallbacks() {
     #expect(Paint("url(#a)") == .url("a", fallback: nil))
