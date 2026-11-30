@@ -31,7 +31,8 @@ JavaScript is out of scope. `<script>` elements and event handler attributes,
 such as `onclick`, are ignored. Instead, a Swift API lets an app read and change
 the document: it can change attributes, styles and classes, and control
 animations. Changing the document through this API starts CSS Transitions, which
-otherwise would have nothing to trigger them.
+otherwise would have nothing to trigger them. How the API changes the document,
+and how a view shows the changes, are in <doc:EditingArchitecture>.
 
 The public views are ``SVGUIView/SVGUIView`` and `SVGView`. An app turns
 playback on through the view's configuration, and a view that doesn't play
@@ -184,43 +185,11 @@ A new animation frame redoes only part of the work of the frame before it:
   contents while the filter doesn't change.
 
 A change made through the document API makes again only the elements whose
-computed values it can change: the changed elements and their descendants, plus
-their following siblings and theirs when the style sheets use sibling
-combinators. Their ancestors are copied with the new children, and every other
-element is shared with the document before the change. A change of the
-`<style>` elements makes the style sheets again from the tree, and every
-element with them.
-Unlike a new size, a change doesn't cancel the rendering in progress: the view
-renders the latest document when that rendering ends. The animations and
-transitions that the change starts play in the frames after it like any other
-animation.
-
-A single change is rendered into one image, as a still view shows its
-document. A change that follows another one within 0.3 seconds makes the
-changes continuous, as an app makes them while a finger drags a shape. Until
-the document doesn't change for 0.3 seconds, the view shows it in layers, as it
-shows playing animations, and then it shows one image again:
-
-- Each element whose attributes change gets a layer of its own, like an
-  element whose `transform` or `opacity` an animation changes. A change of only
-  its `transform` attribute moves the layer, and paints nothing again, unless a
-  selector of the style sheets matches attributes.
-- An element that's inserted or moved, or whose character data changes, gets a
-  layer of its own too, and so do the parent whose children change and the
-  element that followed a removed or moved element. The layers of the elements
-  around them then paint the same elements whether they're there or not, so
-  they aren't painted again, and an element whose children only change their
-  order paints none of them again. At most 64 elements get layers of their own
-  this way while the changes last, so that inserting an element at every frame
-  doesn't make layers without end.
-- A rendering reuses the render nodes and the painted layers of the one before,
-  except the ones of the elements that the changes made again, of the elements
-  whose children changed, and of the elements that reference them, such as a
-  `<use>` element or a shape painted with a gradient, or that reference an ID
-  that names another element after the changes. It finds them from the
-  subtrees that the changes made again, removed and inserted, and from what the
-  elements of the rendering before reference, without visiting the other
-  elements, unless the document has animations.
+computed values it can change, and the animations and transitions that it
+starts play in the frames after it like any other animation. A single change is
+rendered into one image, and changes that follow one another quickly are shown
+in layers, as playing animations are. See <doc:EditingArchitecture#Applying-changes>
+and <doc:EditingArchitecture#Showing-continuous-changes>.
 
 Finer invalidation is added only when measurements show the need, such as an
 index of the classes and attributes that selectors use.
@@ -337,38 +306,21 @@ Design notes:
 
 ## Document API
 
-Without JavaScript, an app changes the document through a Swift API. Its design
-follows the DOM and Web Animations APIs where they fit Swift, so that people who
-know the web find their way around.
+Without JavaScript, an app changes the document through a Swift API, which
+follows the DOM and Web Animations APIs where they fit Swift. How it changes
+the document is in <doc:EditingArchitecture>, and how an app uses it is in
+<doc:ChangingDocuments>. For animations, it does two things:
 
 ```swift
 let document = svgView.document
-if let button = document.element(id: "play") {
-  button.classList.add("active")           // can start CSS Transitions
-  button.setAttribute("fill", to: "red")
-}
+document.element(id: "play")?.classList.add("active")  // can start CSS Transitions
 for animation in document.animations {
   animation.pause()
 }
 ```
 
-The surface is:
-
-- **Finding elements:** ``SVGDocument/element(id:)``,
-  ``SVGDocument/querySelector(_:)`` and ``SVGDocument/querySelectorAll(_:)``
-  on the document and on elements. See <doc:ChangingDocuments>.
-- **Changing elements:** reading, setting and removing attributes,
-  changing the `style` attribute's declarations, and adding, removing and
-  toggling classes. A change starts the CSS Transitions of the values that it
-  changes.
-- **Changing the tree:** creating elements, inserting them among the children
-  of other elements, removing them and moving them. The document stays a
-  persistent tree: a change copies the parent and its ancestors, and the
-  elements whose styles the change can't change are shared with the tree
-  before it.
-- **Changing text:** ``SVGDocument/Element/textContent`` reads and replaces
-  the character data of elements, including the style sheets of `<style>`
-  elements.
+- **Starting transitions:** A change of attributes, classes, styles, the tree
+  or the style sheets starts the CSS Transitions of the values that it changes.
 - **Controlling animations:** the CSS animations of the document or of one
   element, each with ``SVGDocument/Animation/play()``,
   ``SVGDocument/Animation/pause()``, ``SVGDocument/Animation/currentTime``,
@@ -380,16 +332,10 @@ The surface is:
 
 Design notes:
 
-- The document and its elements are isolated to the main actor, like the view.
-  Rendering reads snapshots, so it never waits for the main actor.
-- Changes are rendered at the next frame, not immediately, while reading the
-  document sees them at once. Several changes made in one turn of the run loop
-  produce one restyle, and transitions start from the values that were current
-  before the first change.
+- Several changes made in one turn of the run loop produce one restyle, and
+  transitions start from the values that were current before the first change.
 - New animations can't be created from Swift, like `Element.animate()` in Web
   Animations.
-- The element type is nested in the document type, such as `SVGDocument.Element`,
-  so that it doesn't clash with the names used inside the package.
 
 ## Public API
 
@@ -461,7 +407,7 @@ or stop playing.
 ### Playback with layers
 
 While the animations play, and while the document changes continuously (see
-<doc:#Invalidation>), the view renders into a tree of `CALayer` objects under
+<doc:EditingArchitecture#Showing-continuous-changes>), the view renders into a tree of `CALayer` objects under
 its layer. The tree is built so that the common animations don't repaint
 anything:
 
@@ -490,7 +436,7 @@ anything:
   the document make, paints again only the layers that contain the changed
   elements. A single change of the document isn't rendered in layers: the view
   renders it into one image, as a still view shows its document. See
-  <doc:#Invalidation>.
+  <doc:EditingArchitecture#Showing-continuous-changes>.
 - The pixels of the contents of a layer lie on the pixels of the screen as the
   layer is without the transforms that animations change. A layer that doesn't
   move shows the same pixels as a still image. Where an animation rotates a
@@ -556,13 +502,10 @@ isn't finished by the next frame, the view keeps showing the previous frame and
 starts the next work from the latest time, skipping the frames in between.
 
 Changes made through the document API don't cancel either, whether the
-animations play or not. A rendering that is in progress when the document
-changes is shown, and the view renders the latest document after it, skipping
-the changes in between. So an app that changes the document at every frame,
-such as one that drags a shape, sees renderings even when rendering takes
-longer than a frame. A new size, new data, another content mode or another
-screen still cancels the rendering in progress, whose image would be of no
-use.
+animations play or not: the view shows the rendering in progress, and renders
+the latest document after it. See <doc:EditingArchitecture#Applying-changes>.
+A new size, new data, another content mode or another screen still cancels the
+rendering in progress, whose image would be of no use.
 `transform` and `opacity` changes are computed with the rest of a frame, in the
 background.
 

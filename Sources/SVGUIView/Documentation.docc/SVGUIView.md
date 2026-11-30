@@ -214,7 +214,7 @@ changes. The document also controls the CSS animations, and begins and ends
 the SMIL animations, such as the ones that would begin with a click in a
 browser. It reads the bounding boxes and the shapes of the elements in the
 coordinates of the view, and finds the elements at a point of the view. See
-<doc:ChangingDocuments>.
+<doc:ChangingDocuments>, and <doc:EditingArchitecture> for how it's built.
 
 ```swift
 svgView.document.element(id: "play")?.classList.add("active")
@@ -259,3 +259,4 @@ of those rules and for the features that SVGUIView doesn't support.
 ### Design
 
 - <doc:AnimationArchitecture>
+- <doc:EditingArchitecture>
