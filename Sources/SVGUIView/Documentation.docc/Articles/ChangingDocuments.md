@@ -286,7 +286,9 @@ as text with spans that move their characters, isn't edited. The editing sets
 writes a text of more than one line as `<tspan>` elements, each `1.2em` after
 the one before it, as other editors write it. The style of the whole text, such
 as its fill, font and `text-anchor`, is changed with its attributes and its
-style, as the style of any element is.
+style, as the style of any element is. <doc:EditingArchitecture#Text-editing>
+describes how the view works with the keyboard and why the text is written in
+this form.
 
 ### Formatting ranges of text
 
@@ -448,7 +450,9 @@ Inserting, removing or moving an element, or changing the character data of a
 text, likewise paints again only the layers of the elements that it changes.
 When the document stops changing, the view shows one image again, as a snapshot
 renders it. So dragging a shape doesn't paint the rest of the document again,
-while the pixels of a still view stay those of a snapshot.
+while the pixels of a still view stay those of a snapshot. See
+<doc:EditingArchitecture#Showing-continuous-changes> for which layers the
+changes paint again.
 
 Assigning new ``SVGUIView/SVGUIView/data`` to the view, or giving it to
 ``SVGUIView/SVGUIView/setData(_:)``, replaces its document.
