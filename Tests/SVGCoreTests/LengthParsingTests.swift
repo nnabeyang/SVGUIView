@@ -36,6 +36,37 @@ struct LengthParsingTests {
   }
 
   @Test(
+    "the unit of a length is ASCII case-insensitive",
+    arguments: [
+      ("20PX", "20px"), ("2Em", "2em"), ("1eX", "1ex"), ("1Q", "1q"), ("1q", "1Q"), ("3REM", "3rem"), ("1VMax", "1vmax"),
+      ("2CM", "2cm"),
+    ])
+  func caseInsensitiveUnits(text: String, lowercased: String) throws {
+    let expected = try #require(SVGLength(lowercased))
+    #expect(SVGLength(text) == expected)
+    #expect(SVGLength(property: text) == expected)
+  }
+
+  @Test(
+    "a length with an uppercase unit is a length in a style sheet, in the style attribute, and in a presentation attribute",
+    arguments: [
+      #"<style>rect { stroke-width: 20PX }</style><rect id="r"/>"#,
+      #"<rect id="r" style="stroke-width: 20Px"/>"#,
+      #"<g stroke-width="3"><rect id="r" stroke-width="20PX"/></g>"#,
+    ])
+  func uppercaseStrokeWidths(content: String) throws {
+    #expect(try computedStyle(content).strokeWidth == .pixel(20))
+  }
+
+  @Test("a list of lengths and a geometry property take an uppercase unit")
+  func uppercaseListsAndGeometry() throws {
+    let style = try computedStyle(#"<rect id="r" style="stroke-dasharray: 5PX 10Px; width: 40PX" x="10PX"/>"#)
+    #expect(style.strokeDasharray == [.pixel(5), .pixel(10)])
+    #expect(style.width == .pixel(40))
+    #expect(style.x == .pixel(10))
+  }
+
+  @Test(
     "a declaration of a length with white space or a comment between its number and its unit is invalid",
     arguments: [
       #"<rect id="r" style="stroke-width: 1 px"/>"#,
