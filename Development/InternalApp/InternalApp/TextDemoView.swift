@@ -288,6 +288,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private var keyboardTop: CGFloat?
   /// The gesture that moves the selected text, which the gesture of the navigation that goes back waits for.
   private var pan: UIPanGestureRecognizer?
+  /// The size of the view when the frames were placed last.
+  private var laidOutSize = CGSize.zero
 
   /// A picture in place of a photo: a sky, a sun and hills.
   private static let picture = #"""
@@ -362,6 +364,16 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(keyboardWillChange(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+  }
+
+  /// The frames follow the text when the view changes its size, as the caret does, since the view places the picture
+  /// again.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard svgView.bounds.size != laidOutSize else { return }
+    laidOutSize = svgView.bounds.size
+    updateFrame()
+    updateEditFrame()
   }
 
   /// A swipe anywhere goes back in the navigation, so it waits until the finger isn't moving the selected text.
