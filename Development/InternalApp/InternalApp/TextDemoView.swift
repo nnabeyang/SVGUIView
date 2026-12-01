@@ -254,6 +254,9 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   /// The box of the text whose lines wrap in a width while it's edited, as wide as the width and as tall as its
   /// lines, in the layer of the view, so that it moves with the view when the keyboard moves it.
   private let editFrameLayer = CAShapeLayer()
+  /// The number of the latest update of the box, so that an update that began before a change of the text, and ends
+  /// after a later one, doesn't put the old box back.
+  private var editFrameRequest = 0
   /// Where the handle of the width is, in the coordinates of the canvas.
   private var handlePoint: CGPoint?
   /// The width that the lines of the selected text wrap in, or the width of its glyphs if they don't wrap, in its
@@ -719,6 +722,15 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, fromStyledText oldText: SVGStyledText
   ) {
     model.registerUndo(of: element, from: oldText)
+    followEditedText()
+  }
+
+  func svgView(_: SVGUIView, didChangeMarkedTextOf _: SVGDocument.Element) {
+    followEditedText()
+  }
+
+  /// Updates what the demonstration shows with the edited text, after it or its marked characters changed.
+  private func followEditedText() {
     showCount()
     updateEditFrame()
   }
@@ -726,20 +738,22 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   /// Draws the box of the edited text whose lines wrap in a width: as wide as the width, from where its anchor puts
   /// it, and as tall as its lines, with its transform. A text whose lines don't wrap has no box.
   private func updateEditFrame() {
+    editFrameRequest += 1
+    let request = editFrameRequest
     guard let element = svgView.editedTextElement, element.inlineSize != nil else {
       editFrameLayer.path = nil
       return
     }
     Task {
       guard let box = await element.boundingBox(), let transform = await element.transformToView(),
-        svgView.editedTextElement == element, let width = element.inlineSize,
+        request == editFrameRequest, svgView.editedTextElement == element, let width = element.inlineSize,
         let x = Double(element.attribute("x") ?? ""), let y = Double(element.attribute("y") ?? "")
       else { return }
       // The lines are as tall as the outlines of their glyphs, which leave the same room above and below them as the
       // frame of the selected text does. A text of spaces has its bounding box, and an empty text is as tall as a
       // line of capitals of its font.
       let outlines = await element.path()?.boundingBoxOfPath ?? .null
-      guard svgView.editedTextElement == element else { return }
+      guard request == editFrameRequest, svgView.editedTextElement == element else { return }
       let glyphs = outlines.isNull || outlines.isEmpty ? box : outlines
       let fontSize = CGFloat(Double(element.attribute("font-size") ?? "") ?? 16)
       let lines =
@@ -788,7 +802,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
-    editFrameLayer.path = nil
+    // The text isn't edited anymore, so it has no box.
+    updateEditFrame()
     // A text left empty is removed, and one with text stays selected.
     if element.textContent.isEmpty {
       element.remove()
