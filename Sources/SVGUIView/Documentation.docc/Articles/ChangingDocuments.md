@@ -277,6 +277,18 @@ func svgViewDidEndTextEditing(_ view: SVGUIView, element: SVGDocument.Element) {
 }
 ```
 
+While the keyboard composes text, the delegate hears of each change of the
+marked characters with
+``SVGUIViewTextEditingDelegate/svgView(_:didChangeMarkedTextOf:)`` instead,
+which isn't for undo. An app that shows something with the text, such as a frame
+around it, updates it from both methods:
+
+```swift
+func svgView(_ view: SVGUIView, didChangeMarkedTextOf element: SVGDocument.Element) {
+  updateFrame(of: element)
+}
+```
+
 The text is a `<text>` element with character data and `<tspan>` elements of
 runs, or with `<tspan>` elements that are its lines of them, each line with an
 `x` attribute, or a `y` attribute in vertical text. The `<tspan>` of a run has

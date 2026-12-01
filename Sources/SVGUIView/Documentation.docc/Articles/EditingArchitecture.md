@@ -328,18 +328,44 @@ view, until the person commits them.
   which shows the caret and reads the selection again.
 - The delegate hears of the change of the text once, when the marked
   characters are committed, so that an app registers one undo for a converted
-  word.
+  word. Until then, it hears of each change of the marked characters with
+  ``SVGUIViewTextEditingDelegate/svgView(_:didChangeMarkedTextOf:)``, so that
+  what an app shows with the text, such as a frame around it, follows the
+  characters while they're composed. It hears of their end the same way when
+  they leave the text as it was before them, such as when the person deletes
+  them, since there's no change to undo then.
+- The view calls one of the two methods for each change that a person makes, so
+  that an app doesn't update twice for one change.
+- The view calls the delegate after it has updated the document, its own state,
+  the display and the keyboard, and uses none of that state afterwards, since
+  the app can change the document or end the editing in the method. Otherwise,
+  an app that ended the editing there would hear of the same change again, and
+  register it for undo twice.
 
 ### Telling the keyboard
 
-The keyboard is told of the changes that move the selection in the text, and of
-nothing else:
+The keyboard is told of the changes of the text that it doesn't make itself, and
+of the changes of the selection, but not of a new place of the text or a new
+width of its lines:
 
+- Cutting, pasting, and other text or attributes that an app sets with
+  ``SVGDocument/Element/setStyledText(_:)`` change the text without the
+  keyboard, so the view tells it that the text changes, and ends the marking
+  of characters. Text with the same characters and attributes as the edited
+  text is handled as a new width is, below.
+- Except while the keyboard marks characters, the view tells it that the
+  selection changes when a person types, cuts or pastes, and when the view
+  moves the selection itself, as Select All and a handle that the view drags
+  do. It also tells it when the attributes of a range change.
 - When only the place of the text in the view changes, such as when the view
   changes its size or the person turns the device, the view updates the
   display, and doesn't tell the keyboard that the selection changed. The
   keyboard accepts the correction that it offers, and collapses the selection,
   when it hears that.
+- Changing only the width that the lines wrap in, with
+  ``SVGDocument/Element/inlineSize``, keeps the text, the selection and the
+  marked characters, so it's handled the same way: the person goes on composing
+  the characters while the lines wrap again.
 - The transform from the text to the view is found off the main actor. Each
   request has a number, so that a request that began before a change of the
   size, and ended after it, doesn't put back the transform before it.
@@ -430,7 +456,8 @@ and its lines are `<tspan>` elements in it, each with `x` and `dy`.
 ### Undo
 
 The view doesn't register changes with an undo manager. The
-``SVGUIViewTextEditingDelegate`` hears each change of the text with the
+``SVGUIViewTextEditingDelegate`` hears each change of the text, other than of
+the marked characters until they're committed, with the
 ``SVGStyledText`` before it, and the app registers the undo, which
 ``SVGDocument/Element/setStyledText(_:)`` does. The app owns its undo stack,
 with the changes of its shapes and of the widths of its boxes, so that one

@@ -161,6 +161,75 @@ struct TextWrappingTests {
     #expect(!written(view).contains("inline-size"))
   }
 
+  /// Records what the view tells the keyboard about its text.
+  private final class InputRecorder: NSObject, UITextInputDelegate {
+    var selectionChanges = 0
+    var textChanges = 0
+    func selectionWillChange(_: (any UITextInput)?) { selectionChanges += 1 }
+    func selectionDidChange(_: (any UITextInput)?) {}
+    func textWillChange(_: (any UITextInput)?) { textChanges += 1 }
+    func textDidChange(_: (any UITextInput)?) {}
+    @available(iOS 18.4, *)
+    func conversationContext(_: UIConversationContext?, didChange _: (any UITextInput)?) {}
+  }
+
+  /// Records the text before each change that the delegate hears of.
+  private final class ChangeRecorder: SVGUIViewTextEditingDelegate {
+    var oldTexts = [String]()
+    func svgView(_: SVGUIView, didChangeTextOf _: SVGDocument.Element, from oldText: String) {
+      oldTexts.append(oldText)
+    }
+  }
+
+  /// A view that edits a text whose lines wrap, with marked characters at its end, and what it told the keyboard and
+  /// the delegate since the characters were marked.
+  private func markedText() async throws -> (SVGUIView, SVGDocument.Element, InputRecorder, ChangeRecorder) {
+    let view = view(##"<text id="t" x="10" y="30" style="inline-size:300px">The quick brown fox </text>"##)
+    let text = try element("t", in: view)
+    let changes = ChangeRecorder()
+    view.textEditingDelegate = changes
+    let session = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
+    // The beginning of the editing tells the keyboard where the selection is once, after it connects.
+    for _ in 0..<10 { await Task.yield() }
+    view.setMarkedText("jumps over", selectedRange: NSRange(location: 5, length: 0))
+    let recorder = InputRecorder()
+    session.inputDelegate = recorder
+    return (view, text, recorder, changes)
+  }
+
+  @Test("changing the inline-size while the keyboard marks characters wraps them again, and keeps them marked")
+  func changingWidthOfMarkedText() async throws {
+    let (view, text, recorder, changes) = try await markedText()
+    let wide = lines(of: text)[0].count
+    let display = try #require(view.textEditing?.display)
+    for _ in 0..<10 { await Task.yield() }
+    display.isActivated = false
+    text.inlineSize = 100
+    #expect(lines(of: text)[0].count > wide)
+    #expect((view.markedTextRange as? TextEditingRange)?.range == 20..<30)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 25..<25)
+    // Only the places of the characters change, so the keyboard goes on composing them.
+    #expect(recorder.selectionChanges == 0)
+    #expect(recorder.textChanges == 0)
+    // The display of the caret reads the selection again, as after a change of the marked characters.
+    for _ in 0..<10 where !display.isActivated { await Task.yield() }
+    #expect(display.isActivated)
+    #expect(changes.oldTexts == [])
+    view.unmarkText()
+    #expect(view.editedText == "The quick brown fox jumps over")
+    #expect(changes.oldTexts == ["The quick brown fox "])
+  }
+
+  @Test("another text that an app sets while the keyboard marks characters ends the marking, and the keyboard hears of it")
+  func settingTextWhileMarking() async throws {
+    let (view, text, recorder, changes) = try await markedText()
+    text.setStyledText(SVGStyledText("another text"))
+    #expect(view.markedTextRange == nil)
+    #expect(view.editedText == "another text")
+    #expect(recorder.textChanges == 1)
+    #expect(changes.oldTexts == [])
+  }
+
   @Test("the caret moves up and down and the selection is split along the lines that a paragraph wraps into")
   func linesOfParagraphs() async throws {
     let view = view(##"<text id="t" x="10" y="30" style="inline-size:150px"></text>"##)
