@@ -34,6 +34,8 @@ struct TextEditingTests {
   private final class Recorder: SVGUIViewTextEditingDelegate {
     var events = [String]()
     var endsAtTaps = true
+    /// What the delegate does when it hears of marked characters, after it records them.
+    var onMarkedText: ((SVGUIView, SVGDocument.Element) -> Void)?
 
     func svgViewDidBeginTextEditing(_: SVGUIView, element: SVGDocument.Element) {
       events.append("begin \(element.attribute("id") ?? "")")
@@ -41,6 +43,11 @@ struct TextEditingTests {
 
     func svgView(_: SVGUIView, didChangeTextOf _: SVGDocument.Element, from oldText: String) {
       events.append("change from \(oldText)")
+    }
+
+    func svgView(_ view: SVGUIView, didChangeMarkedTextOf element: SVGDocument.Element) {
+      events.append("marked \(view.markedTextRange == nil ? "none" : element.textContent)")
+      onMarkedText?(view, element)
     }
 
     func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
@@ -113,9 +120,82 @@ struct TextEditingTests {
     view.unmarkText()
     #expect(view.markedTextRange == nil)
     #expect(text.textContent == "a漢字")
-    #expect(recorder.events == ["begin t", "change from a"])
+    // The delegate hears of the marked characters, and of their commit as one change of the text instead.
+    #expect(recorder.events == ["begin t", "marked aか", "marked a漢字", "change from a"])
     let caret = try #require(view.selectedTextRange as? TextEditingRange)
     #expect(caret.range == 3..<3)
+    // Typing and the changes of the app don't mark characters.
+    view.insertText("b")
+    text.setStyledText(SVGStyledText("c"))
+    #expect(recorder.events.dropFirst(4) == ["change from a漢字"])
+  }
+
+  @Test("marked text that ends with the text as it was before it tells the delegate that it ended, and changes nothing")
+  func endOfMarkedTextWithoutChange() async throws {
+    let view = view(##"<text id="t" x="10" y="50">ab</text>"##)
+    let recorder = Recorder()
+    view.textEditingDelegate = recorder
+    #expect(await view.beginTextEditing(of: try element("t", in: view), selecting: 1..<2))
+    // Marked characters that replace the selection, and are committed as the same characters.
+    view.setMarkedText("b", selectedRange: NSRange(location: 1, length: 0))
+    view.unmarkText()
+    // Marked characters that are deleted.
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.deleteBackward()
+    #expect(view.editedText == "ab")
+    #expect(
+      recorder.events == ["begin t", "marked ab", "marked none", "marked abか", "marked none", "marked abか", "marked none"])
+  }
+
+  @Test("ending the editing commits the marked text before the delegate hears that it ended")
+  func endingWithMarkedText() async throws {
+    let view = view(##"<text id="t" x="10" y="50">ab</text>"##)
+    let recorder = Recorder()
+    view.textEditingDelegate = recorder
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.endTextEditing()
+    #expect(text.textContent == "abか")
+    #expect(recorder.events == ["begin t", "marked abか", "change from ab", "end t"])
+    recorder.events = []
+    #expect(await view.beginTextEditing(of: text, selecting: 2..<3))
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.endTextEditing()
+    #expect(recorder.events == ["begin t", "marked abか", "marked none", "end t"])
+  }
+
+  @Test("a delegate that ends the editing when it hears of marked text hears of one change, from the text before it")
+  func endingInMarkedText() async throws {
+    let view = view(##"<text id="t" x="10" y="50">a</text>"##)
+    let recorder = Recorder()
+    view.textEditingDelegate = recorder
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    recorder.onMarkedText = { view, _ in view.endTextEditing() }
+    view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+    #expect(view.editedTextElement == nil)
+    #expect(text.textContent == "aかな")
+    #expect(recorder.events == ["begin t", "marked aか", "marked aかな", "change from a", "end t"])
+  }
+
+  @Test("a delegate that changes the width of the lines when it hears of marked text keeps it marked")
+  func changingWidthInMarkedText() async throws {
+    let view = view(##"<text id="t" x="10" y="50" style="inline-size:300px">a</text>"##)
+    let recorder = Recorder()
+    view.textEditingDelegate = recorder
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    recorder.onMarkedText = { _, element in element.inlineSize = (element.inlineSize ?? 0) + 10 }
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+    #expect(text.inlineSize == 320)
+    #expect((view.markedTextRange as? TextEditingRange)?.range == 1..<3)
+    view.unmarkText()
+    #expect(recorder.events == ["begin t", "marked aか", "marked aかな", "change from a"])
   }
 
   @Test("the caret shows again after the keyboard begins, changes, and commits marked text")

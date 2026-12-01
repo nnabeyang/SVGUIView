@@ -14,7 +14,7 @@ public protocol SVGUIViewTextEditingDelegate: AnyObject {
   /// The text is the one that ``SVGUIView/editedText`` gives, with a line feed between the lines, and none where a
   /// paragraph of a text with an ``SVGDocument/Element/inlineSize`` wraps into another line. Characters that the
   /// keyboard marks while they're composed, such as Japanese before it's converted, change the text once when
-  /// they're committed.
+  /// they're committed. Until then, the view calls ``svgView(_:didChangeMarkedTextOf:)``.
   func svgView(_ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, from oldText: String)
   /// The text of the element or the attributes of its runs changed, from the styled text before it, which an app can
   /// register to undo with ``SVGDocument/Element/setStyledText(_:)``.
@@ -24,6 +24,18 @@ public protocol SVGUIViewTextEditingDelegate: AnyObject {
   /// ``svgView(_:didChangeTextOf:from:)`` with the characters of the text, so that an app that adopts only that
   /// method hears about the changes.
   func svgView(_ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, fromStyledText oldText: SVGStyledText)
+  /// The keyboard began or changed the characters that it marks while they're composed, such as Japanese before it's
+  /// converted, or they ended and left the text as it was before them, such as when the person deletes them.
+  ///
+  /// The marked characters are in the element, so an app uses this method to update what it shows with the text, such
+  /// as a frame around it. It isn't for undo: the marked characters that are committed change the text once, and the
+  /// view calls ``svgView(_:didChangeTextOf:fromStyledText:)`` for that change instead of this method. An app that
+  /// follows the text calls the same method of its own from both. The view calls only one of them for each change
+  /// that a person makes, and neither for the changes that the app makes to the element.
+  ///
+  /// The `markedTextRange` of the view is `nil` when the marked characters ended. The keyboard can also set the same
+  /// characters again, such as to move the caret in them.
+  func svgView(_ view: SVGUIView, didChangeMarkedTextOf element: SVGDocument.Element)
   /// The editing of the element ended, and the view hid the keyboard. An app can remove an element that has no text
   /// left.
   func svgViewDidEndTextEditing(_ view: SVGUIView, element: SVGDocument.Element)
@@ -39,6 +51,7 @@ extension SVGUIViewTextEditingDelegate {
   ) {
     svgView(view, didChangeTextOf: element, from: oldText.string)
   }
+  public func svgView(_: SVGUIView, didChangeMarkedTextOf _: SVGDocument.Element) {}
   public func svgViewDidEndTextEditing(_: SVGUIView, element _: SVGDocument.Element) {}
   public func svgView(_: SVGUIView, shouldEndTextEditingAt _: CGPoint) -> Bool { true }
 }
@@ -516,33 +529,32 @@ extension SVGUIView {
     // characters, which it marks.
     let movesSelection = session.marked == nil && marked == nil
     if movesSelection { session.inputDelegate?.selectionWillChange(self) }
-    let old = session.styledText
     let wasMarked = session.marked != nil
-    if session.marked == nil, marked != nil {
-      session.textBeforeMarking = old
-    }
+    // The text before the change that the delegate hears of, which is the one before the marked characters began.
+    let old = session.textBeforeMarking ?? session.styledText
     // The characters take the attributes of the typing or of the characters around them.
     let inherited = session.inheritedAttributes(at: range)
     session.text.replaceSubrange(range, with: characters)
     session.attributes.replaceSubrange(range, with: characters.map { $0 == "\n" ? [:] : inherited })
     session.selection = selection.clamped(to: 0..<session.text.count)
     session.marked = marked?.clamped(to: 0..<session.text.count)
+    let isMarked = session.marked != nil
+    session.textBeforeMarking = isMarked ? old : nil
     StyledTextContent.write(session.styledText, into: session.element)
     session.invalidateLayout()
     updateMarkLayer(of: session)
     if movesSelection { session.inputDelegate?.selectionDidChange(self) }
     session.display?.setNeedsSelectionUpdate()
-    if wasMarked || session.marked != nil {
+    if wasMarked || isMarked {
       reactivateDisplay(of: session)
     }
     if notifies { session.inputDelegate?.textDidChange(self) }
-    // The marked characters change the text once, when they're committed.
-    if session.marked == nil, session.styledText != (session.textBeforeMarking ?? old) {
-      textEditingDelegate?.svgView(
-        self, didChangeTextOf: session.element, fromStyledText: session.textBeforeMarking ?? old)
-    }
-    if session.marked == nil {
-      session.textBeforeMarking = nil
+    // The delegate can change the document or end the editing, so it's called once, after everything else. The marked
+    // characters change the text once, when they're committed.
+    if !isMarked, session.styledText != old {
+      textEditingDelegate?.svgView(self, didChangeTextOf: session.element, fromStyledText: old)
+    } else if wasMarked || isMarked {
+      textEditingDelegate?.svgView(self, didChangeMarkedTextOf: session.element)
     }
   }
 
