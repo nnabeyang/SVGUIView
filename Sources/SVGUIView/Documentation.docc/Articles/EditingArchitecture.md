@@ -332,14 +332,27 @@ view, until the person commits them.
 
 ### Telling the keyboard
 
-The keyboard is told of the changes that move the selection in the text, and of
-nothing else:
+The keyboard is told of the changes of the text that it doesn't make itself, and
+of the changes of the selection, but not of a new place of the text or a new
+width of its lines:
 
+- Cutting, pasting, and other text or attributes that an app sets with
+  ``SVGDocument/Element/setStyledText(_:)`` change the text without the
+  keyboard, so the view tells it that the text changes. What an app sets this
+  way also ends the marking of characters.
+- Except while the keyboard marks characters, the view tells it that the
+  selection changes when a person types, cuts or pastes, and when the view
+  moves the selection itself, as Select All and a handle that the view drags
+  do. It also tells it when the attributes of a range change.
 - When only the place of the text in the view changes, such as when the view
   changes its size or the person turns the device, the view updates the
   display, and doesn't tell the keyboard that the selection changed. The
   keyboard accepts the correction that it offers, and collapses the selection,
   when it hears that.
+- Changing only the width that the lines wrap in, with
+  ``SVGDocument/Element/inlineSize``, keeps the text, the selection and the
+  marked characters, so it's handled the same way: the person goes on composing
+  the characters while the lines wrap again.
 - The transform from the text to the view is found off the main actor. Each
   request has a number, so that a request that began before a change of the
   size, and ended after it, doesn't put back the transform before it.

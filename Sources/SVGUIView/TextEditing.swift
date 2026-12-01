@@ -299,6 +299,15 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     return [:]
   }
 
+  /// Whether the element has the text that the session edits, with the attributes of its runs, such as after only the
+  /// width that its lines wrap in changed.
+  var hasTextOfElement: Bool {
+    guard let styled = element.styledText else { return false }
+    let characters = Array(styled.string)
+    return characters == text
+      && Self.lineFeedsWithoutAttributes(characters, styled.characterAttributes) == attributes
+  }
+
   /// Reads the text of the element again, after an app changed it, and keeps the selection in it.
   func reload() -> Bool {
     guard let styled = element.styledText else { return false }
@@ -524,17 +533,7 @@ extension SVGUIView {
     if movesSelection { session.inputDelegate?.selectionDidChange(self) }
     session.display?.setNeedsSelectionUpdate()
     if wasMarked || session.marked != nil {
-      // When the keyboard begins or ends marking characters, UIKit deactivates the selection display of a view whose
-      // text interaction the view adds itself, right after it sets or commits them, which hides the caret until the
-      // editing ends. The display also keeps the selection that it had when the keyboard began marking, since the
-      // keyboard isn't told that the selection changes while it marks. The view activates the display again after
-      // each change of the marked characters, which reads the selection again.
-      Task { @MainActor [weak self] in
-        guard let self, textEditing === session, let display = session.display else { return }
-        display.isActivated = false
-        display.isActivated = true
-        display.setNeedsSelectionUpdate()
-      }
+      reactivateDisplay(of: session)
     }
     if notifies { session.inputDelegate?.textDidChange(self) }
     // The marked characters change the text once, when they're committed.
@@ -544,6 +543,21 @@ extension SVGUIView {
     }
     if session.marked == nil {
       session.textBeforeMarking = nil
+    }
+  }
+
+  /// Activates the display of the selection again, after the marked characters or where they are change.
+  ///
+  /// When the keyboard begins or ends marking characters, UIKit deactivates the selection display of a view whose text
+  /// interaction the view adds itself, right after it sets or commits them, which hides the caret until the editing
+  /// ends. The display also keeps the selection that it had when the keyboard began marking, since the keyboard isn't
+  /// told that the selection changes while it marks. Activating the display again reads the selection again.
+  private func reactivateDisplay(of session: TextEditingSession) {
+    Task { @MainActor [weak self] in
+      guard let self, textEditing === session, let display = session.display else { return }
+      display.isActivated = false
+      display.isActivated = true
+      display.setNeedsSelectionUpdate()
     }
   }
 
@@ -955,6 +969,18 @@ extension SVGUIView: UITextInput {
   /// isn't text that the view edits.
   func textDidChange(of element: SVGDocument.Element) {
     guard let session = textEditing, session.element == element else { return }
+    // Where the app changes only the width that the lines wrap in, the text and the selection stay the same, and only
+    // their places change. So the characters that the keyboard composes stay marked, and the keyboard isn't told of a
+    // change, as in `refreshTextEditingTransform()`.
+    if session.hasTextOfElement {
+      session.invalidateLayout()
+      updateMarkLayer(of: session)
+      session.display?.setNeedsSelectionUpdate()
+      if session.marked != nil {
+        reactivateDisplay(of: session)
+      }
+      return
+    }
     session.inputDelegate?.textWillChange(self)
     session.inputDelegate?.selectionWillChange(self)
     let reloaded = session.reload()
