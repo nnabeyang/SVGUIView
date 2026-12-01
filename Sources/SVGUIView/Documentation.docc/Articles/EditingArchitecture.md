@@ -350,8 +350,9 @@ width of its lines:
 
 - Cutting, pasting, and other text or attributes that an app sets with
   ``SVGDocument/Element/setStyledText(_:)`` change the text without the
-  keyboard, so the view tells it that the text changes. What an app sets this
-  way also ends the marking of characters.
+  keyboard, so the view tells it that the text changes, and ends the marking
+  of characters. Text with the same characters and attributes as the edited
+  text is handled as a new width is, below.
 - Except while the keyboard marks characters, the view tells it that the
   selection changes when a person types, cuts or pastes, and when the view
   moves the selection itself, as Select All and a handle that the view drags
