@@ -85,15 +85,59 @@ final class TextEditingUITests: XCTestCase {
     snap("wide")
   }
 
+  @MainActor
+  func testBoldingSelectedWordKeepsItWithAutocorrectionPending() throws {
+    try beginBox(keyboard: .english)
+    typeLetters("Red cat recieve")
+    _ = try waitForCount(characters: 15)
+    // The keyboard will apply `receive`, which it selects of what it offers for `recieve`. The test can't check the
+    // editing without it, so it fails instead of being skipped.
+    let correction = app.buttons.matching(
+      NSPredicate(format: "label == %@ AND selected == true", "receive")
+    ).firstMatch
+    guard correction.waitForExistence(timeout: 5) else {
+      XCTFail(
+        "The keyboard doesn't correct \"recieve\". Prepare the simulator with scripts/prepare-ui-test-simulator.sh, which turns on autocorrection."
+      )
+      return
+    }
+    let corrected = "Red cat \(correction.label)"
+
+    // Selecting `Red` settles the correction of the word at the caret, as in a text view.
+    let content = app.otherElements["Edited Content"]
+    let lines = try XCTUnwrap(status).lines
+    let lineHeight = content.frame.height / CGFloat(max(lines, 1))
+    content.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: 12, dy: lineHeight / 2))
+      .doubleTap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(corrected)|0..<3" },
+      "Selecting the word corrects \"recieve\", and selects \"Red\": \(contentValue ?? "nil")")
+    snap("selected")
+
+    // Bolding the selected word doesn't replace it with the correction.
+    app.buttons["Bold"].firstMatch.tap()
+    XCTAssertFalse(
+      waitUntil(timeout: 2) { self.contentValue != "\(corrected)|0..<3" },
+      "Bolding keeps the text and the selection: \(contentValue ?? "nil")")
+    snap("bold")
+  }
+
   // MARK: - Driving the demo
+
+  /// A keyboard of the screen that a test types with.
+  private enum Keyboard {
+    case kana, english
+  }
 
   /// Opens the text demo, draws a box of text across the picture, which begins its editing, and shows the kana
   /// keyboard.
   @MainActor
-  private func beginBox() throws {
+  private func beginBox(keyboard: Keyboard = .kana) throws {
     app = XCUIApplication()
-    // The test plan runs the app in English, which leaves the device only an English keyboard.
-    app.launchArguments += ["-AppleKeyboards", #"("ja_JP-Kana@sw=Kana;hw=Automatic", "en_US@sw=QWERTY;hw=Automatic")"#]
+    // The test plan runs the app in English, which leaves the device only an English keyboard. These are the keyboards
+    // that scripts/prepare-ui-test-simulator.sh gives the simulator.
+    app.launchArguments += ["-AppleKeyboards", #"("ja_JP-Kana@sw=Kana;hw=Automatic", "en_JP@sw=QWERTY;hw=Automatic")"#]
     app.launch()
     app.buttons["Type Text"].firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Type Text"].waitForExistence(timeout: 10))
@@ -101,7 +145,10 @@ final class TextEditingUITests: XCTestCase {
     window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45))
       .press(forDuration: 0.3, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Drawing a box begins the editing.")
-    try showKanaKeyboard()
+    switch keyboard {
+    case .kana: try showKanaKeyboard()
+    case .english: try showEnglishKeyboard()
+    }
     XCTAssertTrue(waitUntil { !self.frame.frame.isEmpty }, "The box of the edited text shows.")
   }
 
@@ -120,6 +167,39 @@ final class TextEditingUITests: XCTestCase {
       throw XCTSkip(
         "The kana keyboard isn't on the screen. On a simulator, disconnect the hardware keyboard with scripts/prepare-ui-test-simulator.sh."
       )
+    }
+  }
+
+  /// Switches to the English keyboard, or skips the test where it can't be pressed.
+  @MainActor
+  private func showEnglishKeyboard() throws {
+    let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "次のキーボード"])).firstMatch
+    let q = letterKey("q")
+    for _ in 0..<4 {
+      if q.waitForExistence(timeout: 1) { break }
+      guard next.exists else { break }
+      next.tap()
+    }
+    guard q.exists, app.windows.firstMatch.frame.contains(q.frame) else {
+      throw XCTSkip(
+        "The English keyboard isn't on the screen. On a simulator, disconnect the hardware keyboard with scripts/prepare-ui-test-simulator.sh."
+      )
+    }
+  }
+
+  /// A key of the English keyboard, whose label is uppercase while the keyboard shifts.
+  @MainActor
+  private func letterKey(_ letter: Character) -> XCUIElement {
+    let label = letter == " " ? "space" : String(letter)
+    return app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+  }
+
+  /// Presses the keys of the English keyboard for letters and spaces, as a person does. `typeText` doesn't use the
+  /// keys of the screen, and the keyboard doesn't offer corrections of what it types.
+  @MainActor
+  private func typeLetters(_ text: String) {
+    for letter in text {
+      letterKey(letter).tap()
     }
   }
 
@@ -159,6 +239,10 @@ final class TextEditingUITests: XCTestCase {
   /// `marked` while the keyboard marks the characters that it composes.
   @MainActor
   private var markedValue: String? { text.value as? String }
+
+  /// The edited characters and the selection, such as `Red cat receive|0..<3`.
+  @MainActor
+  private var contentValue: String? { app.otherElements["Edited Content"].value as? String }
 
   /// Waits until the status of the demo shows a number of characters, and gives the number of lines that it shows.
   @MainActor

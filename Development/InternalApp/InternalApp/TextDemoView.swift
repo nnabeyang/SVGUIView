@@ -351,6 +351,17 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         // Whether the keyboard marks characters that it composes.
         self?.svgView.markedTextRange == nil ? "" : "marked"
       })
+    // The UI tests read the edited characters and the selection, such as `Red cat receive` and `0..<3`, which a change
+    // that the keyboard makes, such as an autocorrection, can change.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Edited Content") { [weak self] in
+        self?.editedTextRect
+      } value: { [weak self] in
+        guard let self, let text = svgView.editedText, let range = svgView.selectedTextRange else { return nil }
+        let start = svgView.offset(from: svgView.beginningOfDocument, to: range.start)
+        let end = svgView.offset(from: svgView.beginningOfDocument, to: range.end)
+        return "\(text)|\(start)..<\(end)"
+      })
 
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
     doubleTap.numberOfTapsRequired = 2
