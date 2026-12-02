@@ -288,6 +288,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private var keyboardTop: CGFloat?
   /// The gesture that moves the selected text, which the gesture of the navigation that goes back waits for.
   private var pan: UIPanGestureRecognizer?
+  /// The size of the view when the frames were placed last.
+  private var laidOutSize = CGSize.zero
 
   /// A picture in place of a photo: a sky, a sun and hills.
   private static let picture = #"""
@@ -338,6 +340,17 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     // Above the layers that the view draws the document in.
     editFrameLayer.zPosition = 1
     svgView.layer.addSublayer(editFrameLayer)
+    // The UI tests compare the box with the characters: the box comes from the geometry that the demonstration reads,
+    // and the characters from the selection rectangles that the view gives the keyboard.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Edit Frame") { [weak self] in self?.editFrameLayer.path?.boundingBoxOfPath })
+    svgView.addSubview(
+      AccessibilityProbe(name: "Edited Text") { [weak self] in
+        self?.editedTextRect
+      } value: { [weak self] in
+        // Whether the keyboard marks characters that it composes.
+        self?.svgView.markedTextRange == nil ? "" : "marked"
+      })
 
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
     doubleTap.numberOfTapsRequired = 2
@@ -362,6 +375,16 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(keyboardWillChange(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+  }
+
+  /// The frames follow the text when the view changes its size, as the caret does, since the view places the picture
+  /// again.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard svgView.bounds.size != laidOutSize else { return }
+    laidOutSize = svgView.bounds.size
+    updateFrame()
+    updateEditFrame()
   }
 
   /// A swipe anywhere goes back in the navigation, so it waits until the finger isn't moving the selected text.
@@ -667,6 +690,20 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     }
   }
 
+  // MARK: - Accessibility
+
+  /// The rectangle of the edited text in the coordinates of the view, from the selection rectangles that the view gives
+  /// the keyboard, or `nil` while no text is edited.
+  private var editedTextRect: CGRect? {
+    guard svgView.editedTextElement != nil,
+      let range = svgView.textRange(from: svgView.beginningOfDocument, to: svgView.endOfDocument)
+    else { return nil }
+    let end = svgView.endOfDocument
+    var text = svgView.caretRect(for: end).applying(svgView.caretTransform(for: end))
+    for rect in svgView.selectionRects(for: range) { text = text.union(rect.rect.applying(rect.transform)) }
+    return text
+  }
+
   // MARK: - Keyboard
 
   @objc private func keyboardWillChange(_ notification: Notification) {
@@ -814,5 +851,46 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       select(element)
     }
     avoidKeyboard()
+  }
+}
+
+/// An element for the UI tests of a rectangle in the coordinates of its superview, which it finds each time that
+/// accessibility reads it, and which isn't drawn.
+private final class AccessibilityProbe: UIView {
+  private let rect: () -> CGRect?
+  private let currentValue: () -> String?
+
+  init(name: String, rect: @escaping () -> CGRect?, value: @escaping () -> String? = { nil }) {
+    self.rect = rect
+    currentValue = value
+    super.init(frame: .zero)
+    // It covers its superview, so that accessibility finds it, and lets the touches through.
+    autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    isUserInteractionEnabled = false
+    isAccessibilityElement = true
+    accessibilityIdentifier = name
+    accessibilityLabel = name
+  }
+
+  required init?(coder _: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    frame = superview?.bounds ?? .zero
+  }
+
+  override var accessibilityFrame: CGRect {
+    get {
+      guard let superview, let rect = rect() else { return .zero }
+      return UIAccessibility.convertToScreenCoordinates(rect, in: superview)
+    }
+    set {}
+  }
+
+  override var accessibilityValue: String? {
+    get { currentValue() }
+    set {}
   }
 }
