@@ -22,6 +22,7 @@
   "files": [
     { "path": "AppIcon.icon", "target-membership": [ "SVGUIViewCI/resources" ] },
     { "path": "../../InternalApp.xctestplan" },
+    { "path": "../.." },
     { "path": "Packages/SnapshotAssets" },
     { "kind": "folder", "path": "InternalApp", "target-membership": [ "SVGUIViewCI" ] },
     { "kind": "folder", "path": "InternalAppTests", "target-membership": [ "SVGUIViewCITests" ] },
