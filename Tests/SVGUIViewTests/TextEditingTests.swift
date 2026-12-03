@@ -302,12 +302,81 @@ struct TextEditingTests {
   /// Records what the view tells the keyboard about its text.
   private final class InputRecorder: NSObject, UITextInputDelegate {
     var selectionChanges = 0
-    func selectionWillChange(_: (any UITextInput)?) { selectionChanges += 1 }
-    func selectionDidChange(_: (any UITextInput)?) {}
+    /// The selections when the view tells that the selection changes, such as `will 11..<11` and `did 0..<3`.
+    var selections = [String]()
+    /// What the keyboard does when it hears that the selection will change, such as applying an autocorrection.
+    var onSelectionWillChange: (() -> Void)?
+
+    private func selection(of textInput: (any UITextInput)?) -> String {
+      guard let range = textInput?.selectedTextRange as? TextEditingRange else { return "none" }
+      return "\(range.range)"
+    }
+
+    func selectionWillChange(_ textInput: (any UITextInput)?) {
+      selectionChanges += 1
+      selections.append("will \(selection(of: textInput))")
+      onSelectionWillChange?()
+    }
+    func selectionDidChange(_ textInput: (any UITextInput)?) {
+      selections.append("did \(selection(of: textInput))")
+    }
     func textWillChange(_: (any UITextInput)?) {}
     func textDidChange(_: (any UITextInput)?) {}
     @available(iOS 18.4, *)
     func conversationContext(_: UIConversationContext?, didChange _: (any UITextInput)?) {}
+  }
+
+  @Test("selecting text tells the keyboard before and after the selection changes, and only when it changes")
+  func selectingTellsKeyboard() async throws {
+    let view = view(##"<text id="t" x="10" y="50">Red cat teh</text>"##)
+    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
+    for _ in 0..<10 { await Task.yield() }
+    // The keyboard settles a pending autocorrection when it hears that the selection will change, which a text view
+    // tells it when a person selects text. Otherwise it applies the correction later to the new selection.
+    let recorder = InputRecorder()
+    session.inputDelegate = recorder
+    view.selectedTextRange = TextEditingRange(0..<3)
+    #expect(recorder.selections == ["will 11..<11", "did 0..<3"])
+    view.selectedTextRange = TextEditingRange(0..<3)
+    #expect(recorder.selections.count == 2)
+  }
+
+  @Test("the keyboard isn't told of a selection that is set in the characters that it marks, which it sets itself")
+  func selectingInMarkedTextDoesNotTellKeyboard() async throws {
+    let view = view(##"<text id="t" x="10" y="50">a</text>"##)
+    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
+    for _ in 0..<10 { await Task.yield() }
+    view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+    let recorder = InputRecorder()
+    session.inputDelegate = recorder
+    view.selectedTextRange = TextEditingRange(2..<2)
+    #expect(recorder.selections.isEmpty)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 2..<2)
+    #expect(view.markedTextRange != nil)
+  }
+
+  @Test("characters that the keyboard replaces when it hears that the selection will change move the new selection")
+  func replacingBeforeSelecting() async throws {
+    let view = view(##"<text id="t" x="10" y="50">Red im cat</text>"##)
+    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
+    for _ in 0..<10 { await Task.yield() }
+    let recorder = InputRecorder()
+    session.inputDelegate = recorder
+    // The keyboard applies an autocorrection of the word before the caret once, which has a different number of
+    // characters. The replacement tells the keyboard of the selection again.
+    var corrected = false
+    recorder.onSelectionWillChange = { [weak view] in
+      guard let view, !corrected else { return }
+      corrected = true
+      view.replace(TextEditingRange(4..<6), withText: "I'm")
+    }
+    view.selectedTextRange = TextEditingRange(7..<10)
+    #expect(view.editedText == "Red I'm cat")
+    // The selection is the word that was selected, after the replaced one.
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 8..<11)
+    view.selectedTextRange = TextEditingRange(0..<3)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 0..<3)
+    #expect(view.editedText == "Red I'm cat")
   }
 
   @Test("a new size of the view moves the selection in the view without telling the keyboard that the selection changes")

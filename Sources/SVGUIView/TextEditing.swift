@@ -208,6 +208,9 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var textBeforeMarking: SVGStyledText?
   var markedTextStyle: [NSAttributedString.Key: Any]?
   weak var inputDelegate: (any UITextInputDelegate)?
+  /// The characters that were replaced, and the counts of the characters that replaced them, while the view tells the
+  /// keyboard that the selection changes, or `nil` while it doesn't.
+  var replacementsDuringSelectionChange: [(range: Range<Int>, count: Int)]?
   /// The number of the latest finding of the transform.
   var transformRequest = 0
   /// The number of the finding whose transform the session has, so that a finding that began before the view changed
@@ -524,6 +527,7 @@ extension SVGUIView {
   ) {
     guard let session = textEditing else { return }
     let range = range.clamped(to: 0..<session.text.count)
+    session.replacementsDuringSelectionChange?.append((range, characters.count))
     if notifies { session.inputDelegate?.textWillChange(self) }
     // The interaction moves the caret with the selection. The selection doesn't change while the keyboard composes
     // characters, which it marks.
@@ -692,10 +696,45 @@ extension SVGUIView: UITextInput {
     get { textEditing.map { TextEditingRange($0.selection) } }
     set {
       guard let session = textEditing, let range = newValue as? TextEditingRange else { return }
-      session.selection = range.range.clamped(to: 0..<session.text.count)
+      var selection = range.range
+      // While the keyboard marks characters, it sets the selection in them itself, and isn't told.
+      guard selection.clamped(to: 0..<session.text.count) != session.selection, session.marked == nil else {
+        session.selection = selection.clamped(to: 0..<session.text.count)
+        session.typingAttributes = nil
+        session.display?.setNeedsSelectionUpdate()
+        return
+      }
+      // The keyboard is told that the selection changes, as a text view tells it when a person selects text, so that
+      // it settles what it offers for the selection before, such as an autocorrection of the word at the caret.
+      // Otherwise it applies a pending autocorrection later, such as when the person touches a button, to the new
+      // selection. The keyboard replaces the characters while it's told, before the new selection, so the selection
+      // moves with the characters that it replaces.
+      let records = session.replacementsDuringSelectionChange == nil
+      if records { session.replacementsDuringSelectionChange = [] }
+      session.inputDelegate?.selectionWillChange(self)
+      for replacement in session.replacementsDuringSelectionChange ?? [] {
+        func moved(_ offset: Int) -> Int {
+          Self.offset(offset, after: replacement.range, replacedWith: replacement.count)
+        }
+        selection = moved(selection.lowerBound)..<moved(selection.upperBound)
+      }
+      if records { session.replacementsDuringSelectionChange = nil }
+      // The keyboard can end the editing while it's told.
+      guard textEditing === session else { return }
+      session.selection = selection.clamped(to: 0..<session.text.count)
       session.typingAttributes = nil
+      session.inputDelegate?.selectionDidChange(self)
       session.display?.setNeedsSelectionUpdate()
     }
+  }
+
+  /// Where a position of the text is after a range of characters was replaced with a number of characters: a position
+  /// before them stays, one after them moves with the change of the count, and one in them goes to the end of the new
+  /// characters.
+  static func offset(_ offset: Int, after range: Range<Int>, replacedWith count: Int) -> Int {
+    if offset <= range.lowerBound { return offset }
+    if offset >= range.upperBound { return offset + count - range.count }
+    return range.lowerBound + count
   }
 
   public var markedTextRange: UITextRange? {

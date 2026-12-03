@@ -357,6 +357,16 @@ width of its lines:
   selection changes when a person types, cuts or pastes, and when the view
   moves the selection itself, as Select All and a handle that the view drags
   do. It also tells it when the attributes of a range change.
+- Except while the keyboard marks characters, the view also tells the keyboard
+  when the selection is set with `selectedTextRange`, as the text interaction
+  sets it when a person taps or selects a word, before and after it changes, as
+  a text view tells the keyboard. The keyboard settles what it offers for the
+  selection before then, such as an autocorrection of the word at the caret.
+  Without that, it would apply the autocorrection later, such as when the person
+  touches a button that changes the attributes of the selection, to the selected
+  word instead. The keyboard replaces the characters while it's told, before the
+  view sets the new selection, so the view moves the new selection with the
+  characters that it replaces.
 - When only the place of the text in the view changes, such as when the view
   changes its size or the person turns the device, the view updates the
   display, and doesn't tell the keyboard that the selection changed. The
