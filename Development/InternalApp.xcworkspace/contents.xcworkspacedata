@@ -1,58 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Workspace
-   version = "1.1">
-   <Group
-      location = "group:InternalApp"
-      name = "InternalApp">
-      <FileRef
-         location = "group:InternalApp.xcodeproj">
-      </FileRef>
-      <Group
-         location = "group:InternalAppUITests"
-         name = "InternalAppUITests">
-         <FileRef
-            location = "group:InternalAppUITestsLaunchTests.swift">
-         </FileRef>
-         <FileRef
-            location = "group:InternalAppUITests.swift">
-         </FileRef>
-      </Group>
-      <Group
-         location = "group:InternalApp"
-         name = "InternalApp">
-         <FileRef
-            location = "group:Assets.xcassets">
-         </FileRef>
-         <FileRef
-            location = "group:ContentView.swift">
-         </FileRef>
-         <FileRef
-            location = "group:InternalAppApp.swift">
-         </FileRef>
-      </Group>
-      <Group
-         location = "group:Packages"
-         name = "Packages">
-         <FileRef
-            location = "group:SnapshotAssets">
-         </FileRef>
-      </Group>
-      <Group
-         location = "group:InternalAppTests"
-         name = "InternalAppTests">
-         <FileRef
-            location = "group:SVGUIViewShapesTests.swift">
-         </FileRef>
-         <FileRef
-            location = "group:SnapshotTesting+Extension.swift">
-         </FileRef>
-         <FileRef
-            location = "group:InternalAppTests.swift">
-         </FileRef>
-      </Group>
-   </Group>
+   version = "1.0">
    <FileRef
-      location = "group:.."
-      name = "SVGUIView">
+      location = "group:InternalApp/InternalApp.xcodeproj">
    </FileRef>
 </Workspace>
