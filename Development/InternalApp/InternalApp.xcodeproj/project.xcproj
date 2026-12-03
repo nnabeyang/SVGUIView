@@ -25,6 +25,7 @@
     { "path": "XcodeCloud.xctestplan" },
     { "path": "../.." },
     { "path": "Packages/SnapshotAssets" },
+    { "kind": "folder", "path": "../Demos", "target-membership": [ "SVGUIViewCI" ] },
     { "kind": "folder", "path": "InternalApp", "target-membership": [ "SVGUIViewCI" ] },
     { "kind": "folder", "path": "InternalAppTests", "target-membership": [ "SVGUIViewCITests" ] },
     { "kind": "folder", "path": "InternalAppUITests", "target-membership": [ "SVGUIViewCIUITests" ] },

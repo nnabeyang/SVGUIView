@@ -1,0 +1,33 @@
+import SwiftUI
+
+/// The links to the demonstrations of the document API, which the apps list on their first screens. The UI tests open a
+/// demonstration with the button of its label, such as `Type Text`.
+struct DemoLinks: View {
+  var body: some View {
+    Section("Demos") {
+      NavigationLink(value: DragDemo()) {
+        Label("Drag a Shape", systemImage: "hand.draw")
+      }
+      NavigationLink(value: HitTestDemo()) {
+        Label("Hit Testing", systemImage: "hand.tap")
+      }
+      NavigationLink(value: DrawDemo()) {
+        Label("Draw and Share", systemImage: "scribble")
+      }
+      NavigationLink(value: TextDemo()) {
+        Label("Type Text", systemImage: "character.cursor.ibeam")
+      }
+    }
+  }
+}
+
+extension View {
+  /// Shows the demonstrations that ``DemoLinks`` opens, in the navigation stack around the view.
+  func demoDestinations() -> some View {
+    self
+      .navigationDestination(for: DragDemo.self) { _ in DragDemoView() }
+      .navigationDestination(for: HitTestDemo.self) { _ in HitTestDemoView() }
+      .navigationDestination(for: DrawDemo.self) { _ in DrawDemoView() }
+      .navigationDestination(for: TextDemo.self) { _ in TextDemoView() }
+  }
+}

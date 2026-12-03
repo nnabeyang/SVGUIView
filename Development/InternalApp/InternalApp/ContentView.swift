@@ -16,10 +16,7 @@ struct ContentView: View {
         .navigationDestination(for: Folder.self) { FolderView(folder: $0) }
         .navigationDestination(for: Comparison.self) { ComparisonView(comparison: $0) }
         .navigationDestination(for: AnimationControls.self) { AnimationControlView(file: $0.file) }
-        .navigationDestination(for: DragDemo.self) { _ in DragDemoView() }
-        .navigationDestination(for: HitTestDemo.self) { _ in HitTestDemoView() }
-        .navigationDestination(for: DrawDemo.self) { _ in DrawDemoView() }
-        .navigationDestination(for: TextDemo.self) { _ in TextDemoView() }
+        .demoDestinations()
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
             Button("Open File…") { showingPicker = true }
@@ -100,20 +97,7 @@ private struct FolderView: View {
   var body: some View {
     List {
       if folder == .testSuite {
-        Section("Demos") {
-          NavigationLink(value: DragDemo()) {
-            Label("Drag a Shape", systemImage: "hand.draw")
-          }
-          NavigationLink(value: HitTestDemo()) {
-            Label("Hit Testing", systemImage: "hand.tap")
-          }
-          NavigationLink(value: DrawDemo()) {
-            Label("Draw and Share", systemImage: "scribble")
-          }
-          NavigationLink(value: TextDemo()) {
-            Label("Type Text", systemImage: "character.cursor.ibeam")
-          }
-        }
+        DemoLinks()
       }
       if !contents.folders.isEmpty {
         Section("Folders") {
