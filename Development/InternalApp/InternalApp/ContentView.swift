@@ -2,7 +2,7 @@ import SVGTestSuite
 import SwiftUI
 
 /// Lists the SVG files of the test suite by folder, and opens one to compare how SVGView and a web view
-/// render it. It also opens the demonstrations of the document API.
+/// render it. The demonstrations of the document API are in the demo app.
 ///
 /// The app is also the host of the snapshot tests, so it loads no SVG file and no web view until one is
 /// opened.
@@ -16,7 +16,6 @@ struct ContentView: View {
         .navigationDestination(for: Folder.self) { FolderView(folder: $0) }
         .navigationDestination(for: Comparison.self) { ComparisonView(comparison: $0) }
         .navigationDestination(for: AnimationControls.self) { AnimationControlView(file: $0.file) }
-        .demoDestinations()
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
             Button("Open File…") { showingPicker = true }
@@ -96,9 +95,6 @@ private struct FolderView: View {
 
   var body: some View {
     List {
-      if folder == .testSuite {
-        DemoLinks()
-      }
       if !contents.folders.isEmpty {
         Section("Folders") {
           ForEach(contents.folders, id: \.self) { folder in

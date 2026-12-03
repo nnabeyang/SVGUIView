@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The links to the demonstrations of the document API, which the apps list on their first screens. The UI tests open a
-/// demonstration with the button of its label, such as `Type Text`.
+/// The links to the demonstrations of the document API, which the demo app lists on its first screen. The UI tests open
+/// a demonstration with the button of its label, such as `Type Text`.
 struct DemoLinks: View {
   var body: some View {
     Section("Demos") {
