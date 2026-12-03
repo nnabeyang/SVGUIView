@@ -21,7 +21,7 @@
   ],
   "files": [
     { "path": "AppIcon.icon", "target-membership": [ "SVGUIViewCI/resources" ] },
-    { "path": "../../InternalApp.xctestplan" },
+    { "path": "InternalApp.xctestplan" },
     { "path": "XcodeCloud.xctestplan" },
     { "path": "../.." },
     { "path": "Packages/SnapshotAssets" },
