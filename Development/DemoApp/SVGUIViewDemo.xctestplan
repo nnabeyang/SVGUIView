@@ -1,0 +1,31 @@
+{
+  "configurations" : [
+    {
+      "id" : "3B9E5A7C-1D2F-4E60-8A4B-6C7D8E9F0A1B",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false,
+    "language" : "en",
+    "region" : "US"
+  },
+  "testTargets" : [
+    {
+      "options" : {
+        "maximumTestRepetitions" : 3,
+        "relaunchTestsForEachRepetition" : true,
+        "testRepetitionMode" : "retryOnFailure"
+      },
+      "target" : {
+        "containerPath" : "container:DemoApp.xcodeproj",
+        "identifier" : "65CFB41BC101A76D932BA585",
+        "name" : "SVGUIViewDemoUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

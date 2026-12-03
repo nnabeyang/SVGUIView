@@ -4,4 +4,7 @@
    <FileRef
       location = "group:InternalApp/InternalApp.xcodeproj">
    </FileRef>
+   <FileRef
+      location = "group:DemoApp/DemoApp.xcodeproj">
+   </FileRef>
 </Workspace>
