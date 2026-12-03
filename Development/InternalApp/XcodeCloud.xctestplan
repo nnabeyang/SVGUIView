@@ -1,0 +1,30 @@
+{
+  "configurations" : [
+    {
+      "id" : "8D3C6B2E-5F1A-4E7B-9C0D-2A4F6E8B1C35",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false,
+    "language" : "en",
+    "region" : "US"
+  },
+  "testTargets" : [
+    {
+      "skippedTests" : [
+        "BenchmarkTests",
+        "DocumentChangeBenchmarkTests"
+      ],
+      "target" : {
+        "containerPath" : "container:InternalApp.xcodeproj",
+        "identifier" : "32CD1AD72F651CA900A86A26",
+        "name" : "SVGUIViewCITests"
+      }
+    }
+  ],
+  "version" : 1
+}
