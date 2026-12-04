@@ -33,9 +33,6 @@
             reference = "container:InternalApp.xctestplan"
             default = "YES">
          </TestPlanReference>
-         <TestPlanReference
-            reference = "container:XcodeCloud.xctestplan">
-         </TestPlanReference>
       </TestPlans>
       <Testables>
          <TestableReference

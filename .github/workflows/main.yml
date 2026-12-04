@@ -14,7 +14,8 @@ permissions:
 jobs:
   # Finds whether a pull request changes the files that the tests and the documentation use. A pull request that
   # changes none of them, such as one that only changes README.md, skips the tests and the documentation, and one
-  # that only changes the DocC catalogs skips the tests. `ci-required` succeeds for them. Pushes, runs by hand and
+  # that only changes the DocC catalogs skips the tests. The UI tests of typing text run only when the files of typing
+  # text, the demo app or the files that run them change. `ci-required` succeeds for them. Pushes, runs by hand and
   # pull requests on other pull requests always run everything.
   changes:
     name: Detect changed paths
@@ -22,6 +23,7 @@ jobs:
     outputs:
       test: ${{ steps.changes.outputs.test }}
       documentation: ${{ steps.changes.outputs.documentation }}
+      ui_test: ${{ steps.changes.outputs.ui_test }}
 
     steps:
       - name: Checkout repository
@@ -39,11 +41,11 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
-            printf 'test=true\ndocumentation=true\n' >> "$GITHUB_OUTPUT"
+            printf 'test=true\ndocumentation=true\nui_test=true\n' >> "$GITHUB_OUTPUT"
           elif [ "$BASE_REF" != main ]; then
             # The changes from the branch of the other pull request don't tell what changes from main, which the base
             # changes to.
-            printf 'test=true\ndocumentation=true\n' >> "$GITHUB_OUTPUT"
+            printf 'test=true\ndocumentation=true\nui_test=true\n' >> "$GITHUB_OUTPUT"
           else
             scripts/changes-code.sh "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
           fi
@@ -114,6 +116,89 @@ jobs:
           name: test-results
           path: ${{ runner.temp }}/test-results
 
+  # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
+  # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
+  # change. The test plan runs a failing test again, up to three times, since the keyboard of a new simulator
+  # sometimes shows late.
+  ui-test:
+    name: UI tests of typing text (Xcode 27.2)
+    needs: changes
+    if: needs.changes.outputs.ui_test == 'true'
+    # Xcode 27 is only available on the xcode-27 image for now.
+    runs-on: xcode-27
+    env:
+      TEST_PROJECT: Development/DemoApp/DemoApp.xcodeproj
+      TEST_SCHEME: SVGUIViewDemo
+      TEST_DEVICE_NAME: iPhone 17e UI Tests
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '27.2'
+
+      # A simulator of its own, with the kana keyboard and autocorrection, and without the hardware keyboard. Preparing
+      # it boots it for the first time, which takes minutes, so it goes on while the tests build.
+      - name: Create and prepare the simulator
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
+        run: |
+          mkdir -p "$TEST_RESULTS_DIR"
+          # The status is written also when preparing fails, which `bash -e` would otherwise stop at.
+          (
+            status=0
+            scripts/test-in-simulator.sh --create || status=$?
+            echo "$status" > "$RUNNER_TEMP/prepare-status"
+          ) > "$TEST_RESULTS_DIR/prepare.log" 2>&1 &
+
+      - name: Build the UI tests (iOS)
+        id: build
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
+        # Warnings in the demo app and the package's code fail the build. A build for any simulator builds every
+        # architecture, so it builds only the one of the machine.
+        run: scripts/test-in-simulator.sh --build clean SWIFT_TREAT_WARNINGS_AS_ERRORS=YES ARCHS=arm64
+
+      - name: Wait for the simulator
+        timeout-minutes: 20
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
+        run: |
+          until [ -f "$RUNNER_TEMP/prepare-status" ]; do sleep 5; done
+          cat "$TEST_RESULTS_DIR/prepare.log"
+          exit "$(cat "$RUNNER_TEMP/prepare-status")"
+
+      - name: Run the UI tests (iOS)
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
+        run: scripts/test-in-simulator.sh ui-tests -testPlan SVGUIViewDemo
+
+      - name: Report failed tests
+        if: ${{ failure() }}
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
+        run: |
+          for result in "$TEST_RESULTS_DIR"/*.xcresult; do
+            [ -d "$result" ] || continue
+            echo "== $(basename "$result")"
+            # GitHub reads %0A in an annotation as a line break.
+            xcrun xcresulttool get test-results summary --path "$result" \
+              | jq -r '.testFailures[] | "::error title=\(.testIdentifierString)::\(.failureText | gsub("\n"; "%0A"))"'
+          done
+
+      # The screenshots of the tests are in the result bundles.
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-results
+          path: ${{ runner.temp }}/ui-test-results
+
   # Builds the DocC catalogs the Swift Package Index publishes, so a broken
   # catalog or an unresolvable documentation link fails here rather than
   # silently degrading the hosted documentation.
@@ -142,7 +227,7 @@ jobs:
   # be merged. Renaming the job requires renaming the check in the ruleset too.
   ci-required:
     name: CI Required
-    needs: [changes, test, documentation]
+    needs: [changes, test, documentation, ui-test]
     if: always()
     runs-on: ubuntu-latest
 
@@ -152,12 +237,14 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CHANGES_TEST: ${{ needs.changes.outputs.test }}
           CHANGES_DOCUMENTATION: ${{ needs.changes.outputs.documentation }}
+          CHANGES_UI_TEST: ${{ needs.changes.outputs.ui_test }}
           TEST: ${{ needs.test.result }}
           DOCUMENTATION: ${{ needs.documentation.result }}
+          UI_TEST: ${{ needs.ui-test.result }}
         run: |
-          echo "changes: $CHANGES (test: $CHANGES_TEST, documentation: $CHANGES_DOCUMENTATION)," \
-            "test: $TEST, documentation: $DOCUMENTATION"
-          # The tests and the documentation are skipped also when finding the changes fails.
+          echo "changes: $CHANGES (test: $CHANGES_TEST, documentation: $CHANGES_DOCUMENTATION," \
+            "ui-test: $CHANGES_UI_TEST), test: $TEST, documentation: $DOCUMENTATION, ui-test: $UI_TEST"
+          # The other jobs are skipped also when finding the changes fails.
           if [ "$CHANGES" != success ]; then
             echo "::error::Finding the changed paths didn't succeed ($CHANGES)"
             exit 1
@@ -179,3 +266,4 @@ jobs:
           }
           check test "$CHANGES_TEST" "$TEST"
           check documentation "$CHANGES_DOCUMENTATION" "$DOCUMENTATION"
+          check ui-test "$CHANGES_UI_TEST" "$UI_TEST"

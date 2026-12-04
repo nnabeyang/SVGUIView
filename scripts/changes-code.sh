@@ -5,6 +5,9 @@
 # of a step of GitHub Actions. The DocC catalogs are in Sources/, but the tests don't use them, so changes of only the
 # catalogs build the documentation without the tests.
 #
+# It also prints whether the changes touch the files of typing text that the UI tests of the demo app check, or the
+# files that build and run them, as `ui_test=true` or `ui_test=false`.
+#
 #   scripts/changes-code.sh <base> <head>
 #
 # The changes are those of a pull request: from the commit where the head branches off the base to the head.
@@ -18,6 +21,7 @@ if [ $# -ne 2 ]; then
 fi
 
 code_paths='^(Sources/|Tests/|Development/|scripts/|\.github/workflows/|Package\.swift$|Package\.resolved$|\.spi\.yml$|\.swift-format$|format\.sh$)'
+ui_test_paths='^(Sources/SVGUIView/(TextEditing|StyledText|SelectionHandles|TextWrapping)\.swift$|Development/(Demos|DemoApp)/|scripts/(prepare-ui-test-simulator|test-in-simulator)\.sh$|\.github/workflows/main\.yml$)'
 
 changed=$(git diff --name-only "$1...$2")
 echo "Changed files:" >&2
@@ -32,4 +36,9 @@ if echo "$code" | grep -Ev '\.docc/' | grep -q .; then
   echo "test=true"
 else
   echo "test=false"
+fi
+if echo "$changed" | grep -Eq "$ui_test_paths"; then
+  echo "ui_test=true"
+else
+  echo "ui_test=false"
 fi

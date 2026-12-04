@@ -2,6 +2,7 @@
 #
 # Builds and runs the package tests in the iOS simulator for CI, and keeps their output and result bundle.
 #
+#   scripts/test-in-simulator.sh --create
 #   scripts/test-in-simulator.sh --boot
 #   scripts/test-in-simulator.sh --build [xcodebuild arguments...]
 #   scripts/test-in-simulator.sh --wait
@@ -10,6 +11,9 @@
 # xcodebuild waits for a simulator that is still booting before it builds, and right after it boots, the simulator
 # takes minutes to launch the first test runner. So the simulator is booted first, and the tests build while it
 # boots:
+#
+# With --create, the script creates the simulator of the tests if it doesn't exist, and prepares it with
+# prepare-ui-test-simulator.sh for the UI tests of typing text, which boots it and shuts it down.
 #
 # With --boot, the script starts booting the simulator of the tests and returns without waiting for it.
 #
@@ -24,6 +28,10 @@
 #
 # <results> is $TEST_RESULTS_DIR.
 #
+# The tests are those of the package by default. To run the UI tests of typing text in the demo app, set
+# TEST_PROJECT to its project, TEST_SCHEME to its scheme, and TEST_DEVICE_NAME to the name of the simulator that
+# --create makes, and pass -testPlan to the runs.
+#
 # The simulator sometimes fails to start the test runner, and xcodebuild reports "The test runner hung before
 # establishing connection." instead of running a test target, or loses the connection to the runner before it runs
 # a test, and reports "Failed to establish communication with the test runner." When that is the only failure, the
@@ -33,9 +41,15 @@ set -uo pipefail
 
 # The package tests run on the simulator of iOS 27.2 that the runner image of Xcode 27.2 has, which the snapshot
 # tests of the app run on too.
-device_name="iPhone 17e"
+device_name="${TEST_DEVICE_NAME:-iPhone 17e}"
+device_type="com.apple.CoreSimulator.SimDeviceType.iPhone-17e"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 destination="platform=iOS Simulator,name=${device_name},OS=27.2"
+scheme="${TEST_SCHEME:-SVGUIView-Package}"
+container=()
+if [[ -n "${TEST_PROJECT:-}" ]]; then
+  container=(-project "${TEST_PROJECT}")
+fi
 
 # Prints the identifier of the simulator of the tests, or warns and prints nothing if it isn't available.
 simulator() {
@@ -50,6 +64,13 @@ simulator() {
 }
 
 case "${1:-}" in
+  --create)
+    udid=$(simulator 2>/dev/null)
+    if [[ -z "${udid}" ]]; then
+      udid=$(xcrun simctl create "${device_name}" "${device_type}" "${runtime}") || exit
+    fi
+    exec "$(dirname "$0")/prepare-ui-test-simulator.sh" "${udid}"
+    ;;
   --boot)
     udid=$(simulator)
     [[ -z "${udid}" ]] && exit 0
@@ -73,7 +94,7 @@ if [[ "${1:-}" == "--build" ]]; then
   # xcpretty hides the output of Swift Testing, so keep the whole output as well. Without pipefail, the exit status
   # of xcpretty would hide a failing xcodebuild.
   xcodebuild "$@" build-for-testing \
-    -scheme SVGUIView-Package \
+    ${container[@]+"${container[@]}"} -scheme "${scheme}" \
     -destination "generic/platform=iOS Simulator" \
     | tee "${results}/build.log" \
     | xcpretty
@@ -88,7 +109,7 @@ run_tests() {
   shift
   rm -rf "${results}/${run}.xcresult"
   xcodebuild "$@" test-without-building \
-    -scheme SVGUIView-Package \
+    ${container[@]+"${container[@]}"} -scheme "${scheme}" \
     -destination "${destination}" \
     -resultBundlePath "${results}/${run}.xcresult" \
     -collect-test-diagnostics never \

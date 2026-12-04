@@ -22,9 +22,9 @@
   "files": [
     { "path": "AppIcon.icon", "target-membership": [ "SVGUIViewCI/resources" ] },
     { "path": "InternalApp.xctestplan" },
-    { "path": "XcodeCloud.xctestplan" },
     { "path": "../.." },
     { "path": "Packages/SnapshotAssets" },
+    { "path": "../Demos/Pane.swift", "target-membership": [ "SVGUIViewCI/compile-sources" ] },
     { "kind": "folder", "path": "InternalApp", "target-membership": [ "SVGUIViewCI" ] },
     { "kind": "folder", "path": "InternalAppTests", "target-membership": [ "SVGUIViewCITests" ] },
     { "kind": "folder", "path": "InternalAppUITests", "target-membership": [ "SVGUIViewCIUITests" ] },
