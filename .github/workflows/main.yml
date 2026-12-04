@@ -14,7 +14,8 @@ permissions:
 jobs:
   # Finds whether a pull request changes the files that the tests and the documentation use. A pull request that
   # changes none of them, such as one that only changes README.md, skips the tests and the documentation, and one
-  # that only changes the DocC catalogs skips the tests. `ci-required` succeeds for them. Pushes, runs by hand and
+  # that only changes the DocC catalogs skips the tests. The UI tests of typing text run only when the files of typing
+  # text, the demo app or the files that run them change. `ci-required` succeeds for them. Pushes, runs by hand and
   # pull requests on other pull requests always run everything.
   changes:
     name: Detect changed paths
@@ -118,7 +119,7 @@ jobs:
   # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
   # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
   # change. The test plan runs a failing test again, up to three times, since the keyboard of a new simulator
-  # sometimes shows late. `ci-required` doesn't need the job yet, until it has passed for some pull requests.
+  # sometimes shows late.
   ui-test:
     name: UI tests of typing text (Xcode 27.2)
     needs: changes
@@ -226,7 +227,7 @@ jobs:
   # be merged. Renaming the job requires renaming the check in the ruleset too.
   ci-required:
     name: CI Required
-    needs: [changes, test, documentation]
+    needs: [changes, test, documentation, ui-test]
     if: always()
     runs-on: ubuntu-latest
 
@@ -236,12 +237,14 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CHANGES_TEST: ${{ needs.changes.outputs.test }}
           CHANGES_DOCUMENTATION: ${{ needs.changes.outputs.documentation }}
+          CHANGES_UI_TEST: ${{ needs.changes.outputs.ui_test }}
           TEST: ${{ needs.test.result }}
           DOCUMENTATION: ${{ needs.documentation.result }}
+          UI_TEST: ${{ needs.ui-test.result }}
         run: |
-          echo "changes: $CHANGES (test: $CHANGES_TEST, documentation: $CHANGES_DOCUMENTATION)," \
-            "test: $TEST, documentation: $DOCUMENTATION"
-          # The tests and the documentation are skipped also when finding the changes fails.
+          echo "changes: $CHANGES (test: $CHANGES_TEST, documentation: $CHANGES_DOCUMENTATION," \
+            "ui-test: $CHANGES_UI_TEST), test: $TEST, documentation: $DOCUMENTATION, ui-test: $UI_TEST"
+          # The other jobs are skipped also when finding the changes fails.
           if [ "$CHANGES" != success ]; then
             echo "::error::Finding the changed paths didn't succeed ($CHANGES)"
             exit 1
@@ -263,3 +266,4 @@ jobs:
           }
           check test "$CHANGES_TEST" "$TEST"
           check documentation "$CHANGES_DOCUMENTATION" "$DOCUMENTATION"
+          check ui-test "$CHANGES_UI_TEST" "$UI_TEST"
