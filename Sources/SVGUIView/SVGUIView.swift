@@ -926,6 +926,10 @@ public class SVGUIView: UIView {
   }
 
   /// Shows the result of a rendering into layers, in the layer that hosts them.
+  ///
+  /// The host is below the other sublayers of the view's layer, as the image of a rendering is, so that the layers of
+  /// the subviews and the layers that an app adds stay above the document, such as the caret of the text that is
+  /// edited.
   func showLayers(_ result: Result<RenderedContainer, SVGRenderingError>) {
     switch result {
     case .success(let layers):
@@ -933,7 +937,7 @@ public class SVGUIView: UIView {
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       if layerTreeHost.superlayer !== layer {
-        layer.addSublayer(layerTreeHost)
+        layer.insertSublayer(layerTreeHost, at: 0)
       }
       layerTreeHost.bounds = layer.bounds
       layerTreeHost.position = layer.bounds.origin

@@ -130,6 +130,35 @@ struct TextEditingTests {
     #expect(recorder.events.dropFirst(4) == ["change from a漢字"])
   }
 
+  @Test("the underline of marked text, the caret and the layers of the app are above the document in layers")
+  func layersAboveDocument() async throws {
+    let view = view(##"<text id="t" x="10" y="50">a</text>"##)
+    view.continuousChangeInterval = .seconds(600)
+    view.layer.displayIfNeeded()
+    try await waitForRendering(of: view)
+    let appLayer = CALayer()
+    view.layer.addSublayer(appLayer)
+    #expect(await view.beginTextEditing(of: try element("t", in: view)))
+    let session = try #require(view.textEditing)
+    // Marked characters that change soon after each other change the document continuously, which the view shows in
+    // layers.
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+    #expect(view.isChangingContinuously)
+    view.layer.displayIfNeeded()
+    try await waitForRendering(of: view)
+    #expect(view.layer.contents == nil)
+    let sublayers = try #require(view.layer.sublayers)
+    // The layer that hosts the layers of the document is the one that the view, the editing and the app don't add.
+    let hosts = sublayers.filter { $0 !== session.markLayer && $0 !== appLayer && !($0.delegate is UIView) }
+    try #require(hosts.count == 1)
+    let host = try #require(sublayers.firstIndex { $0 === hosts[0] })
+    let others = sublayers.indices.filter { $0 != host }
+    #expect(others.contains { sublayers[$0] === session.markLayer })
+    #expect(others.contains { sublayers[$0].delegate is UIView }, "The view has the views of the caret.")
+    #expect(others.allSatisfy { $0 > host }, "The layers of the document hide the layers above the view.")
+  }
+
   @Test("marked text that ends with the text as it was before it tells the delegate that it ended, and changes nothing")
   func endOfMarkedTextWithoutChange() async throws {
     let view = view(##"<text id="t" x="10" y="50">ab</text>"##)

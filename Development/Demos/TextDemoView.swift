@@ -290,6 +290,11 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   private var pan: UIPanGestureRecognizer?
   /// The size of the view when the frames were placed last.
   private var laidOutSize = CGSize.zero
+  /// The frames while a text is edited in which the view shows its document in layers, and those of them in which the
+  /// layers of the document cover the layers above them, such as the caret and the box of the text, which the UI tests
+  /// read. The view shows a document in layers while it changes continuously.
+  private var layerFrames = (inLayers: 0, covering: 0)
+  private var layerOrderLink: CADisplayLink?
 
   /// A picture in place of a photo: a sky, a sun and hills.
   private static let picture = #"""
@@ -337,8 +342,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     editFrameLayer.strokeColor = UIColor.systemBlue.cgColor
     editFrameLayer.lineWidth = 1.5
     editFrameLayer.lineDashPattern = [6, 4]
-    // Above the layers that the view draws the document in.
-    editFrameLayer.zPosition = 1
+    // A layer that an app adds to the view is above the document, also while the view shows it in layers.
     svgView.layer.addSublayer(editFrameLayer)
     // The UI tests compare the box with the characters: the box comes from the geometry that the demonstration reads,
     // and the characters from the selection rectangles that the view gives the keyboard.
@@ -353,6 +357,13 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       })
     // The UI tests read the edited characters and the selection, such as `Red cat receive` and `0..<3`, which a change
     // that the keyboard makes, such as an autocorrection, can change.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Layer Frames") { [weak self] in
+        self?.editedTextRect
+      } value: { [weak self] in
+        guard let self else { return nil }
+        return "\(layerFrames.inLayers) in layers, \(layerFrames.covering) covering"
+      })
     svgView.addSubview(
       AccessibilityProbe(name: "Edited Content") { [weak self] in
         self?.editedTextRect
@@ -755,6 +766,11 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   // MARK: - Editing
 
   func svgViewDidBeginTextEditing(_: SVGUIView, element: SVGDocument.Element) {
+    layerFrames = (0, 0)
+    layerOrderLink?.invalidate()
+    let link = CADisplayLink(target: self, selector: #selector(countLayerFrame))
+    link.add(to: .main, forMode: .common)
+    layerOrderLink = link
     model.element = element
     model.read(element)
     frameLayer.path = nil
@@ -775,6 +791,19 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
 
   func svgView(_: SVGUIView, didChangeMarkedTextOf _: SVGDocument.Element) {
     followEditedText()
+  }
+
+  /// Counts a frame of the editing in `layerFrames`. The layer of the document's layers is the one that neither the
+  /// view's subviews, the editing's underline of marked characters nor the demonstration adds.
+  @objc private func countLayerFrame() {
+    guard svgView.layer.contents == nil, let sublayers = svgView.layer.sublayers,
+      let document = sublayers.firstIndex(where: {
+        $0.delegate == nil && $0 !== editFrameLayer && !($0 is CAShapeLayer)
+      })
+    else { return }
+    layerFrames.inLayers += 1
+    // The layers below the document's layers are covered by them.
+    if document > 0 { layerFrames.covering += 1 }
   }
 
   /// Updates what the demonstration shows with the edited text, after it or its marked characters changed.
@@ -850,6 +879,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
+    layerOrderLink?.invalidate()
+    layerOrderLink = nil
     // The text isn't edited anymore, so it has no box.
     updateEditFrame()
     // A text left empty is removed, and one with text stays selected.
