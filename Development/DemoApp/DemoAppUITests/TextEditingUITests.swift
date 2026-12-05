@@ -123,6 +123,28 @@ final class TextEditingUITests: XCTestCase {
     snap("bold")
   }
 
+  @MainActor
+  func testTypingMarkedTextInLinesKeepsCaretAboveDocument() throws {
+    try beginBox()
+    type("か", "な", "さ", "た", "は", "ま", "や", "ら")
+    let wrapped = try waitForCount(characters: 8)
+    XCTAssertGreaterThan(wrapped.lines, 1, "The marked characters wrap into lines.")
+    // Typing into a text of lines changes the document continuously, which the view shows in layers for a while after
+    // each key.
+    type("あ", "か", "さ")
+    try waitForCount(characters: 11)
+    XCTAssertEqual(markedValue, "marked")
+    for index in 0..<10 {
+      snap("after typing \(index)")
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    let frames = try XCTUnwrap(app.otherElements["Layer Frames"].value as? String)
+    let counts = frames.split { !$0.isNumber }.compactMap { Int($0) }
+    XCTAssertEqual(counts.count, 2, frames)
+    XCTAssertGreaterThan(counts.first ?? 0, 0, "The view shows the document in layers while it changes: \(frames)")
+    XCTAssertEqual(counts.last, 0, "The layers of the document cover the caret and the underline: \(frames)")
+  }
+
   // MARK: - Driving the demo
 
   /// A keyboard of the screen that a test types with.
