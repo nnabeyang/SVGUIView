@@ -349,10 +349,11 @@ of the changes of the selection, but not of a new place of the text or a new
 width of its lines:
 
 - Cutting, pasting, and other text or attributes that an app sets with
-  ``SVGDocument/Element/setStyledText(_:)`` change the text without the
-  keyboard, so the view tells it that the text changes, and ends the marking
-  of characters. Text with the same characters and attributes as the edited
-  text is handled as a new width is, below.
+  ``SVGDocument/Element/setStyledText(_:selecting:)`` change the text without
+  the keyboard, so the view tells it that the text changes, and ends the
+  marking of characters. Text with the same characters and attributes as the
+  edited text is handled as a new width is, below, and a selection that the
+  app gives with it is set as `selectedTextRange` sets it.
 - Except while the keyboard marks characters, the view tells it that the
   selection changes when a person types, cuts or pastes, and when the view
   moves the selection itself, as Select All and a handle that the view drags
@@ -468,8 +469,12 @@ and its lines are `<tspan>` elements in it, each with `x` and `dy`.
 The view doesn't register changes with an undo manager. The
 ``SVGUIViewTextEditingDelegate`` hears each change of the text, other than of
 the marked characters until they're committed, with the
-``SVGStyledText`` before it, and the app registers the undo, which
-``SVGDocument/Element/setStyledText(_:)`` does. The app owns its undo stack,
+``SVGStyledText`` and the selection before it, and the app registers the undo,
+which ``SVGDocument/Element/setStyledText(_:selecting:)`` does. It selects the
+characters that undo puts back, as a text view does, since the selection of the
+view has moved with the change when the delegate hears of it. The selection of
+the marked characters that are committed is the one before they began, as the
+text is. The app owns its undo stack,
 with the changes of its shapes and of the widths of its boxes, so that one
 stack undoes them in the order a person made them.
 

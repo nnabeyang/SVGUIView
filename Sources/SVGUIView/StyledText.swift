@@ -3,7 +3,7 @@ import Foundation
 /// The text of a `text` element with the attributes of its runs, such as a
 /// range in bold or in another color, which
 /// ``SVGDocument/Element/styledText`` reads and
-/// ``SVGDocument/Element/setStyledText(_:)`` writes.
+/// ``SVGDocument/Element/setStyledText(_:selecting:)`` writes.
 ///
 /// A run is characters with the same attributes, which are the attributes of
 /// the `tspan` element that the run is written as, such as `font-weight` or
@@ -409,21 +409,33 @@ extension SVGDocument.Element {
   /// another element.
   ///
   /// Use it to undo a change of the text that a person types, with the text
-  /// that ``SVGUIView/SVGUIViewTextEditingDelegate/svgView(_:didChangeTextOf:fromStyledText:)``
-  /// gives. The text that a view edits takes the new text.
+  /// and the selection that
+  /// ``SVGUIView/SVGUIViewTextEditingDelegate/svgView(_:didChangeTextOf:fromStyledText:selection:)``
+  /// gives. The text that a view edits takes the new text, and selects the
+  /// characters of the range, as a text view selects the characters that
+  /// undo puts back.
   ///
   /// ```swift
   /// func svgView(
   ///   _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element,
-  ///   fromStyledText oldText: SVGStyledText
+  ///   fromStyledText oldText: SVGStyledText, selection: Range<Int>
   /// ) {
-  ///   undoManager?.registerUndo(withTarget: element) { $0.setStyledText(oldText) }
+  ///   undoManager?.registerUndo(withTarget: element) {
+  ///     $0.setStyledText(oldText, selecting: selection)
+  ///   }
   /// }
   /// ```
-  public func setStyledText(_ text: SVGStyledText) {
+  ///
+  /// - Parameters:
+  ///   - text: The text.
+  ///   - range: The characters that a view that edits the text selects, as
+  ///     offsets of the characters of the text, or `nil` to keep its
+  ///     selection where it is. The range is cut to the text, and a view
+  ///     that doesn't edit the element ignores it.
+  public func setStyledText(_ text: SVGStyledText, selecting range: Range<Int>? = nil) {
     guard localName == "text" else { return }
     StyledTextContent.write(text, into: self)
-    (document.host as? SVGUIView)?.textDidChange(of: self)
+    (document.host as? SVGUIView)?.textDidChange(of: self, selecting: range)
   }
 
   /// The width that the lines of a `text` element wrap in, in its user
