@@ -21,7 +21,7 @@ struct SMILControlTests {
     """#
 
   /// The window of the views, which the suite keeps for the test, since a view only plays in a window.
-  private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+  private let window = TestWindow(width: 20, height: 20)
 
   /// A view in a window, with a clock that the test advances, that has rendered its first image.
   private func makeView() async throws -> (SVGUIView, ManualClock) {

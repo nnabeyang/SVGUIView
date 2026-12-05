@@ -140,7 +140,7 @@ struct PathLengthTests {
 
   @Test
   func animatedLength() throws {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+    let window = TestWindow(width: 20, height: 20)
     let view = SVGUIView(
       frame: CGRect(x: 0, y: 0, width: 20, height: 20),
       data: Data(

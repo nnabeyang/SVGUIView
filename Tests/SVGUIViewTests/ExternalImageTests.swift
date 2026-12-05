@@ -179,7 +179,7 @@ struct ExternalImageTests {
   @Test("changing the files that the configuration reads renders the view again")
   func configurationChange() async throws {
     let folder = try DocumentFolder()
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+    let window = TestWindow(width: 20, height: 20)
     let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: folder.data, baseURL: folder.documentURL)
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .none)
     window.addSubview(view)
