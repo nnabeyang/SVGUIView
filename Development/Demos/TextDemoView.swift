@@ -337,8 +337,7 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     editFrameLayer.strokeColor = UIColor.systemBlue.cgColor
     editFrameLayer.lineWidth = 1.5
     editFrameLayer.lineDashPattern = [6, 4]
-    // Above the layers that the view draws the document in.
-    editFrameLayer.zPosition = 1
+    // A layer that an app adds to the view is above the document, also while the view shows it in layers.
     svgView.layer.addSublayer(editFrameLayer)
     // The UI tests compare the box with the characters: the box comes from the geometry that the demonstration reads,
     // and the characters from the selection rectangles that the view gives the keyboard.

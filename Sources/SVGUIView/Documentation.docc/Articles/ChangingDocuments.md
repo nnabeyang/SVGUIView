@@ -501,6 +501,9 @@ standIn.position = position
 shape.setAttribute("transform", to: "translate(\(x) \(y))")
 ```
 
+A layer that an app adds to the view's layer, such as the stand-in, stays above
+the document, also while the view shows the changes in layers.
+
 The image has the element's own transform, clip path, mask, opacity and filter,
 and the transforms of its ancestors, but not the opacities, clip paths, masks
 and filters of its ancestors, or the other elements, so that the stand-in is
