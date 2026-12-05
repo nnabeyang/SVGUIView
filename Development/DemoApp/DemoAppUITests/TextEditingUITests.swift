@@ -124,6 +124,37 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
+  func testUndoingTypingOverSelectedWordSelectsItAgain() throws {
+    try beginBox(keyboard: .english)
+    typeLetters("Red cat")
+    _ = try waitForCount(characters: 7)
+    let typed = try XCTUnwrap(contentValue?.split(separator: "|").first.map(String.init))
+
+    let content = app.otherElements["Edited Content"]
+    let lines = try XCTUnwrap(status).lines
+    let lineHeight = content.frame.height / CGFloat(max(lines, 1))
+    content.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: 12, dy: lineHeight / 2))
+      .doubleTap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(typed)|0..<3" }, "Double tapping selects \"Red\": \(contentValue ?? "nil")")
+
+    // Typing replaces the selected word.
+    letterKey("z").tap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue?.hasSuffix(" cat|1..<1") == true && self.status?.characters == 5 },
+      "A letter replaces \"Red\": \(contentValue ?? "nil")")
+    snap("typed")
+
+    // Undo puts the word back and selects it again, as a text view does.
+    app.buttons["Undo"].firstMatch.tap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(typed)|0..<3" },
+      "Undo puts back \"Red\" and selects it: \(contentValue ?? "nil")")
+    snap("undone")
+  }
+
+  @MainActor
   func testTypingMarkedTextInLinesKeepsCaretAboveDocument() throws {
     try beginBox()
     type("か", "な", "さ", "た", "は", "ま", "や", "ら")

@@ -94,15 +94,15 @@ final class TextDemoModel {
   private enum Change {
     /// A text was added, which undo removes.
     case added(SVGDocument.Element)
-    /// The styled text of a text changed from the one before.
-    case text(SVGDocument.Element, SVGStyledText)
+    /// The styled text of a text changed from the one before, with the selection before it, which undo selects again.
+    case text(SVGDocument.Element, SVGStyledText, selection: Range<Int>)
     /// The width that the lines of a text wrap in changed from the one before, which is `nil` for a text whose lines
     /// don't wrap.
     case width(SVGDocument.Element, CGFloat?)
 
     var element: SVGDocument.Element {
       switch self {
-      case .added(let element), .text(let element, _), .width(let element, _): element
+      case .added(let element), .text(let element, _, _), .width(let element, _): element
       }
     }
   }
@@ -119,9 +119,9 @@ final class TextDemoModel {
     canUndo = true
   }
 
-  /// Remembers a change of a text, which undo puts back.
-  func registerUndo(of element: SVGDocument.Element, from oldText: SVGStyledText) {
-    undoStack.append(.text(element, oldText))
+  /// Remembers a change of a text, which undo puts back with the selection before it.
+  func registerUndo(of element: SVGDocument.Element, from oldText: SVGStyledText, selection: Range<Int>) {
+    undoStack.append(.text(element, oldText, selection: selection))
     canUndo = true
   }
 
@@ -143,8 +143,8 @@ final class TextDemoModel {
     switch change {
     case .added(let element):
       removeText?(element)
-    case .text(let element, let oldText):
-      element.setStyledText(oldText)
+    case .text(let element, let oldText, let selection):
+      element.setStyledText(oldText, selecting: selection)
       styleDidChange?()
     case .width(let element, let oldWidth):
       element.inlineSize = oldWidth
@@ -783,9 +783,10 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   }
 
   func svgView(
-    _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, fromStyledText oldText: SVGStyledText
+    _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element, fromStyledText oldText: SVGStyledText,
+    selection: Range<Int>
   ) {
-    model.registerUndo(of: element, from: oldText)
+    model.registerUndo(of: element, from: oldText, selection: selection)
     followEditedText()
   }
 
