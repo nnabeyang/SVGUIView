@@ -144,3 +144,36 @@ func pixel(_ content: String, x: Int, y: Int, sourceLocation: SourceLocation = #
 func pixel(svg: String, x: Int, y: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws -> [UInt8] {
   try await render(svg: svg, sourceLocation: sourceLocation).pixel(x: x, y: y)
 }
+
+/// A window that shows the views of a test, and takes them out of it when the test ends.
+///
+/// The windows themselves are kept until the tests end, one for each file and size, since UIKit sometimes crashes in
+/// the layout of the views when a window without a scene is released while other suites show views in theirs.
+@MainActor
+final class TestWindow {
+  private static var windows = [String: UIWindow]()
+  private let window: UIWindow
+  private var views = [UIView]()
+
+  init(width: CGFloat, height: CGFloat, fileID: String = #fileID) {
+    let key = "\(fileID) \(width)x\(height)"
+    if let window = Self.windows[key] {
+      self.window = window
+    } else {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+      Self.windows[key] = window
+      self.window = window
+    }
+  }
+
+  isolated deinit {
+    for view in views where view.window === window {
+      view.removeFromSuperview()
+    }
+  }
+
+  func addSubview(_ view: UIView) {
+    window.addSubview(view)
+    views.append(view)
+  }
+}

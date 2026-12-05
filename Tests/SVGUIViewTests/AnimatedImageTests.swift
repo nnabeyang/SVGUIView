@@ -10,7 +10,7 @@ import UIKit
 @MainActor
 @Suite("Animated SVG images", .serialized, .timeLimit(.minutes(2)))
 struct AnimatedImageTests {
-  private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+  private let window = TestWindow(width: 20, height: 20)
 
   /// A data URL of an SVG image.
   private static func url(_ svg: String) -> String {

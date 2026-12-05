@@ -545,7 +545,7 @@ struct ComputedStyleTests {
 
   @Test("a view gives the values at the time that it displays, with its animations")
   func animatedValues() throws {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+    let window = TestWindow(width: 20, height: 20)
     let view = SVGUIView(
       frame: CGRect(x: 0, y: 0, width: 20, height: 20),
       data: Data(

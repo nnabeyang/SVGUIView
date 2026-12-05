@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 @Suite("Text wrapping", .serialized, .timeLimit(.minutes(2)))
 struct TextWrappingTests {
-  private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+  private let window = TestWindow(width: 400, height: 300)
 
   private func view(_ content: String) -> SVGUIView {
     let view = SVGUIView(
