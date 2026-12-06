@@ -216,7 +216,7 @@ struct StyleTests {
       [
         try declaration(FillProperty.self, "red"), try declaration(StrokeWidthProperty.self, "3"),
         try declaration(OpacityProperty.self, "0.5"), try declaration(DirectionProperty.self, "rtl"),
-        try declaration(TextDecorationProperty.self, "underline"), try declaration(FontSizeProperty.self, "2em"),
+        try declaration(TextDecorationLineProperty.self, "underline"), try declaration(FontSizeProperty.self, "2em"),
       ], parent: root, root: root)
     let children: [[PropertyDeclaration]] = [
       [],
@@ -661,24 +661,111 @@ struct StyleTests {
     "text-decoration has the line, the thickness, the style and the color in any order, each at most once",
     arguments: textDecorations)
   func textDecoration(text: String, lines: TextDecorationLines?) {
-    #expect(TextDecorationProperty.parse(text, origin: .attribute) == lines)
+    #expect(TextDecoration(text, origin: .attribute)?.lines == lines)
   }
 
   @Test("the keywords of text-decoration are case-insensitive only in CSS")
   func textDecorationCase() {
-    #expect(TextDecorationProperty.parse("UNDERLINE Wavy", origin: .css) == .underline)
-    #expect(TextDecorationProperty.parse("UNDERLINE Wavy", origin: .attribute) == nil)
+    #expect(TextDecoration("UNDERLINE Wavy", origin: .css)?.lines == .underline)
+    #expect(TextDecoration("UNDERLINE Wavy", origin: .css)?.style == .wavy)
+    #expect(TextDecoration("UNDERLINE Wavy", origin: .attribute) == nil)
+  }
+
+  @Test("text-decoration keeps the style, the thickness and the color, and leaves out the initial values")
+  func textDecorationValues() throws {
+    let value = try #require(TextDecoration("10% double line-through blue", origin: .attribute))
+    #expect(value.lines == .lineThrough)
+    #expect(value.style == .double)
+    #expect(value.thickness == .length(.percent(10)))
+    #expect(value.color == ColorValue("blue"))
+    let initial = try #require(TextDecoration("underline", origin: .css))
+    #expect(initial.style == .solid)
+    #expect(initial.thickness == .auto)
+    #expect(initial.color == .currentColor)
+    #expect(TextDecoration("from-font wavy", origin: .css)?.thickness == .fromFont)
+    #expect(TextDecoration("from-font wavy", origin: .css)?.lines == [])
+    // A number is a length in user units only in the attribute.
+    #expect(TextDecoration("underline 2", origin: .attribute)?.thickness == .length(.number(2)))
+    #expect(TextDecoration("underline 2", origin: .css) == nil)
+  }
+
+  @Test("the longhands of text-decoration take only their own values")
+  func textDecorationLonghands() {
+    #expect(TextDecorationLineProperty.parse(" underline overline ", origin: .css) == [.underline, .overline])
+    #expect(TextDecorationLineProperty.parse("none", origin: .css) == [])
+    #expect(TextDecorationLineProperty.parse("blink", origin: .css) == [])
+    #expect(TextDecorationLineProperty.parse("underline wavy", origin: .css) == nil)
+    #expect(TextDecorationLineProperty.parse("none underline", origin: .css) == nil)
+    #expect(TextDecorationStyleProperty.parse("Wavy", origin: .css) == .wavy)
+    #expect(TextDecorationStyleProperty.parse("underline", origin: .css) == nil)
+    #expect(TextDecorationColorProperty.parse("red", origin: .css) == ColorValue("red"))
+    #expect(TextDecorationThicknessProperty.parse("From-Font", origin: .css) == .fromFont)
+    #expect(TextDecorationThicknessProperty.parse("auto", origin: .css) == .auto)
+    #expect(TextDecorationThicknessProperty.parse(" 2px ", origin: .css) == .length(.pixel(2)))
+    #expect(TextDecorationThicknessProperty.parse("25%", origin: .css) == .length(.percent(25)))
+    #expect(TextDecorationThicknessProperty.parse("2px 3px", origin: .css) == nil)
+    #expect(TextDecorationThicknessProperty.parse("wavy", origin: .css) == nil)
+    #expect(TextUnderlineOffsetProperty.parse("auto", origin: .css) == .auto)
+    #expect(TextUnderlineOffsetProperty.parse("-3px", origin: .css) == .length(.pixel(-3)))
+    #expect(TextUnderlineOffsetProperty.parse("from-font", origin: .css) == nil)
+  }
+
+  @Test("the attribute text-decoration sets the longhands, which aren't presentation attributes")
+  func textDecorationAttribute() {
+    let declarations = CascadedValues.presentationAttributes(
+      of: .text,
+      attributes: [
+        "text-decoration": "underline wavy 2 red", "text-decoration-style": "dotted",
+        "text-decoration-line": "overline", "text-decoration-thickness": "5", "text-underline-offset": "3",
+      ])
+    let text = style(declarations)
+    #expect(text.textDecorationLine == .underline)
+    #expect(text.textDecorationStyle == .wavy)
+    #expect(text.textDecorationThickness == .length(.number(2)))
+    #expect(text.textDecorationColor == ColorValue("red"))
+    #expect(text.textUnderlineOffset == .auto)
+    let inherited = style(
+      CascadedValues.presentationAttributes(of: .tspan, attributes: ["text-decoration": "inherit"]), parent: text)
+    #expect(inherited.textDecorationStyle == .wavy)
+    #expect(inherited.textDecorationThickness == .length(.number(2)))
+  }
+
+  @Test("the shorthand text-decoration in CSS sets the longhands, and a longhand after it overrides it")
+  func textDecorationShorthand() throws {
+    func declarations(_ name: String, _ text: String) throws -> [PropertyDeclaration] {
+      var input = _CSSParser.Parser(input: ParserInput(input: text))
+      return try #require(CSSDeclarationParser.propertyDeclarations(name, input: &input))
+    }
+    let parent = style([PropertyDeclaration(FontSizeProperty.self, .value(.length(.pixel(10))))])
+    let text = style(
+      try declarations("text-decoration", "overline dotted 0.5em") + declarations("text-decoration-style", "dashed")
+        + declarations("text-underline-offset", "1em"),
+      parent: parent)
+    #expect(text.textDecorationLine == .overline)
+    #expect(text.textDecorationStyle == .dashed)
+    #expect(text.textDecorationThickness == .length(.pixel(5)))
+    #expect(text.textDecorationColor == .currentColor)
+    #expect(text.textUnderlineOffset == .length(.pixel(10)))
+    // The offset is inherited, and the style and the thickness aren't.
+    let child = style([], parent: text)
+    #expect(child.textUnderlineOffset == .length(.pixel(10)))
+    #expect(child.textDecorationStyle == .solid)
+    #expect(child.textDecorationThickness == .auto)
+    let reset = style(try declarations("text-decoration", "initial"), parent: text)
+    #expect(reset.textDecorationStyle == .solid)
+    var variable = _CSSParser.Parser(input: ParserInput(input: "underline var(--a)"))
+    #expect(CSSDeclarationParser.unparsedDeclarations("text-decoration", input: &variable)?.count == 4)
   }
 
   @Test("the lines of text-decoration add up with the lines of the ancestors")
   func textDecorationOfAncestors() {
-    let parent = style([PropertyDeclaration(TextDecorationProperty.self, .value(.underline))])
-    let child = style([PropertyDeclaration(TextDecorationProperty.self, .value(.lineThrough))], parent: parent)
+    let parent = style([PropertyDeclaration(TextDecorationLineProperty.self, .value(.underline))])
+    let child = style([PropertyDeclaration(TextDecorationLineProperty.self, .value(.lineThrough))], parent: parent)
     let grandchild = style([], parent: child)
-    #expect(child.textDecoration == [.underline, .lineThrough])
-    #expect(grandchild.textDecoration == [.underline, .lineThrough])
-    let none = style([PropertyDeclaration(TextDecorationProperty.self, .value([]))], parent: child)
-    #expect(none.textDecoration == [.underline, .lineThrough])
+    #expect(child.textDecorationLine == [.underline, .lineThrough])
+    #expect(grandchild.textDecorationLine == [.underline, .lineThrough])
+    let none = style([PropertyDeclaration(TextDecorationLineProperty.self, .value([]))], parent: child)
+    #expect(none.textDecorationLine == [.underline, .lineThrough])
   }
 
   /// Values of `letter-spacing` and `word-spacing`, and their lengths, or `nil` for a value that isn't valid.

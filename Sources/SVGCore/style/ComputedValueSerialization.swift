@@ -40,6 +40,9 @@ extension ComputedStyle {
       let values = [markerStart, markerMid, markerEnd].map(CSSText.marker)
       return values.allSatisfy { $0 == values[0] } ? values[0] : ""
     }
+    if name == TextDecorationShorthand.name {
+      return textDecorationText
+    }
     return PropertyID(rawValue: name).map(serializedValue)
   }
 
@@ -75,7 +78,15 @@ extension ComputedStyle {
     case .textOrientation: textOrientation.rawValue
     case .glyphOrientationVertical: CSSText.glyphOrientation(glyphOrientationVertical)
     case .whiteSpace: whiteSpace.rawValue
-    case .textDecoration: CSSText.textDecoration(textDecoration)
+    case .textDecorationLine: CSSText.textDecorationLine(textDecorationLine)
+    case .textDecorationStyle: textDecorationStyle.rawValue
+    case .textDecorationColor: CSSText.color(resolved(textDecorationColor))
+    case .textDecorationThickness: CSSText.textDecorationThickness(textDecorationThickness)
+    case .textUnderlineOffset:
+      switch textUnderlineOffset {
+      case .auto: "auto"
+      case .length(let length): CSSText.length(length)
+      }
     case .letterSpacing: CSSText.letterSpacing(letterSpacing)
     case .wordSpacing: CSSText.length(wordSpacing)
     case .dominantBaseline: dominantBaseline.rawValue
@@ -135,6 +146,17 @@ extension ComputedStyle {
     case .transitionDelay: CSSText.list(transitionDelay, CSSText.time)
     case .transitionBehavior: CSSText.list(transitionBehavior, \.rawValue)
     }
+  }
+
+  /// The shorthand `text-decoration`, as browsers write it: the line, the thickness, the style and the color, without
+  /// the ones that have their initial values, except the line where all of them do.
+  private var textDecorationText: String {
+    var parts = [String]()
+    if !textDecorationLine.isEmpty { parts.append(CSSText.textDecorationLine(textDecorationLine)) }
+    if textDecorationThickness != .auto { parts.append(CSSText.textDecorationThickness(textDecorationThickness)) }
+    if textDecorationStyle != .solid { parts.append(textDecorationStyle.rawValue) }
+    if textDecorationColor != .currentColor { parts.append(CSSText.color(resolved(textDecorationColor))) }
+    return parts.isEmpty ? "none" : parts.joined(separator: " ")
   }
 
   /// A paint with `currentcolor` resolved, as browsers give it.
@@ -416,7 +438,15 @@ enum CSSText {
     }
   }
 
-  static func textDecoration(_ lines: TextDecorationLines) -> String {
+  static func textDecorationThickness(_ thickness: TextDecorationThickness) -> String {
+    switch thickness {
+    case .auto: "auto"
+    case .fromFont: "from-font"
+    case .length(let value): length(value)
+    }
+  }
+
+  static func textDecorationLine(_ lines: TextDecorationLines) -> String {
     let names: [(TextDecorationLines, String)] = [
       (.underline, "underline"), (.overline, "overline"), (.lineThrough, "line-through"),
     ]

@@ -100,6 +100,11 @@ without them:
 - Wrapping text by `inline-size`, which browsers don't render either. A text
   that a person types into with ``SVGDocument/Element/inlineSize`` has the lines
   that it wraps into written as `<tspan>` elements, which every renderer draws.
+- `text-decoration-color` and `text-underline-offset` on the lines of text,
+  as browsers don't render them on the text of SVG either. The lines are
+  painted with the fill and the stroke of the element that declares them, as
+  SVG 2 defines, where the font puts them. Their computed values are read, as
+  ``SVGDocument/ComputedStyle/property(_:)`` gives them.
 - The network, unless ``ExternalResources/allowingNetwork()`` allows it. By
   default, only `data:` URLs, references within the document, and the files
   that ``ExternalResources`` allows are loaded. `http` URLs are never read.
@@ -115,6 +120,8 @@ rendered in a way that differs from browsers:
   Latin letters set upright aren't turned by the vertical forms of the font.
 - Color emoji inside a `<clipPath>` don't clip, since their glyphs have no
   outlines.
+- A SMIL animation of `text-decoration` changes only its lines, and the style
+  and the thickness stay as the element declares them.
 - `image-rendering: crisp-edges` scales images by their nearest pixels, as
   `pixelated` does.
 - SMIL animations of the basic shapes of `clip-path` change discretely. CSS

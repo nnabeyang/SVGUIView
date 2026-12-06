@@ -250,7 +250,7 @@ final class SVGTextElement: ShapeGeometry {
     }
     for (glyph, advance) in segments {
       for line in [TextDecorationLines.underline, .overline, .lineThrough]
-      where owners[glyph.owner].style.textDecoration.contains(line) {
+      where owners[glyph.owner].style.textDecorationLine.contains(line) {
         let decorator = decorator(of: line, for: glyph.owner, content: content, decorators: decorators, context: context)
         guard let font = Self.font(of: decorators[decorator].style, context: context) else { continue }
         var thickness = CTFontGetUnderlineThickness(font)
@@ -379,7 +379,7 @@ final class SVGTextElement: ShapeGeometry {
     let owners = owners(of: content)
     while let current = element {
       let base = owners[current].base
-      let declared = base.cascaded.declared(TextDecorationProperty.self, customProperties: base.style.customProperties)
+      let declared = base.cascaded.declared(TextDecorationLineProperty.self, customProperties: base.style.customProperties)
       if case .value(let lines)? = declared, lines.contains(line) {
         return current
       }
@@ -591,7 +591,7 @@ final class SVGTextElement: ShapeGeometry {
   func path(in context: any GeometryContext) -> CGPath? {
     guard let (layout, content) = layout(context: context) else { return nil }
     let owners = owners(of: content)
-    guard content.characters.contains(where: { !owners[$0.owner].style.textDecoration.isEmpty }) else {
+    guard content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) else {
       return layout.path()
     }
     let path = CGMutablePath()
@@ -627,7 +627,7 @@ final class SVGTextElement: ShapeGeometry {
     let path = CGMutablePath()
     path.addPath(layout.path(of: spans))
     let owners = owners(of: content)
-    if spans.contains(where: { !owners[$0].style.textDecoration.isEmpty }) {
+    if spans.contains(where: { !owners[$0].style.textDecorationLine.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       for (owner, line) in lines.under where spans.contains(owner) {
         path.addPath(line)
@@ -674,7 +674,7 @@ final class SVGTextElement: ShapeGeometry {
     guard let (layout, content) = layout(context: context) else { return [] }
     var paths = layout.glyphPaths()
     let owners = owners(of: content)
-    if content.characters.contains(where: { !owners[$0.owner].style.textDecoration.isEmpty }) {
+    if content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       let path = CGMutablePath()
       for line in Array(lines.under.values) + Array(lines.through.values) {

@@ -30,7 +30,13 @@ struct SMILEffect: Sendable {
   ///
   /// `<animate>` doesn't change `transform`, which `<animateTransform>` animates instead.
   var property: PropertyID? {
-    guard let name = animation.attributeName, let id = PropertyID(rawValue: name), id.isAnimatable else { return nil }
+    guard let name = animation.attributeName else { return nil }
+    // The presentation attribute `text-decoration` is a shorthand, and an animation of it changes its lines, which
+    // are what drawing reads of its values.
+    if name == TextDecorationShorthand.name {
+      return animation.kind == .animate || animation.kind == .set ? .textDecorationLine : nil
+    }
+    guard let id = PropertyID(rawValue: name), id.isAnimatable else { return nil }
     switch animation.kind {
     case .animateTransform:
       return id == .transform ? id : nil

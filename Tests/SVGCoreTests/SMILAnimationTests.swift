@@ -25,6 +25,20 @@ private func isClose(_ a: Double, _ b: Double) -> Bool {
 
 @Suite("SMIL animations")
 struct SMILAnimationTests {
+  @Test("an animation of the attribute text-decoration changes the lines, and not the longhands that it doesn't give")
+  func textDecoration() throws {
+    let content =
+      #"<text id="r" style="text-decoration: overline wavy">a"#
+      + #"<set attributeName="text-decoration" to="underline" begin="1s"/></text>"#
+    #expect(try style(content, at: 0).textDecorationLine == .overline)
+    let animated = try style(content, at: 2)
+    #expect(animated.textDecorationLine == .underline)
+    #expect(animated.textDecorationStyle == .wavy)
+    // The longhands aren't presentation attributes, which animations change.
+    let longhand = #"<text id="r">a<set attributeName="text-decoration-line" to="underline"/></text>"#
+    #expect(try style(longhand, at: 1).textDecorationLine == [])
+  }
+
   /// Rectangles with animations of `opacity`, times and the opacity then.
   private static let opacities: [(String, Double, Double)] = [
     (rect(#"<animate attributeName="opacity" from="0" to="1" dur="2s"/>"#), 0.5, 0.25),
