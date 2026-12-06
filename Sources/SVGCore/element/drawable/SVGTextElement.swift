@@ -254,56 +254,59 @@ final class SVGTextElement: ShapeGeometry {
     for (glyph, advance) in segments {
       for (lineIndex, line) in [TextDecorationLines.underline, .overline, .lineThrough].enumerated()
       where owners[glyph.owner].style.textDecorationsInEffect.contains(line) {
-        let decorator = decorator(of: line, for: glyph.owner, content: content, decorators: decorators, context: context)
-        let decoratorStyle = decorators[decorator].style
-        guard let font = Self.font(of: decoratorStyle, context: context) else { continue }
-        var fontThickness = CTFontGetUnderlineThickness(font)
-        // The edge of the line of the font closest to the text, and which way the line grows from it across the line,
-        // or the middle of the line through the text, which grows both ways. A thicker line keeps the edge, so that
-        // it doesn't cover the glyphs.
-        let edge: CGFloat
-        let direction: CGFloat
-        switch line {
-        case .underline where isVertical:
-          // In vertical text, the line turned clockwise has its top on the right. The underline goes along the right
-          // side of the em box around the central baseline, and the overline along its left side, as Chrome and
-          // Firefox draw them, and the line through the text is on the central baseline.
-          edge = Self.position(of: .central, in: font) + CTFontGetSize(font) / 2
-          direction = 1
-        case .overline where isVertical:
-          edge = Self.position(of: .central, in: font) - CTFontGetSize(font) / 2
-          direction = -1
-        case .underline:
-          edge = CTFontGetUnderlinePosition(font) + fontThickness / 2
-          direction = -1
-        case .overline:
-          edge = CTFontGetAscent(font) - fontThickness / 2
-          direction = 1
-        default:
-          let strikeout = Self.strikeout(of: font)
-          edge = isVertical ? Self.position(of: .central, in: font) : strikeout?.position ?? CTFontGetXHeight(font) / 2
-          direction = 0
-          fontThickness = strikeout?.thickness ?? fontThickness
-        }
-        let thickness = Self.thickness(decoratorStyle.textDecorationThickness, font: font, from: fontThickness, context: context)
-        let lineStyle = decoratorStyle.textDecorationStyle
-        let band = lineStyle.bandHeight(thickness: thickness)
-        let minY =
-          switch direction {
-          case 0: edge - band / 2
-          case 1: edge
-          default: edge - band
+        for decorator in self.decorators(
+          of: line, for: glyph.owner, content: content, decorators: decorators, owners: owners.count)
+        {
+          let decoratorStyle = decorators[decorator].style
+          guard let font = Self.font(of: decoratorStyle, context: context) else { continue }
+          var fontThickness = CTFontGetUnderlineThickness(font)
+          // The edge of the line of the font closest to the text, and which way the line grows from it across the line,
+          // or the middle of the line through the text, which grows both ways. A thicker line keeps the edge, so that
+          // it doesn't cover the glyphs.
+          let edge: CGFloat
+          let direction: CGFloat
+          switch line {
+          case .underline where isVertical:
+            // In vertical text, the line turned clockwise has its top on the right. The underline goes along the right
+            // side of the em box around the central baseline, and the overline along its left side, as Chrome and
+            // Firefox draw them, and the line through the text is on the central baseline.
+            edge = Self.position(of: .central, in: font) + CTFontGetSize(font) / 2
+            direction = 1
+          case .overline where isVertical:
+            edge = Self.position(of: .central, in: font) - CTFontGetSize(font) / 2
+            direction = -1
+          case .underline:
+            edge = CTFontGetUnderlinePosition(font) + fontThickness / 2
+            direction = -1
+          case .overline:
+            edge = CTFontGetAscent(font) - fontThickness / 2
+            direction = 1
+          default:
+            let strikeout = Self.strikeout(of: font)
+            edge = isVertical ? Self.position(of: .central, in: font) : strikeout?.position ?? CTFontGetXHeight(font) / 2
+            direction = 0
+            fontThickness = strikeout?.thickness ?? fontThickness
           }
-        let key = decorator * 3 + lineIndex
-        let start = distances[key] ?? 0
-        distances[key] = start + advance
-        let paths = line == .lineThrough ? through : under
-        let path = paths[decorator] ?? CGMutablePath()
-        lineStyle.addShape(minY: minY, thickness: thickness, advance: advance, start: start, glyph: glyph, to: path)
-        if line == .lineThrough {
-          through[decorator] = path
-        } else {
-          under[decorator] = path
+          let thickness = Self.thickness(decoratorStyle.textDecorationThickness, font: font, from: fontThickness, context: context)
+          let lineStyle = decoratorStyle.textDecorationStyle
+          let band = lineStyle.bandHeight(thickness: thickness)
+          let minY =
+            switch direction {
+            case 0: edge - band / 2
+            case 1: edge
+            default: edge - band
+            }
+          let key = decorator * 3 + lineIndex
+          let start = distances[key] ?? 0
+          distances[key] = start + advance
+          let paths = line == .lineThrough ? through : under
+          let path = paths[decorator] ?? CGMutablePath()
+          lineStyle.addShape(minY: minY, thickness: thickness, advance: advance, start: start, glyph: glyph, to: path)
+          if line == .lineThrough {
+            through[decorator] = path
+          } else {
+            under[decorator] = path
+          }
         }
       }
     }
@@ -410,42 +413,34 @@ final class SVGTextElement: ShapeGeometry {
     }
   }
 
-  /// The element that draws a line of `text-decoration` on the characters of an element, as an index of the
-  /// decorators: the closest element of the text, from the element to the text, that declares the line, or the
-  /// closest element around the text that declares it, or the text itself. A declaration with `var()` declares the
-  /// lines that it has with the custom properties of its element substituted.
-  private func decorator(
+  /// The elements that draw a line of `text-decoration` on the characters of an element, as indices of the
+  /// decorators: each element of the text, from the element to the text, and each element around the text that
+  /// declares the line, as CSS draws a line for each element that declares it, or else the text itself.
+  ///
+  /// - Parameter owners: The number of the elements of the text, which come first in the decorators.
+  private func decorators(
     of line: TextDecorationLines, for owner: Int, content: TextContent, decorators: [any SVGDrawableElement],
-    context: any GeometryContext
-  ) -> Int {
+    owners: Int
+  ) -> [Int] {
+    var found = [Int]()
+    for index in decorators.indices.dropFirst(owners) where decorators[index].style.textDecorationLine.contains(line) {
+      found.append(index)
+    }
     var element: Int? = owner
-    let owners = owners(of: content)
+    var inside = [Int]()
     while let current = element {
-      let base = owners[current].base
-      let declared = base.cascaded.declared(TextDecorationLineProperty.self, customProperties: base.style.customProperties)
-      if case .value(let lines)? = declared, lines.contains(line) {
-        return current
+      if decorators[current].style.textDecorationLine.contains(line) {
+        inside.append(current)
       }
       element = content.parents[current]
     }
-    if let outside = context.textDecorators.declaration(of: line)?.element,
-      let index = decorators.indices.dropFirst(owners.count).first(where: { decorators[$0] === outside })
-    {
-      return index
-    }
-    return 0
+    found += inside.reversed()
+    return found.isEmpty ? [0] : found
   }
 
   /// The elements around the text that declare lines of `text-decoration` on its characters, from the outermost one.
   private func outsideDecorators(context: any GeometryContext) -> [any SVGDrawableElement] {
-    var declarations = [(element: any SVGDrawableElement, depth: Int)]()
-    for line in [TextDecorationLines.underline, .overline, .lineThrough] {
-      guard let declaration = context.textDecorators.declaration(of: line),
-        !declarations.contains(where: { $0.element === declaration.element })
-      else { continue }
-      declarations.append(declaration)
-    }
-    return declarations.sorted { $0.depth < $1.depth }.map(\.element)
+    context.textDecorators.elements
   }
 
   /// The characters of text as one line, each in the font of its element and spaced by its `letter-spacing` and

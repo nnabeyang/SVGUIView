@@ -27,10 +27,8 @@ final class EffectTextDecoratorsCache: Sendable {
     in element: any SVGElement, around decorators: TextDecorators, into table: inout [ElementID: TextDecorators]
   ) {
     var decorators = decorators
-    if let drawable = element as? any SVGDrawableElement,
-      let lines = ResolveContext.textDecorations(declaredBy: drawable)
-    {
-      decorators.declare(lines, by: drawable)
+    if let drawable = element as? any SVGDrawableElement, ResolveContext.declaresTextDecorations(drawable) {
+      decorators.declare(by: drawable)
     }
     switch element {
     case is SVGClipPathElement, is SVGMaskElement, is SVGPatternElement, is SVGMarkerElement:

@@ -263,9 +263,9 @@ package struct RenderTreeBuilder {
   private func declaringTextDecorations(of element: some SVGDrawableElement, in context: ResolveContext)
     -> ResolveContext
   {
-    guard let lines = ResolveContext.textDecorations(declaredBy: element) else { return context }
+    guard ResolveContext.declaresTextDecorations(element) else { return context }
     var context = context
-    context.textDecorators.declare(lines, by: element)
+    context.textDecorators.declare(by: element)
     return context
   }
 
