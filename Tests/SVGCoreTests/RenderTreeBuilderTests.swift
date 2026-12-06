@@ -1425,6 +1425,19 @@ struct RenderTreeBuilderTests {
     #expect(try bounds(of: shapes[1]).minY < bounds(of: shapes[2]).minY + 1)
   }
 
+  @Test("a span with text-decoration none or initial keeps the lines that the elements around it declare")
+  func decorationsThatSpansCantRemove() async throws {
+    for value in ["none", "initial"] {
+      let tree = try await renderTree(
+        #"<g text-decoration="underline" fill="red"><text x="2" y="10" font-size="4">ab"#
+          + #"<tspan style="text-decoration: \#(value)">cd</tspan></text></g>"#)
+      let line = try bounds(of: try #require(shapes(of: try children(of: tree)).first))
+      let plain = try await renderTree(#"<text x="2" y="10" font-size="4">abcd</text>"#)
+      let glyphs = try bounds(of: try shape(try children(of: plain).first))
+      #expect(line.maxX >= glyphs.maxX - 0.5, "\(value)")
+    }
+  }
+
   @Test("the line that an element around text declares has the thickness of the font of that element")
   func decorationAroundTextFont() async throws {
     func underline(_ size: Int) async throws -> CGRect {

@@ -37,6 +37,12 @@ struct SMILAnimationTests {
     // The longhands aren't presentation attributes, which animations change.
     let longhand = #"<text id="r">a<set attributeName="text-decoration-line" to="underline"/></text>"#
     #expect(try style(longhand, at: 1).textDecorationLine == [])
+    // The lines that an animation gives decorate the text of the descendants too.
+    let around =
+      #"<g><set attributeName="text-decoration" to="line-through" begin="1s"/><text id="r">a</text></g>"#
+    #expect(try style(around, at: 0).textDecorationsInEffect == [])
+    #expect(try style(around, at: 2).textDecorationsInEffect == .lineThrough)
+    #expect(try style(around, at: 2).textDecorationLine == [])
   }
 
   /// Rectangles with animations of `opacity`, times and the opacity then.

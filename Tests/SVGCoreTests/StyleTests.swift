@@ -757,15 +757,26 @@ struct StyleTests {
     #expect(CSSDeclarationParser.unparsedDeclarations("text-decoration", input: &variable)?.count == 4)
   }
 
-  @Test("the lines of text-decoration add up with the lines of the ancestors")
+  @Test("the lines of text-decoration add up with the lines of the ancestors, and the computed value has the own ones")
   func textDecorationOfAncestors() {
     let parent = style([PropertyDeclaration(TextDecorationLineProperty.self, .value(.underline))])
     let child = style([PropertyDeclaration(TextDecorationLineProperty.self, .value(.lineThrough))], parent: parent)
     let grandchild = style([], parent: child)
-    #expect(child.textDecorationLine == [.underline, .lineThrough])
-    #expect(grandchild.textDecorationLine == [.underline, .lineThrough])
+    // The lines aren't inherited, as browsers give them, but they're propagated to the descendants.
+    #expect(child.textDecorationLine == .lineThrough)
+    #expect(grandchild.textDecorationLine == [])
+    #expect(parent.textDecorationsInEffect == .underline)
+    #expect(child.textDecorationsInEffect == [.underline, .lineThrough])
+    #expect(grandchild.textDecorationsInEffect == [.underline, .lineThrough])
+    // A descendant can't remove them.
     let none = style([PropertyDeclaration(TextDecorationLineProperty.self, .value([]))], parent: child)
-    #expect(none.textDecorationLine == [.underline, .lineThrough])
+    #expect(none.textDecorationsInEffect == [.underline, .lineThrough])
+    let initial = style([PropertyDeclaration(TextDecorationLineProperty.self, .initial)], parent: child)
+    #expect(initial.textDecorationLine == [])
+    #expect(initial.textDecorationsInEffect == [.underline, .lineThrough])
+    let inherit = style([PropertyDeclaration(TextDecorationLineProperty.self, .inherit)], parent: child)
+    #expect(inherit.textDecorationLine == .lineThrough)
+    #expect(style([]).textDecorationsInEffect == [])
   }
 
   /// Values of `letter-spacing` and `word-spacing`, and their lengths, or `nil` for a value that isn't valid.

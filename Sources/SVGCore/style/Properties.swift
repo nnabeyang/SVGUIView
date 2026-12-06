@@ -795,12 +795,13 @@ enum WhiteSpaceProperty: StyleProperty {
   }
 }
 
-/// `text-decoration-line`, whose lines aren't inherited but decorate the text of the descendants too, so the computed
-/// value of an element has the lines of its ancestors as well as its own. It isn't a presentation attribute, as SVG 2
-/// makes only the shorthand `text-decoration` one, and browsers read none.
+/// `text-decoration-line`, whose lines aren't inherited but decorate the text of the descendants too, which
+/// ``ComputedStyle/textDecorationsInEffect`` has, so the computed value of an element has only its own lines, as
+/// browsers give it. It isn't a presentation attribute, as SVG 2 makes only the shorthand `text-decoration` one, and
+/// browsers read none.
 enum TextDecorationLineProperty: StyleProperty {
   static let id = PropertyID.textDecorationLine
-  static let isInherited = true
+  static let isInherited = false
   static let initial: TextDecorationLines = []
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationLine }
 
@@ -812,9 +813,6 @@ enum TextDecorationLineProperty: StyleProperty {
     TextDecorationLines(line: text, origin: origin)
   }
 
-  static func compute(_ lines: TextDecorationLines, in resolver: StyleResolver) -> TextDecorationLines {
-    lines.union(resolver.parent.textDecorationLine)
-  }
 }
 
 /// `text-decoration-style`, which isn't a presentation attribute, as `text-decoration-line` isn't.

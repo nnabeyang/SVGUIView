@@ -307,7 +307,7 @@ package struct RenderTreeBuilder {
     // lines that an element around it declares.
     if let text = element as? SVGTextElement,
       !text.children.isEmpty || text.mayHaveColorGlyphs
-        || (!context.textDecorators.isEmpty && !text.style.textDecorationLine.isEmpty),
+        || (!context.textDecorators.isEmpty && !text.style.textDecorationsInEffect.isEmpty),
       let spans = text.spans(in: context, includesCells: collectsHitAreas),
       spans.contains(where: { $0.element !== text || !$0.colorGlyphs.isEmpty })
     {

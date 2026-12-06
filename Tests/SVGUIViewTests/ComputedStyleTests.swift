@@ -556,6 +556,28 @@ struct ComputedStyleTests {
     #expect(properties.map { style.property($0) } == values)
   }
 
+  @Test("the lines of text-decoration of an element are only the ones that it declares, as browsers write them")
+  func textDecorationOfAncestors() throws {
+    let document = SVGUIView(
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><g style="text-decoration: underline 10px">
+        <text id="t" style="text-decoration: underline 5px">a<tspan id="s">b</tspan>
+        <tspan id="i" style="text-decoration: initial">c</tspan><tspan id="n" text-decoration="none">d</tspan>
+        </text></g><text id="u" text-decoration="underline">e<tspan id="o" text-decoration="overline">f</tspan></text></svg>
+        """#.utf8)
+    ).document
+    func values(_ id: String) throws -> [String?] {
+      let style = try #require(document.element(id: id)).computedStyle
+      return [style.property("text-decoration"), style.property("text-decoration-line")]
+    }
+    #expect(try values("t") == ["underline 5px", "underline"])
+    for id in ["s", "i", "n"] {
+      #expect(try values(id) == ["none", "none"], "\(id)")
+    }
+    #expect(try values("o") == ["overline", "overline"])
+  }
+
   @Test("text-orientation isn't a presentation attribute, while the style attribute and style sheets set it")
   func textOrientation() throws {
     let document = SVGUIView(

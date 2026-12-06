@@ -253,7 +253,7 @@ final class SVGTextElement: ShapeGeometry {
     var distances = [Int: CGFloat]()
     for (glyph, advance) in segments {
       for (lineIndex, line) in [TextDecorationLines.underline, .overline, .lineThrough].enumerated()
-      where owners[glyph.owner].style.textDecorationLine.contains(line) {
+      where owners[glyph.owner].style.textDecorationsInEffect.contains(line) {
         let decorator = decorator(of: line, for: glyph.owner, content: content, decorators: decorators, context: context)
         let decoratorStyle = decorators[decorator].style
         guard let font = Self.font(of: decoratorStyle, context: context) else { continue }
@@ -634,7 +634,7 @@ final class SVGTextElement: ShapeGeometry {
   func path(in context: any GeometryContext) -> CGPath? {
     guard let (layout, content) = layout(context: context) else { return nil }
     let owners = owners(of: content)
-    guard content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) else {
+    guard content.characters.contains(where: { !owners[$0.owner].style.textDecorationsInEffect.isEmpty }) else {
       return layout.path()
     }
     let path = CGMutablePath()
@@ -670,7 +670,7 @@ final class SVGTextElement: ShapeGeometry {
     let path = CGMutablePath()
     path.addPath(layout.path(of: spans))
     let owners = owners(of: content)
-    if spans.contains(where: { !owners[$0].style.textDecorationLine.isEmpty }) {
+    if spans.contains(where: { !owners[$0].style.textDecorationsInEffect.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       for (owner, line) in lines.under where spans.contains(owner) {
         path.addPath(line)
@@ -717,7 +717,7 @@ final class SVGTextElement: ShapeGeometry {
     guard let (layout, content) = layout(context: context) else { return [] }
     var paths = layout.glyphPaths()
     let owners = owners(of: content)
-    if content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) {
+    if content.characters.contains(where: { !owners[$0.owner].style.textDecorationsInEffect.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       let path = CGMutablePath()
       for line in Array(lines.under.values) + Array(lines.through.values) {
