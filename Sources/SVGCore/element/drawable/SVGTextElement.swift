@@ -248,34 +248,58 @@ final class SVGTextElement: ShapeGeometry {
       }
       segments.append((glyph, glyph.advance))
     }
+    // How far each line of each decorator has gone, so that the dots, the dashes and the waves of a line go on
+    // across its pieces.
+    var distances = [Int: CGFloat]()
     for (glyph, advance) in segments {
-      for line in [TextDecorationLines.underline, .overline, .lineThrough]
-      where owners[glyph.owner].style.textDecoration.contains(line) {
+      for (lineIndex, line) in [TextDecorationLines.underline, .overline, .lineThrough].enumerated()
+      where owners[glyph.owner].style.textDecorationLine.contains(line) {
         let decorator = decorator(of: line, for: glyph.owner, content: content, decorators: decorators, context: context)
-        guard let font = Self.font(of: decorators[decorator].style, context: context) else { continue }
-        var thickness = CTFontGetUnderlineThickness(font)
-        let center: CGFloat
+        let decoratorStyle = decorators[decorator].style
+        guard let font = Self.font(of: decoratorStyle, context: context) else { continue }
+        var fontThickness = CTFontGetUnderlineThickness(font)
+        // The edge of the line of the font closest to the text, and which way the line grows from it across the line,
+        // or the middle of the line through the text, which grows both ways. A thicker line keeps the edge, so that
+        // it doesn't cover the glyphs.
+        let edge: CGFloat
+        let direction: CGFloat
         switch line {
         case .underline where isVertical:
           // In vertical text, the line turned clockwise has its top on the right. The underline goes along the right
           // side of the em box around the central baseline, and the overline along its left side, as Chrome and
           // Firefox draw them, and the line through the text is on the central baseline.
-          center = Self.position(of: .central, in: font) + CTFontGetSize(font) / 2 + thickness / 2
+          edge = Self.position(of: .central, in: font) + CTFontGetSize(font) / 2
+          direction = 1
         case .overline where isVertical:
-          center = Self.position(of: .central, in: font) - CTFontGetSize(font) / 2 - thickness / 2
+          edge = Self.position(of: .central, in: font) - CTFontGetSize(font) / 2
+          direction = -1
         case .underline:
-          center = CTFontGetUnderlinePosition(font)
+          edge = CTFontGetUnderlinePosition(font) + fontThickness / 2
+          direction = -1
         case .overline:
-          center = CTFontGetAscent(font)
+          edge = CTFontGetAscent(font) - fontThickness / 2
+          direction = 1
         default:
           let strikeout = Self.strikeout(of: font)
-          center = isVertical ? Self.position(of: .central, in: font) : strikeout?.position ?? CTFontGetXHeight(font) / 2
-          thickness = strikeout?.thickness ?? thickness
+          edge = isVertical ? Self.position(of: .central, in: font) : strikeout?.position ?? CTFontGetXHeight(font) / 2
+          direction = 0
+          fontThickness = strikeout?.thickness ?? fontThickness
         }
-        let rect = CGRect(x: 0, y: center - thickness / 2, width: advance, height: thickness)
+        let thickness = Self.thickness(decoratorStyle.textDecorationThickness, font: font, from: fontThickness, context: context)
+        let lineStyle = decoratorStyle.textDecorationStyle
+        let band = lineStyle.bandHeight(thickness: thickness)
+        let minY =
+          switch direction {
+          case 0: edge - band / 2
+          case 1: edge
+          default: edge - band
+          }
+        let key = decorator * 3 + lineIndex
+        let start = distances[key] ?? 0
+        distances[key] = start + advance
         let paths = line == .lineThrough ? through : under
         let path = paths[decorator] ?? CGMutablePath()
-        glyph.add(rect, to: path)
+        lineStyle.addShape(minY: minY, thickness: thickness, advance: advance, start: start, glyph: glyph, to: path)
         if line == .lineThrough {
           through[decorator] = path
         } else {
@@ -284,6 +308,25 @@ final class SVGTextElement: ShapeGeometry {
       }
     }
     return (under, through, decorators)
+  }
+
+  /// How thick a line of `text-decoration` is, in the coordinates of a font, which are scaled by the text scale:
+  /// the thickness of the line of the font for `auto` and `from-font`, as browsers draw `auto`, or a length, where a
+  /// percentage is of the size of the font. A negative thickness draws no line.
+  private static func thickness(
+    _ thickness: TextDecorationThickness, font: CTFont, from fontThickness: CGFloat, context: any GeometryContext
+  ) -> CGFloat {
+    let value: CGFloat
+    switch thickness {
+    case .auto, .fromFont:
+      return fontThickness
+    case .length(.percent(let percent)):
+      value = percent / 100 * CTFontGetSize(font)
+    case .length(let length):
+      // A percentage in a sum, which an animation makes, is of the size of the font too.
+      value = length.value(total: CTFontGetSize(font) / context.textScale, context: context) * context.textScale
+    }
+    return value.isFinite ? max(value, 0) : 0
   }
 
   /// The position of the line through text above the baseline, and its thickness, from the OS/2 table of a font,
@@ -379,7 +422,7 @@ final class SVGTextElement: ShapeGeometry {
     let owners = owners(of: content)
     while let current = element {
       let base = owners[current].base
-      let declared = base.cascaded.declared(TextDecorationProperty.self, customProperties: base.style.customProperties)
+      let declared = base.cascaded.declared(TextDecorationLineProperty.self, customProperties: base.style.customProperties)
       if case .value(let lines)? = declared, lines.contains(line) {
         return current
       }
@@ -591,7 +634,7 @@ final class SVGTextElement: ShapeGeometry {
   func path(in context: any GeometryContext) -> CGPath? {
     guard let (layout, content) = layout(context: context) else { return nil }
     let owners = owners(of: content)
-    guard content.characters.contains(where: { !owners[$0.owner].style.textDecoration.isEmpty }) else {
+    guard content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) else {
       return layout.path()
     }
     let path = CGMutablePath()
@@ -627,7 +670,7 @@ final class SVGTextElement: ShapeGeometry {
     let path = CGMutablePath()
     path.addPath(layout.path(of: spans))
     let owners = owners(of: content)
-    if spans.contains(where: { !owners[$0].style.textDecoration.isEmpty }) {
+    if spans.contains(where: { !owners[$0].style.textDecorationLine.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       for (owner, line) in lines.under where spans.contains(owner) {
         path.addPath(line)
@@ -674,7 +717,7 @@ final class SVGTextElement: ShapeGeometry {
     guard let (layout, content) = layout(context: context) else { return [] }
     var paths = layout.glyphPaths()
     let owners = owners(of: content)
-    if content.characters.contains(where: { !owners[$0.owner].style.textDecoration.isEmpty }) {
+    if content.characters.contains(where: { !owners[$0.owner].style.textDecorationLine.isEmpty }) {
       let lines = decorationLines(of: layout, content: content, context: context)
       let path = CGMutablePath()
       for line in Array(lines.under.values) + Array(lines.through.values) {

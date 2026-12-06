@@ -515,6 +515,47 @@ struct ComputedStyleTests {
     #expect(style.property("unknown") == nil)
   }
 
+  @Test(
+    "text-decoration and its longhands are written as Chrome, Firefox and Safari write them",
+    arguments: [
+      (
+        #"style="text-decoration: underline wavy red 4px""#,
+        ["underline 4px wavy rgb(255, 0, 0)", "underline", "wavy", "rgb(255, 0, 0)", "4px", "auto"]
+      ),
+      (
+        #"style="text-decoration-line: underline; text-decoration-style: dotted; text-decoration-thickness: 4px; text-decoration-color: red""#,
+        ["underline 4px dotted rgb(255, 0, 0)", "underline", "dotted", "rgb(255, 0, 0)", "4px", "auto"]
+      ),
+      (
+        #"text-decoration="underline" text-decoration-style="wavy" text-decoration-thickness="4" text-underline-offset="10""#,
+        ["underline", "underline", "solid", "rgb(0, 0, 0)", "auto", "auto"]
+      ),
+      (
+        #"style="text-decoration: underline 2px; text-underline-offset: 12px""#,
+        ["underline 2px", "underline", "solid", "rgb(0, 0, 0)", "2px", "12px"]
+      ),
+      (
+        #"style="text-decoration: underline line-through overline double 3px""#,
+        ["underline overline line-through 3px double", "underline overline line-through", "double", "rgb(0, 0, 0)", "3px", "auto"]
+      ),
+      (#"style="text-decoration: underline from-font""#, ["underline from-font", "underline", "solid", "rgb(0, 0, 0)", "from-font", "auto"]),
+      (#"style="text-decoration: underline 25%""#, ["underline 25%", "underline", "solid", "rgb(0, 0, 0)", "25%", "auto"]),
+      (#"style="text-decoration: underline; text-underline-offset: 25%""#, ["underline", "underline", "solid", "rgb(0, 0, 0)", "auto", "25%"]),
+      (#"style="text-decoration: wavy""#, ["wavy", "none", "wavy", "rgb(0, 0, 0)", "auto", "auto"]),
+      ("", ["none", "none", "solid", "rgb(0, 0, 0)", "auto", "auto"]),
+    ])
+  func textDecoration(attributes: String, values: [String]) throws {
+    let document = SVGUIView(
+      data: Data(#"<svg xmlns="http://www.w3.org/2000/svg"><text id="t" \#(attributes)>a</text></svg>"#.utf8)
+    ).document
+    let style = try #require(document.element(id: "t")).computedStyle
+    let properties = [
+      "text-decoration", "text-decoration-line", "text-decoration-style", "text-decoration-color",
+      "text-decoration-thickness", "text-underline-offset",
+    ]
+    #expect(properties.map { style.property($0) } == values)
+  }
+
   @Test("text-orientation isn't a presentation attribute, while the style attribute and style sheets set it")
   func textOrientation() throws {
     let document = SVGUIView(

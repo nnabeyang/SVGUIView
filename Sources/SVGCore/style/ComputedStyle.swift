@@ -37,7 +37,11 @@ enum PropertyID: String, CaseIterable, Sendable {
   case textOrientation = "text-orientation"
   case glyphOrientationVertical = "glyph-orientation-vertical"
   case whiteSpace = "white-space"
-  case textDecoration = "text-decoration"
+  case textDecorationLine = "text-decoration-line"
+  case textDecorationStyle = "text-decoration-style"
+  case textDecorationColor = "text-decoration-color"
+  case textDecorationThickness = "text-decoration-thickness"
+  case textUnderlineOffset = "text-underline-offset"
   case letterSpacing = "letter-spacing"
   case wordSpacing = "word-spacing"
   case dominantBaseline = "dominant-baseline"
@@ -131,7 +135,11 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .textOrientation: visitor.visit(TextOrientationProperty.self)
     case .glyphOrientationVertical: visitor.visit(GlyphOrientationVerticalProperty.self)
     case .whiteSpace: visitor.visit(WhiteSpaceProperty.self)
-    case .textDecoration: visitor.visit(TextDecorationProperty.self)
+    case .textDecorationLine: visitor.visit(TextDecorationLineProperty.self)
+    case .textDecorationStyle: visitor.visit(TextDecorationStyleProperty.self)
+    case .textDecorationColor: visitor.visit(TextDecorationColorProperty.self)
+    case .textDecorationThickness: visitor.visit(TextDecorationThicknessProperty.self)
+    case .textUnderlineOffset: visitor.visit(TextUnderlineOffsetProperty.self)
     case .letterSpacing: visitor.visit(LetterSpacingProperty.self)
     case .wordSpacing: visitor.visit(WordSpacingProperty.self)
     case .dominantBaseline: visitor.visit(DominantBaselineProperty.self)
@@ -234,8 +242,8 @@ struct ComputedStyle: Sendable, Equatable {
   /// `text-orientation`.
   var glyphOrientationVertical: TextOrientation? = nil
   var whiteSpace: CSSWhiteSpace
-  /// The lines of `text-decoration` of the element and its ancestors, which the lines decorate the text of.
-  var textDecoration: TextDecorationLines
+  /// The lines of `text-decoration-line` of the element and its ancestors, which the lines decorate the text of.
+  var textDecorationLine: TextDecorationLines
   /// The space after each character of text, which is 0 for `normal`.
   var letterSpacing: SVGLength
   /// The space added to each space between words, which is 0 for `normal`.
@@ -292,49 +300,97 @@ struct ComputedStyle: Sendable, Equatable {
   var transitionBehavior: [TransitionBehavior]
   /// The transform that SMIL `<animateMotion>` elements add after `transform`, which isn't a property.
   var motion: CGAffineTransform {
-    get { rareValues?.motion ?? .identity }
-    set { setRareValues(motion: newValue, customProperties: customProperties, inlineSize: inlineSize) }
+    get { rareValues?.values.motion ?? .identity }
+    set { updateRareValues { $0.motion = newValue } }
   }
   /// The values of the custom properties by their names, with their `var()` substituted, which every element
   /// inherits. A custom property without a value has the guaranteed-invalid value of CSS Variables 1.
   var customProperties: [String: String] {
-    get { rareValues?.customProperties ?? [:] }
-    set { setRareValues(motion: motion, customProperties: newValue, inlineSize: inlineSize) }
+    get { rareValues?.values.customProperties ?? [:] }
+    set { updateRareValues { $0.customProperties = newValue } }
   }
   /// The width that the lines of a text wrap in, which only the texts of editing apps have.
   var inlineSize: InlineSize {
-    get { rareValues?.inlineSize ?? InlineSizeProperty.initial }
-    set { setRareValues(motion: motion, customProperties: customProperties, inlineSize: newValue) }
+    get { rareValues?.values.inlineSize ?? InlineSizeProperty.initial }
+    set {
+      guard newValue != inlineSize else { return }
+      updateRareValues { $0.inlineSize = newValue }
+    }
+  }
+  /// The style of the lines of `text-decoration` that the element declares, which isn't inherited.
+  var textDecorationStyle: TextDecorationStyle {
+    get { rareValues?.values.textDecorationStyle ?? TextDecorationStyleProperty.initial }
+    set {
+      guard newValue != textDecorationStyle else { return }
+      updateRareValues { $0.textDecorationStyle = newValue }
+    }
+  }
+  /// The color of the lines of `text-decoration`, which SVGUIView reads but doesn't draw, as browsers paint the lines
+  /// of the text of SVG with the paint of the element that declares them.
+  var textDecorationColor: ColorValue {
+    get { rareValues?.values.textDecorationColor ?? TextDecorationColorProperty.initial }
+    set {
+      guard newValue != textDecorationColor else { return }
+      updateRareValues { $0.textDecorationColor = newValue }
+    }
+  }
+  /// How thick the lines of `text-decoration` that the element declares are, which isn't inherited.
+  var textDecorationThickness: TextDecorationThickness {
+    get { rareValues?.values.textDecorationThickness ?? TextDecorationThicknessProperty.initial }
+    set {
+      guard newValue != textDecorationThickness else { return }
+      updateRareValues { $0.textDecorationThickness = newValue }
+    }
+  }
+  /// How far the underline is from the alphabetic baseline, which SVGUIView reads but doesn't draw, as Chrome and
+  /// Safari don't move the underline of the text of SVG by it.
+  var textUnderlineOffset: TextUnderlineOffset {
+    get { rareValues?.values.textUnderlineOffset ?? TextUnderlineOffsetProperty.initial }
+    set {
+      guard newValue != textUnderlineOffset else { return }
+      updateRareValues { $0.textUnderlineOffset = newValue }
+    }
   }
   /// The values that few elements have, apart from the others, or `nil` if the element has none of them. A style is
   /// copied often, and each byte that it holds makes the copies longer, so these values are kept out of it.
   private var rareValues: RareValues?
 
-  /// Values that few elements have, which don't change once they're made.
-  private final class RareValues: Sendable, Equatable {
-    let motion: CGAffineTransform
-    let customProperties: [String: String]
-    let inlineSize: InlineSize
+  /// The values that few elements have, which are their initial values in an element that has none of them.
+  private struct RareValueSet: Equatable {
+    var motion = CGAffineTransform.identity
+    var customProperties: [String: String] = [:]
+    var inlineSize = InlineSizeProperty.initial
+    var textDecorationStyle = TextDecorationStyleProperty.initial
+    var textDecorationColor = TextDecorationColorProperty.initial
+    var textDecorationThickness = TextDecorationThicknessProperty.initial
+    var textUnderlineOffset = TextUnderlineOffsetProperty.initial
 
-    init(motion: CGAffineTransform, customProperties: [String: String], inlineSize: InlineSize) {
-      self.motion = motion
-      self.customProperties = customProperties
-      self.inlineSize = inlineSize
-    }
-
-    static func == (lhs: RareValues, rhs: RareValues) -> Bool {
-      lhs === rhs
-        || (lhs.motion == rhs.motion && lhs.customProperties == rhs.customProperties
-          && lhs.inlineSize == rhs.inlineSize)
+    /// Whether every value is its initial value.
+    var isInitial: Bool {
+      motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
+        && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
     }
   }
 
-  private mutating func setRareValues(
-    motion: CGAffineTransform, customProperties: [String: String], inlineSize: InlineSize
-  ) {
-    rareValues =
-      motion == .identity && customProperties.isEmpty && inlineSize == .auto
-      ? nil : RareValues(motion: motion, customProperties: customProperties, inlineSize: inlineSize)
+  /// Values that few elements have, which don't change once they're made.
+  private final class RareValues: Sendable, Equatable {
+    let values: RareValueSet
+
+    init(_ values: RareValueSet) {
+      self.values = values
+    }
+
+    static func == (lhs: RareValues, rhs: RareValues) -> Bool {
+      lhs === rhs || lhs.values == rhs.values
+    }
+  }
+
+  /// Changes the values that few elements have. The setters of the properties change a value only where it
+  /// changes, since every element sets the inherited ones, which most elements have the initial values of.
+  private mutating func updateRareValues(_ update: (inout RareValueSet) -> Void) {
+    var values = rareValues?.values ?? RareValueSet()
+    update(&values)
+    rareValues = values.isInitial ? nil : RareValues(values)
   }
 
   /// The initial value of every property, which is the style of the parent of the root element.
@@ -348,7 +404,7 @@ struct ComputedStyle: Sendable, Equatable {
     strokeDasharray: StrokeDasharrayProperty.initial, strokeDashoffset: StrokeDashoffsetProperty.initial,
     paintOrder: PaintOrderProperty.initial, shapeRendering: ShapeRenderingProperty.initial,
     clipRule: ClipRuleProperty.initial, textAnchor: TextAnchorProperty.initial,
-    whiteSpace: WhiteSpaceProperty.initial, textDecoration: TextDecorationProperty.initial,
+    whiteSpace: WhiteSpaceProperty.initial, textDecorationLine: TextDecorationLineProperty.initial,
     letterSpacing: LetterSpacingProperty.initial, wordSpacing: WordSpacingProperty.initial,
     dominantBaseline: DominantBaselineProperty.initial, alignmentBaseline: AlignmentBaselineProperty.initial,
     baselineShift: BaselineShiftProperty.initial, markerStart: MarkerStartProperty.initial,
@@ -399,7 +455,7 @@ struct ComputedStyle: Sendable, Equatable {
     if cascaded.hasVariables {
       computer.resolver.style.customProperties = VariableSubstitution.computedCustomProperties(
         declared: cascaded.customProperties, parent: parent?.customProperties ?? [:])
-    } else if let customProperties = parent?.rareValues?.customProperties, !customProperties.isEmpty {
+    } else if let customProperties = parent?.rareValues?.values.customProperties, !customProperties.isEmpty {
       computer.resolver.style.customProperties = customProperties
     }
     if let animations, !animations.keyframes.isEmpty {
@@ -512,7 +568,7 @@ struct ComputedStyle: Sendable, Equatable {
     strokeWidth: SVGLength, strokeLinecap: CGLineCap, strokeLinejoin: CGLineJoin, strokeMiterlimit: Double,
     strokeDasharray: [SVGLength], strokeDashoffset: SVGLength, paintOrder: PaintOrder,
     shapeRendering: ShapeRendering, clipRule: FillRule, textAnchor: TextAnchor,
-    whiteSpace: CSSWhiteSpace, textDecoration: TextDecorationLines,
+    whiteSpace: CSSWhiteSpace, textDecorationLine: TextDecorationLines,
     letterSpacing: SVGLength, wordSpacing: SVGLength, dominantBaseline: DominantBaseline,
     alignmentBaseline: AlignmentBaseline, baselineShift: BaselineShift, markerStart: SVGMarkerReference,
     markerMid: SVGMarkerReference, markerEnd: SVGMarkerReference,
@@ -551,7 +607,7 @@ struct ComputedStyle: Sendable, Equatable {
     self.clipRule = clipRule
     self.textAnchor = textAnchor
     self.whiteSpace = whiteSpace
-    self.textDecoration = textDecoration
+    self.textDecorationLine = textDecorationLine
     self.letterSpacing = letterSpacing
     self.wordSpacing = wordSpacing
     self.dominantBaseline = dominantBaseline

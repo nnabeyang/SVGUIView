@@ -183,6 +183,12 @@ struct CascadedValues: Sendable {
     {
       declarations.append(PropertyDeclaration(TransformProperty.self, value))
     }
+    // SVG 2 makes the shorthand `text-decoration` a presentation attribute, which sets its longhands.
+    if let text = attributes[TextDecorationShorthand.name],
+      let longhands = TextDecorationShorthand.declarations(attribute: text)
+    {
+      declarations += longhands
+    }
     // SVG 2 maps `xml:space` to `white-space` in the user agent's style sheet, so that the `white-space` attribute
     // and style sheets override it.
     let whiteSpace: CSSWhiteSpace? =

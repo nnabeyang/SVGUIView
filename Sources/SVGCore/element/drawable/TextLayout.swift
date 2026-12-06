@@ -153,6 +153,17 @@ struct PlacedGlyph {
     }
   }
 
+  /// Adds a shape of a line of `text-decoration` in the coordinates of the line, with the origin at the origin of
+  /// the glyph, to a path in the user space. The shape goes along the line, also for a glyph that stands upright in
+  /// vertical text, and a glyph that's bent bends it with it.
+  func addDecoration(_ path: CGPath, to target: CGMutablePath) {
+    if let warp {
+      target.addPath(warp.bend(path))
+    } else {
+      target.addPath(path, transform: transform)
+    }
+  }
+
   /// Adds a rectangle in the coordinates of the line, with the origin at the origin of the glyph, to a path in the
   /// user space. A glyph that's bent bends the rectangle with it, in pieces along its width.
   func add(_ rect: CGRect, to target: CGMutablePath) {

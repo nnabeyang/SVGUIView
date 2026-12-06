@@ -795,20 +795,201 @@ enum WhiteSpaceProperty: StyleProperty {
   }
 }
 
-/// `text-decoration`, whose lines aren't inherited but decorate the text of the descendants too, so the computed
-/// value of an element has the lines of its ancestors as well as its own.
-enum TextDecorationProperty: StyleProperty {
-  static let id = PropertyID.textDecoration
+/// `text-decoration-line`, whose lines aren't inherited but decorate the text of the descendants too, so the computed
+/// value of an element has the lines of its ancestors as well as its own. It isn't a presentation attribute, as SVG 2
+/// makes only the shorthand `text-decoration` one, and browsers read none.
+enum TextDecorationLineProperty: StyleProperty {
+  static let id = PropertyID.textDecorationLine
   static let isInherited = true
   static let initial: TextDecorationLines = []
-  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecoration }
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationLine }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
 
   static func parse(_ text: String, origin: DeclarationOrigin) -> TextDecorationLines? {
-    TextDecorationLines(text, origin: origin)
+    TextDecorationLines(line: text, origin: origin)
   }
 
   static func compute(_ lines: TextDecorationLines, in resolver: StyleResolver) -> TextDecorationLines {
-    lines.union(resolver.parent.textDecoration)
+    lines.union(resolver.parent.textDecorationLine)
+  }
+}
+
+/// `text-decoration-style`, which isn't a presentation attribute, as `text-decoration-line` isn't.
+enum TextDecorationStyleProperty: StyleProperty {
+  static let id = PropertyID.textDecorationStyle
+  static let isInherited = false
+  static let initial = TextDecorationStyle.solid
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationStyle }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> TextDecorationStyle? {
+    keyword(text, origin: origin)
+  }
+}
+
+/// `text-decoration-color`, which isn't a presentation attribute, as `text-decoration-line` isn't. SVGUIView reads it
+/// but doesn't draw it, as SVG 2 paints the lines with the paints of the element that declares them, and browsers
+/// paint them so.
+enum TextDecorationColorProperty: StyleProperty {
+  static let id = PropertyID.textDecorationColor
+  static let isInherited = false
+  static let initial = ColorValue.currentColor
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationColor }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> ColorValue? {
+    ColorValue(text)
+  }
+
+  /// The color between two colors, with `currentColor` as the color of the element, which can be animated too.
+  static func interpolates(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Bool {
+    resolver.style.resolvedForInterpolation(from, to).interpolates
+  }
+
+  static func interpolated(
+    _ from: ColorValue, _ to: ColorValue, progress: Double, in resolver: StyleResolver
+  ) -> ColorValue {
+    .color(resolver.style.resolvedForInterpolation(from, to).animated(progress: progress))
+  }
+
+  static func added(_ value: ColorValue, to underlying: ColorValue, in resolver: StyleResolver) -> ColorValue? {
+    resolver.style.resolved(underlying).adding(resolver.style.resolved(value)).map { .color($0) }
+  }
+
+  static func distance(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Double? {
+    resolver.style.resolved(from).pacedDistance(to: resolver.style.resolved(to))
+  }
+}
+
+/// `text-decoration-thickness`, which isn't a presentation attribute, as `text-decoration-line` isn't.
+enum TextDecorationThicknessProperty: StyleProperty {
+  static let id = PropertyID.textDecorationThickness
+  static let isInherited = false
+  static let initial = TextDecorationThickness.auto
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationThickness }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> TextDecorationThickness? {
+    TextDecorationThickness(text, origin: origin)
+  }
+
+  static func compute(_ thickness: TextDecorationThickness, in resolver: StyleResolver) -> TextDecorationThickness {
+    if case .length(let length) = thickness { .length(resolvingFontRelative(length, in: resolver)) } else { thickness }
+  }
+}
+
+/// `text-underline-offset`, which CSS Text Decoration 4 inherits, and which isn't a presentation attribute, as
+/// `text-decoration-line` isn't. SVGUIView reads it but doesn't move the underline by it, as Chrome and Safari don't
+/// move the underline of the text of SVG.
+enum TextUnderlineOffsetProperty: StyleProperty {
+  static let id = PropertyID.textUnderlineOffset
+  static let isInherited = true
+  static let initial = TextUnderlineOffset.auto
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textUnderlineOffset }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> TextUnderlineOffset? {
+    TextUnderlineOffset(text, origin: origin)
+  }
+
+  static func compute(_ offset: TextUnderlineOffset, in resolver: StyleResolver) -> TextUnderlineOffset {
+    if case .length(let length) = offset { .length(resolvingFontRelative(length, in: resolver)) } else { offset }
+  }
+}
+
+/// The shorthand `text-decoration`, which sets the line, the style, the color and the thickness. SVG 2 makes it a
+/// presentation attribute, unlike its longhands.
+enum TextDecorationShorthand {
+  static let name = "text-decoration"
+
+  static var longhands: [any StyleProperty.Type] {
+    [
+      TextDecorationLineProperty.self, TextDecorationStyleProperty.self, TextDecorationColorProperty.self,
+      TextDecorationThicknessProperty.self,
+    ]
+  }
+
+  /// The declarations of the longhands in a style sheet, or `nil` if the value is invalid.
+  static func declarations(css input: inout _CSSParser.Parser) -> [PropertyDeclaration]? {
+    if let keyword = wideKeyword(&input) {
+      return keywordDeclarations(keyword, of: longhands)
+    }
+    let start = input.position
+    while case .success = input.next() {}
+    return TextDecoration(removingComments(from: input.slice(from: start)), origin: .css).map(declarations)
+  }
+
+  /// The declarations of the longhands of the presentation attribute, or `nil` if the value is invalid.
+  static func declarations(attribute text: String) -> [PropertyDeclaration]? {
+    if keyword(text) == "inherit" {
+      return keywordDeclarations(.inherit, of: longhands)
+    }
+    // A value with `var()` is read as CSS once the custom properties are substituted, as browsers read it.
+    if containsVariable(text) {
+      let value = UnparsedValue(text: text, shorthand: name)
+      return longhands.map { PropertyDeclaration($0.id, unparsed: value) }
+    }
+    return TextDecoration(text, origin: .attribute).map(declarations)
+  }
+
+  private static func declarations(_ value: TextDecoration) -> [PropertyDeclaration] {
+    [
+      PropertyDeclaration(TextDecorationLineProperty.self, .value(value.lines)),
+      PropertyDeclaration(TextDecorationStyleProperty.self, .value(value.style)),
+      PropertyDeclaration(TextDecorationColorProperty.self, .value(value.color)),
+      PropertyDeclaration(TextDecorationThicknessProperty.self, .value(value.thickness)),
+    ]
+  }
+}
+
+extension TextDecorationThickness: Animatable {
+  /// The thickness between two lengths, as the other thicknesses change discretely.
+  func interpolated(to other: Self, progress: Double) -> Self? {
+    guard case .length(let from) = self, case .length(let to) = other else { return nil }
+    return from.interpolated(to: to, progress: progress).map { .length($0) }
+  }
+
+  func adding(_ other: Self) -> Self? {
+    guard case .length(let value) = self, case .length(let underlying) = other else { return nil }
+    return value.adding(underlying).map { .length($0) }
+  }
+
+  func pacedDistance(to other: Self) -> Double? {
+    guard case .length(let from) = self, case .length(let to) = other else { return nil }
+    return from.pacedDistance(to: to)
+  }
+}
+
+extension TextUnderlineOffset: Animatable {
+  /// The offset between two lengths, as `auto` changes discretely.
+  func interpolated(to other: Self, progress: Double) -> Self? {
+    guard case .length(let from) = self, case .length(let to) = other else { return nil }
+    return from.interpolated(to: to, progress: progress).map { .length($0) }
+  }
+
+  func adding(_ other: Self) -> Self? {
+    guard case .length(let value) = self, case .length(let underlying) = other else { return nil }
+    return value.adding(underlying).map { .length($0) }
+  }
+
+  func pacedDistance(to other: Self) -> Double? {
+    guard case .length(let from) = self, case .length(let to) = other else { return nil }
+    return from.pacedDistance(to: to)
   }
 }
 

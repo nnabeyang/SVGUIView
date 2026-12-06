@@ -130,9 +130,9 @@ struct ResolveContext: GeometryContext {
     let base = element.base
     // The computed lines have the declared ones, so an element without lines declares none. Text finds the lines that
     // it and its spans declare itself.
-    guard !base.style.textDecoration.isEmpty, !(element is SVGTextElement),
+    guard !base.style.textDecorationLine.isEmpty, !(element is SVGTextElement),
       case .value(let lines)? = base.cascaded.declared(
-        TextDecorationProperty.self, customProperties: base.style.customProperties),
+        TextDecorationLineProperty.self, customProperties: base.style.customProperties),
       !lines.isEmpty
     else { return nil }
     return lines
