@@ -184,6 +184,41 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
+  func testTappingCaretAtEndShowsEditMenu() throws {
+    try beginBox(keyboard: .english)
+    // The text ends with a space, so that a tap at the end isn't at the end of a word that the keyboard corrected,
+    // where the keyboard selects the word to offer its correction instead.
+    typeLetters("Red cat ")
+    _ = try waitForCount(characters: 8)
+    let typed = try XCTUnwrap(contentValue?.split(separator: "|").first.map(String.init))
+    let characters = text.frame
+    let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+    func tap(_ x: CGFloat) {
+      window.withOffset(CGVector(dx: x, dy: characters.midY)).tap()
+    }
+
+    // Tapping at the start puts the caret there, and tapping in the space at the end puts it at the end.
+    tap(characters.minX + 4)
+    XCTAssertTrue(waitUntil { self.contentValue == "\(typed)|0..<0" }, "The caret is at the start: \(contentValue ?? "nil")")
+    tap(characters.maxX - 2)
+    XCTAssertTrue(waitUntil { self.contentValue == "\(typed)|8..<8" }, "The caret is at the end: \(contentValue ?? "nil")")
+    XCTAssertFalse(app.menuItems["Select"].exists)
+
+    // The caret at the end is at the edge of the line, and a finger that taps it touches just outside the line. The
+    // tap doesn't end the editing, and shows the edit menu, as on a text view. UIKit sometimes takes the first tap on
+    // the caret as the beginning of dragging it, with a text view too, and shows the menu at the next tap.
+    tap(characters.maxX + 1)
+    let shown = app.menuItems["Select"].waitForExistence(timeout: 3)
+    XCTAssertEqual(contentValue, "\(typed)|8..<8", "The editing goes on.")
+    if !shown {
+      tap(characters.maxX + 1)
+    }
+    XCTAssertTrue(app.menuItems["Select"].waitForExistence(timeout: 5), "Tapping the caret shows the edit menu.")
+    XCTAssertEqual(contentValue, "\(typed)|8..<8")
+    snap("edit menu at the caret")
+  }
+
+  @MainActor
   func testTypingMarkedTextInLinesKeepsCaretAboveDocument() throws {
     try beginBox()
     type("か", "な", "さ", "た", "は", "ま", "や", "ら")

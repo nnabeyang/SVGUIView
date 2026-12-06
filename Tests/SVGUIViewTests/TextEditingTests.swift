@@ -571,8 +571,8 @@ struct TextEditingTests {
     #expect(bounds.boundingBoxOfPath.contains(across))
     #expect(!session.interactionShouldBegin(session.interaction, at: across))
     #expect(view.editedTextElement == nil)
-    // Just past the end of the line ends it too.
-    let again = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
+    // Just past the end of the line ends it too, away from the caret.
+    let again = try #require(await view.beginTextEditing(of: text, selecting: 0..<0) ? view.textEditing : nil)
     #expect(!again.interactionShouldBegin(again.interaction, at: point(along: width / 2 + 5, across: 0)))
     #expect(view.editedTextElement == nil)
   }
@@ -606,6 +606,29 @@ struct TextEditingTests {
     // A tap away from the handles ends it.
     #expect(view.selectionHandle(at: CGPoint(x: start.midX, y: start.minY - 40)) == nil)
     #expect(!session.interactionShouldBegin(session.interaction, at: CGPoint(x: start.midX, y: start.minY - 40)))
+    #expect(view.editedTextElement == nil)
+  }
+
+  @Test("a tap near the caret, such as just past the end of the line, doesn't end the editing")
+  func caretTap() async throws {
+    let view = view(##"<text id="t" x="60" y="60">abcdef</text>"##)
+    let text = try element("t", in: view)
+    // The caret is at the end of the text.
+    let session = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
+    let end = view.caret(at: 6, in: session).rect
+    let past = CGPoint(x: end.maxX + 1, y: end.midY)
+    #expect(!view.editedTextArea(of: session).contains(past))
+    #expect(session.interactionShouldBegin(session.interaction, at: past))
+    #expect(session.interactionShouldBegin(session.interaction, at: CGPoint(x: end.maxX + 20, y: end.midY)))
+    #expect(view.editedTextElement != nil)
+    // A selection has handles instead, and a tap past the end of the line, away from them, ends the editing.
+    view.selectedTextRange = TextEditingRange(0..<1)
+    #expect(view.selectionHandle(at: past) == nil)
+    #expect(!session.interactionShouldBegin(session.interaction, at: past))
+    #expect(view.editedTextElement == nil)
+    // A tap farther from the caret ends it too.
+    let again = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
+    #expect(!again.interactionShouldBegin(again.interaction, at: CGPoint(x: end.maxX + 30, y: end.midY)))
     #expect(view.editedTextElement == nil)
   }
 

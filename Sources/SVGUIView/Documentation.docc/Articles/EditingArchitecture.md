@@ -410,7 +410,10 @@ fingers, is edited as it's shown:
   itself.
 - A tap is outside the text when it's outside the rectangle along the angle of
   the text around its caret and its lines, so that a tap away from a turned
-  text ends the editing at any scale of the view.
+  text ends the editing at any scale of the view. A tap near the caret or a
+  handle of the selection, as near as a finger holds a handle, isn't outside
+  the text: a finger that taps the caret at the end of a line can touch just
+  outside the line, and the tap shows the edit menu, as on a text view.
 
 ### How typed text is written
 
