@@ -221,7 +221,10 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   /// The attributes of the characters that are typed next, which an attribute that is set without a selection gives,
   /// or `nil` for the attributes of the characters around the caret. Moving the selection removes them.
   var typingAttributes: [String: String]?
-  var selection: Range<Int>
+  var selection: Range<Int> {
+    // The edit menu that the view shows is for the selection that a dragged handle made.
+    didSet { if selection != oldValue { dismissEditMenu() } }
+  }
   /// The characters that the keyboard marks while they're composed, or `nil`.
   var marked: Range<Int>?
   /// The text and the selection before the marked characters began, which the change that commits them changes from.
@@ -276,6 +279,14 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var handleOffset = CGVector.zero
   /// The loupe that shows the dragged end.
   var handleLoupe: UITextLoupeSession?
+  /// The edit menu that the view shows when a person lets go of a handle that it drags, as the text interaction shows
+  /// its menu when a person lets go of a handle that the interaction drags.
+  lazy var editMenu = UIEditMenuInteraction(delegate: self)
+  /// The selection that the view shows the edit menu for, until it hides the menu, or `nil`.
+  var editMenuSelection: Range<Int>?
+  /// The identifier of the configuration of the edit menu that the view shows, which tells it from a menu that hides
+  /// after the view shows another one.
+  var editMenuIdentifier: NSUUID?
   /// Where the characters are, which the changes of the text find again.
   private var cachedLayout: (text: [Character], characters: [CharacterGeometry?])??
 
@@ -457,6 +468,7 @@ extension SVGUIView {
     session.handlePan.addTarget(session, action: #selector(TextEditingSession.dragHandle(_:)))
     session.handlePan.delegate = session
     addGestureRecognizer(session.handlePan)
+    addInteraction(session.editMenu)
     // The caret and the selection are drawn by the display interaction, which a custom text view activates when it
     // becomes the first responder, as Apple's "Adopting system selection UI in custom text views" describes.
     if let display = interactions.lazy.compactMap({ $0 as? UITextSelectionDisplayInteraction }).first {
@@ -523,6 +535,8 @@ extension SVGUIView {
     removeInteraction(session.interaction)
     removeGestureRecognizer(session.handlePan)
     session.handleLoupe?.invalidate()
+    session.dismissEditMenu()
+    removeInteraction(session.editMenu)
     session.markLayer.removeFromSuperlayer()
     resignFirstResponder()
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)

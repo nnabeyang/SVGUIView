@@ -155,6 +155,35 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
+  func testLettingGoOfKnobOfHandleShowsEditMenu() throws {
+    try beginBox(keyboard: .english)
+    typeLetters("Red cat")
+    _ = try waitForCount(characters: 7)
+    let typed = try XCTUnwrap(contentValue?.split(separator: "|").first.map(String.init))
+
+    // Double tapping "cat" selects it, and the text interaction shows its edit menu.
+    let characters = text.frame
+    app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: characters.maxX - 12, dy: characters.midY))
+      .doubleTap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(typed)|4..<7" }, "Double tapping selects \"cat\": \(contentValue ?? "nil")")
+    XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5), "The text interaction shows its edit menu.")
+    snap("menu of the text interaction")
+
+    // The knob of the end handle sticks out below the line, where the view drags it. Letting go of it shows the edit
+    // menu, as letting go of a handle that the text interaction drags does.
+    let width = characters.width / 7
+    let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+    let knob = window.withOffset(CGVector(dx: characters.maxX, dy: characters.maxY + 12))
+    knob.press(forDuration: 0.2, thenDragTo: knob.withOffset(CGVector(dx: -width, dy: 0)))
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(typed)|4..<6" }, "Dragging the knob selects \"ca\": \(contentValue ?? "nil")")
+    XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5), "Letting go of the knob shows the edit menu.")
+    snap("menu of the view")
+  }
+
+  @MainActor
   func testTypingMarkedTextInLinesKeepsCaretAboveDocument() throws {
     try beginBox()
     type("か", "な", "さ", "た", "は", "ま", "や", "ら")
