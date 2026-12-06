@@ -452,9 +452,14 @@ runs, which are the attributes of the `<tspan>` elements of the runs.
   ones of the first character of the selection that they replace, of the
   character before them in their line, or, at the start of a line, of the
   character after them.
-- Bold, italic and underline toggle as the text looks: where the text that the
+- Bold and italic toggle as the text looks: where the text that the
   characters inherit from is bold, turning bold off sets `font-weight` to
   `normal` on the runs, and elsewhere turning it on sets `bold`.
+- Underline toggles the `text-decoration` of the runs. The lines of
+  `text-decoration` aren't inherited but propagated, so a run can't remove an
+  underline that the text or an element around it declares, even with
+  `none`. In such text, the edit menu and ⌘U don't offer the toggle, and it
+  does nothing.
 - The edit menu and the keys of a keyboard, such as ⌘B, toggle them only with
   ``SVGUIView/SVGUIView/allowsEditingTextAttributes``, which is `false` by
   default, as `allowsEditingTextAttributes` is in a text view. An app can

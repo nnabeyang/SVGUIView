@@ -1098,7 +1098,7 @@ extension SVGUIView: UITextInput {
   }
 
   /// Sets an attribute of the selection to a value, or removes it if every character of the selection has it, as
-  /// the edit menu and the keyboard toggle bold, italic and underline.
+  /// the edit menu and the keyboard toggle bold and italic.
   ///
   /// The characters are on where their runs or the text that they inherit from have a value that is on, such as a
   /// `font-weight` of 700 for bold, as the text looks. Where the text is on, the characters are turned off with the
@@ -1121,12 +1121,16 @@ extension SVGUIView: UITextInput {
 
   /// Whether the edit menu and the keyboard offer an action for the text that is edited, as a text view offers it:
   /// Cut and Copy with a selection, Select with a caret in text, Select All unless all is selected, Paste with text
-  /// to paste, and the toggles of bold, italic and underline with ``allowsEditingTextAttributes``.
+  /// to paste, and the toggles of bold, italic and underline with ``allowsEditingTextAttributes``, except underline in
+  /// text that it or an element around it underlines, which the toggle can't remove.
   override public func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     guard let session = textEditing else { return super.canPerformAction(action, withSender: sender) }
     switch action {
-    case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)), #selector(toggleUnderline(_:)):
+    case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)):
       return allowsEditingTextAttributes
+    case #selector(toggleUnderline(_:)):
+      // The underline of the text or of an element around it is on every character, and no run can remove it.
+      return allowsEditingTextAttributes && !session.element.hasUnderlineInEffect
     case #selector(cut(_:)), #selector(copy(_:)):
       return !session.selection.isEmpty
     case #selector(select(_:)):
@@ -1170,11 +1174,22 @@ extension SVGUIView: UITextInput {
     }
   }
 
+  /// Underlines the selection, or removes the underline of its runs if every character of it has one.
+  ///
+  /// A run can't remove the underline that the text or an element around it declares, which decorates every
+  /// character of the text, as CSS propagates the lines of `text-decoration` rather than inheriting them, so the
+  /// toggle does nothing in such text.
   override public func toggleUnderline(_: Any?) {
-    guard allowsEditingTextAttributes else { return }
-    toggleTextAttribute("text-decoration", on: "underline", off: "none") {
-      $0.split(separator: " ").contains("underline")
+    guard allowsEditingTextAttributes, let session = textEditing, !session.element.hasUnderlineInEffect else { return }
+    func isOn(_ attributes: [String: String]) -> Bool {
+      attributes["text-decoration"]?.split(separator: " ").contains("underline") ?? false
     }
+    let range = session.selection
+    let characters = range.filter { session.text[$0] != "\n" }
+    let allOn =
+      characters.isEmpty
+      ? isOn(session.inheritedAttributes(at: range)) : characters.allSatisfy { isOn(session.attributes[$0]) }
+    setTextAttribute("text-decoration", to: allOn ? nil : "underline")
   }
 
   // MARK: - Editing actions

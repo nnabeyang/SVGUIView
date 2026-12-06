@@ -203,14 +203,6 @@ struct TextFormattingTests {
 
   @Test("toggling underline finds the line of a shorthand that has a style or a color too")
   func toggleShorthandUnderline() async throws {
-    // The text has the line, so a range without it takes the line by losing its value.
-    let inherited = try await editing(
-      ##"<text id="t" x="10" y="50" text-decoration="underline wavy red"><tspan text-decoration="none">a</tspan>bc</text>"##
-    )
-    inherited.allowsEditingTextAttributes = true
-    select(0..<1, in: inherited)
-    inherited.toggleUnderline(nil)
-    #expect(written(inherited).contains(##">abc</text>"##))
     // A run with the line loses it.
     let run = try await editing(
       ##"<text id="t" x="10" y="50">a<tspan text-decoration="underline wavy">b</tspan>c</text>"##)
@@ -218,6 +210,41 @@ struct TextFormattingTests {
     select(1..<2, in: run)
     run.toggleUnderline(nil)
     #expect(written(run).contains(##">abc</text>"##))
+  }
+
+  @Test("toggling underline does nothing in text that it or an element around it underlines, which no run can change")
+  func toggleUnderlineOfAncestors() async throws {
+    let toggle = #selector(UIResponderStandardEditActions.toggleUnderline(_:))
+    for content in [
+      ##"<text id="t" x="10" y="50" text-decoration="underline wavy red"><tspan text-decoration="none">a</tspan>bc</text>"##,
+      ##"<g style="text-decoration: underline"><text id="t" x="10" y="50">abc</text></g>"##,
+    ] {
+      let view = try await editing(content)
+      view.allowsEditingTextAttributes = true
+      select(0..<2, in: view)
+      let before = written(view)
+      #expect(!view.canPerformAction(toggle, withSender: nil))
+      view.toggleUnderline(nil)
+      #expect(written(view) == before)
+    }
+    // Other lines don't stop the toggle.
+    let through = try await editing(##"<text id="t" x="10" y="50" text-decoration="line-through">abc</text>"##)
+    through.allowsEditingTextAttributes = true
+    select(0..<1, in: through)
+    #expect(through.canPerformAction(toggle, withSender: nil))
+    through.toggleUnderline(nil)
+    #expect(written(through).contains(##"><tspan text-decoration="underline">a</tspan>bc</text>"##))
+  }
+
+  @Test("toggling underline underlines a run whose text-decoration is none")
+  func toggleUnderlineOfNone() async throws {
+    let view = try await editing(##"<text id="t" x="10" y="50"><tspan text-decoration="none">ab</tspan>c</text>"##)
+    view.allowsEditingTextAttributes = true
+    select(0..<2, in: view)
+    view.toggleUnderline(nil)
+    #expect(written(view).contains(##"><tspan text-decoration="underline">ab</tspan>c</text>"##))
+    view.toggleUnderline(nil)
+    #expect(written(view).contains(##">abc</text>"##))
   }
 
   @Test("the attributes of a range are the ones that every character of it has with the same value")
