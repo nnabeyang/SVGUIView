@@ -656,6 +656,76 @@ struct TextEditingTests {
     #expect(flatSession.handleDragged(from: CGPoint(x: start.midX, y: start.minY - 10)) == .start)
   }
 
+  /// A pan gesture in a state, at a point.
+  private final class PanAt: UIPanGestureRecognizer {
+    let fixedState: UIGestureRecognizer.State
+    let point: CGPoint
+
+    init(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+      fixedState = state
+      self.point = point
+      super.init(target: nil, action: nil)
+    }
+
+    override var state: UIGestureRecognizer.State {
+      get { fixedState }
+      set {}
+    }
+
+    override func location(in _: UIView?) -> CGPoint { point }
+  }
+
+  @Test("letting go of a handle that the view drags shows the edit menu around the selection, as the text interaction does")
+  func editMenuAfterHandleDrag() async throws {
+    let view = view(##"<text id="t" x="60" y="60" transform="rotate(45 60 60)">abcdefgh</text>"##)
+    let session = try #require(
+      await view.beginTextEditing(of: try element("t", in: view), selecting: 0..<8) ? view.textEditing : nil)
+    #expect(view.interactions.contains { $0 === session.editMenu })
+    let end = view.caret(at: 8, in: session).rect
+    let point = CGPoint(x: end.midX, y: end.midY)
+    func drag(_ state: UIGestureRecognizer.State) {
+      session.draggedEnd = .end
+      session.handleTouchDown = point
+      session.dragHandle(PanAt(state, at: point))
+    }
+
+    // A drag that is cancelled doesn't show it.
+    drag(.cancelled)
+    #expect(session.editMenuSelection == nil)
+    drag(.ended)
+    #expect(session.editMenuSelection == 0..<8)
+    // The menu points at the turned selection.
+    let target = try #require(
+      session.editMenuInteraction(
+        session.editMenu, targetRectFor: UIEditMenuConfiguration(identifier: nil, sourcePoint: .zero)) as CGRect?)
+    let start = view.caret(at: 0, in: session).rect
+    #expect(target.insetBy(dx: -1, dy: -1).contains(CGPoint(x: start.midX, y: start.midY)))
+    #expect(target.insetBy(dx: -1, dy: -1).contains(point))
+    // Dragging a handle again hides it.
+    drag(.began)
+    #expect(session.editMenuSelection == nil)
+    drag(.ended)
+    #expect(session.editMenuSelection == 0..<8)
+    // A change of the selection hides it.
+    view.selectedTextRange = TextEditingRange(2..<5)
+    #expect(session.editMenuSelection == nil)
+    drag(.ended)
+    #expect(session.editMenuSelection == 2..<5)
+    // The end of the editing hides it, and removes the interaction.
+    view.endTextEditing()
+    #expect(session.editMenuSelection == nil)
+    #expect(!view.interactions.contains { $0 === session.editMenu })
+  }
+
+  @Test("letting go of a handle doesn't show the edit menu without a selection")
+  func noEditMenuForCaret() async throws {
+    let view = view(##"<text id="t" x="60" y="60">abcdefgh</text>"##)
+    let session = try #require(
+      await view.beginTextEditing(of: try element("t", in: view), selecting: 3..<3) ? view.textEditing : nil)
+    session.presentEditMenu()
+    #expect(session.editMenuSelection == nil)
+  }
+
   @Test("the edit menu offers Cut and Copy with a selection, and Select with a caret, as a text view does")
   func editMenu() async throws {
     let view = view(##"<text id="t" x="10" y="50">ab cd</text>"##)

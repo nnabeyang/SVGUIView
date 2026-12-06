@@ -109,6 +109,7 @@ extension TextEditingSession: UIGestureRecognizerDelegate {
       let caret = view.caret(at: offset, in: self)
       handleOffset = CGVector(dx: caret.rect.midX - handleTouchDown.x, dy: caret.rect.midY - handleTouchDown.y)
       handleLoupe = UITextLoupeSession.begin(at: point, fromSelectionWidgetView: nil, in: view)
+      dismissEditMenu()
       fallthrough
     case .changed:
       let target = CGPoint(x: point.x + handleOffset.dx, y: point.y + handleOffset.dy)
@@ -119,11 +120,85 @@ extension TextEditingSession: UIGestureRecognizerDelegate {
         let caret = view.caretRect(for: TextEditingPosition(moved))
         handleLoupe?.move(to: CGPoint(x: caret.midX, y: caret.midY), withCaretRect: caret, trackingCaret: true)
       }
+    case .ended:
+      endHandleDrag()
+      // The text interaction shows the edit menu when a person lets go of a handle that it drags.
+      presentEditMenu()
     default:
-      handleLoupe?.invalidate()
-      handleLoupe = nil
-      draggedEnd = nil
-      touchedHandle = nil
+      endHandleDrag()
     }
+  }
+
+  private func endHandleDrag() {
+    handleLoupe?.invalidate()
+    handleLoupe = nil
+    draggedEnd = nil
+    touchedHandle = nil
+  }
+
+  /// Shows the edit menu around the selection, unless nothing is selected.
+  func presentEditMenu() {
+    guard view != nil, !selection.isEmpty else { return }
+    let bounds = selectionBounds
+    let identifier = NSUUID()
+    editMenuSelection = selection
+    editMenuIdentifier = identifier
+    editMenu.presentEditMenu(
+      with: UIEditMenuConfiguration(identifier: identifier, sourcePoint: CGPoint(x: bounds.midX, y: bounds.midY)))
+  }
+
+  /// Hides the edit menu that the view shows.
+  func dismissEditMenu() {
+    guard editMenuSelection != nil else { return }
+    editMenuSelection = nil
+    editMenuIdentifier = nil
+    editMenu.dismissMenu()
+  }
+
+  /// The bounds of the rectangles of the selection along the angle of the text, in the coordinates of the view.
+  var selectionBounds: CGRect {
+    guard let view else { return .null }
+    return view.selectionRects(for: TextEditingRange(selection)).reduce(CGRect.null) { bounds, rect in
+      TurnedRect(rect: rect.rect, transform: rect.transform).corners.reduce(bounds) {
+        $0.union(CGRect(origin: $1, size: .zero))
+      }
+    }
+  }
+}
+
+/// The edit menu that the view shows when a person lets go of a handle that it drags.
+extension TextEditingSession: @MainActor UIEditMenuInteractionDelegate {
+  /// The menu of the actions that the view can perform, which the text input can change for the selection, as it can
+  /// for the menu of the text interaction.
+  func editMenuInteraction(
+    _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]
+  ) -> UIMenu? {
+    guard let view else { return nil }
+    return (view as any UITextInput).editMenu?(for: TextEditingRange(selection), suggestedActions: suggestedActions)
+  }
+
+  /// The menu points at the selection.
+  func editMenuInteraction(_: UIEditMenuInteraction, targetRectFor _: UIEditMenuConfiguration) -> CGRect {
+    selectionBounds
+  }
+
+  func editMenuInteraction(
+    _: UIEditMenuInteraction, willPresentMenuFor _: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating
+  ) {
+    guard let view else { return }
+    (view as any UITextInput).willPresentEditMenu?(animator: animator)
+  }
+
+  func editMenuInteraction(
+    _: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+    animator: any UIEditMenuInteractionAnimating
+  ) {
+    // The menu hides itself when a person taps elsewhere or chooses an action.
+    if configuration.identifier as? NSUUID == editMenuIdentifier {
+      editMenuSelection = nil
+      editMenuIdentifier = nil
+    }
+    guard let view else { return }
+    (view as any UITextInput).willDismissEditMenu?(animator: animator)
   }
 }

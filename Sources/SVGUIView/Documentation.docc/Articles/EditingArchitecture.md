@@ -399,6 +399,15 @@ fingers, is edited as it's shown:
   without the angle, so the view drags them itself with a pan gesture, and
   shows the loupe with `UITextLoupeSession`. It also drags the knob of a handle
   that sticks out of the lines, which the interaction doesn't find.
+- The text interaction shows its edit menu when a person lets go of a handle
+  that it drags, but it can't be asked to show it from a handle that the view
+  drags. The view shows the edit menu itself with a `UIEditMenuInteraction`
+  around the selection. The menu has the actions that the view can perform,
+  such as Cut, Copy and Format, and Look Up, Translate and Share, which UIKit
+  suggests, and the text input can change it with
+  `editMenu(for:suggestedActions:)`, as for the menu of the text interaction.
+  It doesn't have AutoFill and Search Web, which the text interaction adds
+  itself.
 - A tap is outside the text when it's outside the rectangle along the angle of
   the text around its caret and its lines, so that a tap away from a turned
   text ends the editing at any scale of the view.
