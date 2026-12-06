@@ -51,6 +51,26 @@ struct TextBrowserTests {
     #expect(!columns(of: rendering) { _ in true }.isEmpty)
   }
 
+  @Test(
+    "a thicker line and a wavy one cover more rows than the line of the font, as Chrome and Firefox draw them",
+    arguments: ["underline 3px", "underline wavy 1px"])
+  func lineStyleRows(declaration: String) async throws {
+    // The rows of the opaque pixels of a line under spaces that have no outlines, in the user space.
+    func rows(_ declaration: String) async throws -> Set<Int> {
+      let rendering = try await render(
+        #"<text x="2" y="10" font-size="8" xml:space="preserve" style="text-decoration: \#(declaration)">"#
+          + "\u{A0}\u{A0}\u{A0}</text>")
+      var rows = Set<Int>()
+      for index in stride(from: 0, to: rendering.components.count, by: 4) where rendering.components[index + 3] > 128 {
+        rows.insert(index / 4 / rendering.width / rendering.scale)
+      }
+      return rows
+    }
+    let font = try await rows("underline")
+    try #require(!font.isEmpty)
+    #expect(try await rows(declaration).count > font.count)
+  }
+
   @Test("a gradient of glyphs that rotate turns isn't turned with them")
   func turnedGlyphPaint() async throws {
     // Red left of x = 10 and green right of it, in the user space.

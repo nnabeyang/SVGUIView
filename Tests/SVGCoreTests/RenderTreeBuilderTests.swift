@@ -1436,6 +1436,68 @@ struct RenderTreeBuilderTests {
     #expect(try await underline(16).height > underline(4).height * 2)
   }
 
+  /// The bounds of the line that an element around text declares, in a font of 20, which is the first shape.
+  private func decorationAround(_ declaration: String, text: String = "ab") async throws -> CGRect {
+    let tree = try await renderTree(
+      #"<g style="\#(declaration)" fill="red" font-size="20"><text x="2" y="30">\#(text)</text></g>"#)
+    let line = try #require(shapes(of: try children(of: tree)).first)
+    return try bounds(of: line)
+  }
+
+  @Test("text-decoration-thickness sets the thickness of the line, as a length or a percentage of the font size")
+  func decorationThickness() async throws {
+    let auto = try await decorationAround("text-decoration: underline")
+    #expect(try await decorationAround("text-decoration: underline from-font") == auto)
+    let length = try await decorationAround("text-decoration: underline 4px")
+    #expect(abs(length.height - 4) < 0.01)
+    let percentage = try await decorationAround("text-decoration-line: underline; text-decoration-thickness: 10%")
+    #expect(abs(percentage.height - 2) < 0.01)
+    let em = try await decorationAround("text-decoration: underline 0.25em")
+    #expect(abs(em.height - 5) < 0.01)
+    // A thicker underline keeps its edge next to the glyphs and grows away from them.
+    #expect(abs(length.minY - auto.minY) < 0.01)
+    #expect(length.maxY > auto.maxY)
+    // A line through the text grows both ways from its middle.
+    let through = try await decorationAround("text-decoration: line-through")
+    let thickThrough = try await decorationAround("text-decoration: line-through 4px")
+    #expect(abs(through.midY - thickThrough.midY) < 0.01)
+  }
+
+  @Test("the styles of text-decoration draw two lines, dots, dashes or a wave, in proportion to the thickness")
+  func decorationStyles() async throws {
+    // Spaces that have no outlines, as wide as ten of them.
+    let text = String(repeating: "\u{A0}", count: 10)
+    let solid = try await decorationAround("text-decoration: underline 2px", text: text)
+    let double = try await decorationAround("text-decoration: underline double 2px", text: text)
+    #expect(abs(double.height - 6) < 0.01)
+    #expect(abs(double.minY - solid.minY) < 0.01)
+    let dotted = try await decorationAround("text-decoration: underline dotted 2px", text: text)
+    #expect(abs(dotted.height - 2) < 0.01)
+    let dashed = try await decorationAround("text-decoration: underline dashed 2px", text: text)
+    #expect(abs(dashed.height - 2) < 0.01)
+    #expect(abs(dashed.minX - solid.minX) < 0.01)
+    let wavy = try await decorationAround("text-decoration: underline wavy 2px", text: text)
+    // The wave goes up and down by 0.9 of the thickness, with the thickness of the line.
+    #expect(abs(wavy.height - 5.6) < 0.1)
+    #expect(abs(wavy.minY - solid.minY) < 0.1)
+  }
+
+  @Test("the dots of a line of an element around text go on across the spans of the text")
+  func decorationStyleAcrossSpans() async throws {
+    let tree = try await renderTree(
+      #"<g style="text-decoration: underline dotted 2px" fill="red" font-size="20"><text x="2" y="30">"#
+        + "\u{A0}\u{A0}<tspan>\u{A0}\u{A0}</tspan></text></g>")
+    let line = try #require(shapes(of: try children(of: tree)).first)
+    var centers = [CGFloat]()
+    try #require(line.geometry).path.cgPath.applyWithBlock { element in
+      if element.pointee.type == .moveToPoint { centers.append(element.pointee.points[0].x) }
+    }
+    // Each dot is an ellipse that starts at its right end, two thicknesses after the one before it.
+    let gaps = zip(centers.dropFirst(), centers).map { $0 - $1 }
+    #expect(!gaps.isEmpty)
+    #expect(gaps.allSatisfy { abs($0 - 4) < 0.01 })
+  }
+
   @Test("a use element that declares a line draws it with its paints on the text that it shows")
   func decorationOfUse() async throws {
     let tree = try await renderTree(

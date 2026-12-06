@@ -120,6 +120,9 @@ rendered in a way that differs from browsers:
   Latin letters set upright aren't turned by the vertical forms of the font.
 - Color emoji inside a `<clipPath>` don't clip, since their glyphs have no
   outlines.
+- The dots, the dashes and the wave of `text-decoration-style`, whose sizes CSS
+  leaves to user agents, are in proportion to the thickness of the line, close
+  to the ones of Chrome.
 - A SMIL animation of `text-decoration` changes only its lines, and the style
   and the thickness stay as the element declares them.
 - `image-rendering: crisp-edges` scales images by their nearest pixels, as
