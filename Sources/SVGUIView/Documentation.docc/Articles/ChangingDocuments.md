@@ -260,15 +260,18 @@ await svgView.beginTextEditing(of: text)
 
 A tap outside the text, ``SVGUIView/SVGUIView/endTextEditing()`` and new data
 end the editing. The ``SVGUIView/SVGUIView/textEditingDelegate`` hears when the
-editing begins and ends, and each change of the text with the styled text before
-it, which an app registers to undo:
+editing begins and ends, and each change of the text with the styled text and
+the selection before it, which an app registers to undo. Undo selects the
+characters that the person replaced, as a text view does:
 
 ```swift
 func svgView(
   _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element,
-  fromStyledText oldText: SVGStyledText
+  fromStyledText oldText: SVGStyledText, selection: Range<Int>
 ) {
-  undoManager?.registerUndo(withTarget: element) { $0.setStyledText(oldText) }
+  undoManager?.registerUndo(withTarget: element) {
+    $0.setStyledText(oldText, selecting: selection)
+  }
 }
 
 func svgViewDidEndTextEditing(_ view: SVGUIView, element: SVGDocument.Element) {
@@ -325,7 +328,7 @@ With ``SVGUIView/SVGUIView/allowsEditingTextAttributes``, a person also toggles
 bold, italic and underline with the edit menu and with ⌘B, ⌘I and ⌘U of a
 keyboard. ``SVGDocument/Element/styledText`` reads the text with the
 attributes of its runs as an ``SVGStyledText``, and
-``SVGDocument/Element/setStyledText(_:)`` writes it, which undoes a change. `SVGView` doesn't edit text: a SwiftUI app that
+``SVGDocument/Element/setStyledText(_:selecting:)`` writes it, which undoes a change. `SVGView` doesn't edit text: a SwiftUI app that
 edits text wraps an ``SVGUIView/SVGUIView`` in a `UIViewRepresentable` of its
 own.
 

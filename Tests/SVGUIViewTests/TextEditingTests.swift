@@ -130,6 +130,77 @@ struct TextEditingTests {
     #expect(recorder.events.dropFirst(4) == ["change from a漢字"])
   }
 
+  /// Records the text and the selection that each change changes from, as `text|range`.
+  private final class SelectionRecorder: SVGUIViewTextEditingDelegate {
+    var changes = [(text: SVGStyledText, selection: Range<Int>)]()
+
+    func svgView(
+      _: SVGUIView, didChangeTextOf _: SVGDocument.Element, fromStyledText oldText: SVGStyledText,
+      selection: Range<Int>
+    ) {
+      changes.append((oldText, selection))
+    }
+
+    var descriptions: [String] { changes.map { "\($0.text.string)|\($0.selection)" } }
+  }
+
+  @Test("the delegate hears the selection before each change, which is the one before marked text that is committed")
+  func selectionBeforeChanges() async throws {
+    let view = view(##"<text id="t" x="10" y="50">Hello wonderful world</text>"##)
+    let recorder = SelectionRecorder()
+    view.textEditingDelegate = recorder
+    #expect(await view.beginTextEditing(of: try element("t", in: view)))
+    view.selectedTextRange = TextEditingRange(6..<15)
+    view.insertText("Z")
+    view.deleteBackward()
+    view.replace(TextEditingRange(0..<5), withText: "Hi")
+    view.setTextAttribute("font-weight", to: "bold", in: TextEditingRange(0..<2))
+    // The keyboard moves the caret in the marked characters, which isn't the selection before them.
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.setMarkedText("漢字", selectedRange: NSRange(location: 2, length: 0))
+    view.unmarkText()
+    #expect(
+      recorder.descriptions == [
+        "Hello wonderful world|6..<15", "Hello Z world|7..<7", "Hello  world|6..<6", "Hi  world|2..<2",
+        "Hi  world|2..<2",
+      ])
+  }
+
+  @Test("styled text that an app sets with a selection puts back the text and the selection, and tells the keyboard")
+  func undoSelects() async throws {
+    let view = view(##"<text id="t" x="10" y="50">Hello wonderful world</text><text id="o" x="10" y="100">o</text>"##)
+    let recorder = SelectionRecorder()
+    view.textEditingDelegate = recorder
+    let text = try element("t", in: view)
+    let session = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
+    for _ in 0..<10 { await Task.yield() }
+    view.selectedTextRange = TextEditingRange(6..<15)
+    view.insertText("Z")
+    let input = InputRecorder()
+    session.inputDelegate = input
+    let change = try #require(recorder.changes.first)
+    text.setStyledText(change.text, selecting: change.selection)
+    #expect(view.editedText == "Hello wonderful world")
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 6..<15)
+    #expect(input.selections == ["will 7..<7", "did 6..<15"])
+    // Without a selection, the selection stays where it is, cut to the text.
+    text.setStyledText(SVGStyledText("Hello"))
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 5..<5)
+    // A selection past the text is cut to it.
+    text.setStyledText(SVGStyledText("Hello world"), selecting: 3..<40)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 3..<11)
+    // The same text with a selection only moves the selection, and the keyboard is told.
+    input.selections = []
+    text.setStyledText(SVGStyledText("Hello world"), selecting: 0..<5)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 0..<5)
+    #expect(input.selections == ["will 3..<11", "did 0..<5"])
+    // A text that the view doesn't edit doesn't move the selection.
+    try element("o", in: view).setStyledText(SVGStyledText("other"), selecting: 1..<2)
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 0..<5)
+    // The changes of the app aren't changes that the delegate hears of.
+    #expect(recorder.changes.count == 1)
+  }
+
   @Test("the underline of marked text, the caret and the layers of the app are above the document in layers")
   func layersAboveDocument() async throws {
     let view = view(##"<text id="t" x="10" y="50">a</text>"##)
