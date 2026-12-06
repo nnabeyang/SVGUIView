@@ -391,11 +391,8 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
 
   func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
     guard let view else { return true }
-    // A tap outside the text ends the editing, unless the delegate keeps it, as a tap outside a text view does. The
-    // text is the rectangle along its angle around its caret and lines, so that a tap away from a turned text ends it
-    // too, and a tap just outside the lines ends it at any scale of the view.
-    // The handles of the selection stick out of the lines, and a tap on them isn't outside the text.
-    guard !view.editedTextArea(of: self).contains(point), view.selectionHandle(at: point) == nil else { return true }
+    // A tap outside the text ends the editing, unless the delegate keeps it, as a tap outside a text view does.
+    guard view.isOutsideEditedText(point, of: self) else { return true }
     if view.textEditingDelegate?.svgView(view, shouldEndTextEditingAt: point) ?? true {
       view.endTextEditing()
       return false
@@ -540,6 +537,19 @@ extension SVGUIView {
     session.markLayer.removeFromSuperlayer()
     resignFirstResponder()
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)
+  }
+
+  /// Whether a point of the view is outside the text that is edited, where a tap ends the editing.
+  ///
+  /// The text is the rectangle along its angle around its caret and lines, so that a tap away from a turned text ends
+  /// the editing too, and a tap just outside the lines ends it at any scale of the view. The handles of the selection
+  /// stick out of the lines, and a finger that taps the caret, such as at the end of the text, can touch just outside
+  /// the lines, so a tap as near to the caret or a handle as a finger holds a handle isn't outside the text.
+  func isOutsideEditedText(_ point: CGPoint, of session: TextEditingSession) -> Bool {
+    guard !editedTextArea(of: session).contains(point), selectionHandle(at: point) == nil else { return false }
+    guard session.selection.isEmpty else { return true }
+    let reach = Self.selectionHandleReach
+    return caret(at: session.selection.lowerBound, in: session).squaredDistance(to: point) > reach * reach
   }
 
   /// The rectangle along the angle of the text that is edited around its caret and its lines, in the coordinates of
