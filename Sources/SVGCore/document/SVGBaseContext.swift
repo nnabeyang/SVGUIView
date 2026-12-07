@@ -200,10 +200,20 @@ package struct SVGBaseContext: Sendable {
   ///
   /// - Parameter time: The time since the document was loaded, in seconds.
   package func at(time: Double) -> SVGBaseContext {
-    guard isAnimated, let root else { return self }
+    guard isAnimated, root != nil else { return self }
     var animations = animations
     animations.time = time
     animations.smilEffects = SMILEffect.effects(of: animations.smil, at: time)
+    let context = at(animations)
+    // The paths of `<mpath>` are the `d` properties of their paths at the time, which the first pass computes.
+    guard let effects = context.smilEffectsAlongAnimatedPaths() else { return context }
+    animations.smilEffects = effects
+    return at(animations)
+  }
+
+  /// The context with the computed values for the animations at their time.
+  private func at(_ animations: DocumentAnimations) -> SVGBaseContext {
+    guard let root else { return self }
     let attributes = SMILEffect.attributes(of: animations.smilEffects, in: document)
     let animated: SVGSVGElement?
     let instanceStyles: InstanceStyles
@@ -337,15 +347,57 @@ package struct SVGBaseContext: Sendable {
   /// The context with the computed values of every element computed again at the given time, which `at(time:)` does
   /// only for the elements that animations can change.
   func restyledFully(at time: Double) -> SVGBaseContext {
-    guard isAnimated, let root else { return self }
+    guard isAnimated, root != nil else { return self }
     var animations = animations
     animations.time = time
     animations.smilEffects = SMILEffect.effects(of: animations.smil, at: time)
-    guard SMILEffect.attributes(of: animations.smilEffects, in: document).isEmpty else { return at(time: time) }
+    let context = restyledFully(animations)
+    guard let effects = context.smilEffectsAlongAnimatedPaths() else { return context }
+    animations.smilEffects = effects
+    return restyledFully(animations)
+  }
+
+  /// The context with the computed values of every element computed again for the animations at their time.
+  private func restyledFully(_ animations: DocumentAnimations) -> SVGBaseContext {
+    guard let root else { return self }
+    guard SMILEffect.attributes(of: animations.smilEffects, in: document).isEmpty else { return at(animations) }
     let animated = root.restyled(parent: nil, root: nil, animations: animations) as? SVGSVGElement
     return SVGBaseContext(
       document: document, stylesheet: stylesheet, root: animated, animations: animations, restyleScope: restyleScope,
       instanceStyles: instanceStyles, usesNonScalingStroke: usesNonScalingStroke)
+  }
+
+  /// The effects of the SMIL animations of this context with the paths of `<mpath>` that animations change at its
+  /// time, or `nil` if none of them changes.
+  ///
+  /// The `d` property of a path doesn't depend on motions, so the effects that this returns are the ones of the time.
+  private func smilEffectsAlongAnimatedPaths() -> [ElementID: [SMILEffect]]? {
+    // Only the paths whose computed values animations can change are looked up, which most documents don't have.
+    var paths = Set<ElementID>()
+    for effects in animations.smilEffects.values {
+      for effect in effects {
+        if let path = effect.animation.motionPathElement, restyleScope?.changing.contains(path) ?? true {
+          paths.insert(path)
+        }
+      }
+    }
+    guard !paths.isEmpty, let root else { return nil }
+    var data = [ElementID: PathData]()
+    for element in root.elements where paths.contains(element.base.elementID) {
+      data[element.base.elementID] = element.style.d
+    }
+    var changes = false
+    let effects = animations.smilEffects.mapValues { effects in
+      effects.map { effect in
+        guard let path = effect.animation.motionPathElement, let d = data[path], d != effect.animation.motionPathData
+        else { return effect }
+        changes = true
+        var animation = effect.animation
+        animation.motionPathData = d
+        return SMILEffect(animation: animation, state: effect.state, order: effect.order)
+      }
+    }
+    return changes ? effects : nil
   }
 
   mutating func setClipPath(id: String, value: SVGClipPathElement) {

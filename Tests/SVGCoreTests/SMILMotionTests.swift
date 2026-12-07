@@ -105,6 +105,36 @@ struct SMILMotionTests {
     #expect(matches(try motion(animation + path, at: 1), 20, 50))
   }
 
+  /// Paths with the ID `p`, whose `d` property animations change from the line from (0, 0) to (0, 40) to the line
+  /// from (0, 50) to (40, 50).
+  private static let animatedPaths = [
+    #"<path id="p" d="M0 0 L0 40"><set attributeName="d" to="M0 50 L40 50"/></path>"#,
+    #"<path id="p" d="M0 0 L0 40"><animate attributeName="d" from="M0 50 L40 50" to="M0 50 L40 50" dur="10s"/></path>"#,
+    #"<style>@keyframes k { from, to { d: path("M0 50 L40 50") } } #p { animation: k 10s }</style><path id="p" d="M0 0 L0 40"/>"#,
+  ]
+
+  @Test("mpath moves along the d property of the path at the time, which animations change", arguments: animatedPaths)
+  func animatedPath(path: String) throws {
+    let animation = rect(##"<animateMotion dur="2s"><mpath href="#p"/></animateMotion>"##)
+    #expect(matches(try motion(path + animation, at: 1), 20, 50))
+    #expect(matches(try motion(animation + path, at: 1), 20, 50))
+    // The context that computes every element again moves along the same path.
+    let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">"# + animation + path + "</svg>"
+    let element = try #require(SVGParser.parse(data: Data(svg.utf8)).restyledFully(at: 1)["r"])
+    #expect(matches(element.style.motion, 20, 50))
+  }
+
+  @Test("a frozen motion moves to the end of the path that an animation changes after it")
+  func frozenMotionAlongAnimatedPath() throws {
+    let content =
+      #"<style>@keyframes k { from, to { d: path("M0 50 L40 50") } } #p { animation: k 1s 2s }</style>"#
+      + #"<path id="p" d="M0 0 L0 40"/>"#
+      + rect(##"<animateMotion dur="1s" fill="freeze"><mpath href="#p"/></animateMotion>"##)
+    #expect(matches(try motion(content, at: 1.5), 0, 40))
+    #expect(matches(try motion(content, at: 2.5), 40, 50))
+    #expect(matches(try motion(content, at: 3.5), 0, 40))
+  }
+
   @Test("an animation with values or key times that don't fit its path has no effect")
   func invalidMotions() throws {
     #expect(try motion(rect(#"<animateMotion values="0,0; 20" dur="2s"/>"#), at: 1) == .identity)
