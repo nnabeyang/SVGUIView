@@ -77,6 +77,17 @@ struct ElementSnapshotTests {
     #expect(try await difference(of: snapshot, from: alone, scale: 2) <= 1)
   }
 
+  @Test("the image of a span of text has its glyphs and its lines of text-decoration, but not the other glyphs")
+  func span() async throws {
+    let view = view(
+      #"<text x="2" y="12" font-size="5">a<tspan id="s" text-decoration="underline line-through">bc</tspan>d</text>"#)
+    let snapshot = try #require(try await element("s", in: view).takeSnapshot(scale: 2))
+    let alone = self.view(
+      #"<text x="2" y="12" font-size="5"><tspan fill="none">a</tspan>"#
+        + #"<tspan text-decoration="underline line-through">bc</tspan><tspan fill="none">d</tspan></text>"#)
+    #expect(try await difference(of: snapshot, from: alone, scale: 2) <= 1)
+  }
+
   @Test("the image covers the filter region of the element")
   func filter() async throws {
     let view = view(

@@ -1381,17 +1381,52 @@ struct RenderTreeBuilderTests {
     try #require(shape.geometry).path.cgPath.boundingBoxOfPath
   }
 
-  @Test("an underline goes under the glyphs, and a text with one is one shape")
+  @Test("an underline goes under the glyphs, and it's a shape of its own, painted before them")
   func underline() async throws {
     let plain = try shape(try children(of: try await renderTree(#"<text x="2" y="10" font-size="4">ab</text>"#)).first)
-    let decorated = try shape(
-      try children(
-        of: try await renderTree(
-          #"<text x="2" y="10" font-size="4" text-decoration="underline">ab</text>"#)
-      ).first)
+    let decorated = shapes(
+      of: try children(
+        of: try await renderTree(#"<text x="2" y="10" font-size="4" text-decoration="underline">ab</text>"#)))
+    try #require(decorated.count == 2)
+    let (line, glyphs) = (decorated[0], decorated[1])
+    #expect(try bounds(of: glyphs) == bounds(of: plain))
     // The glyphs go a little below the baseline, and the underline further.
-    #expect(try bounds(of: decorated).maxY > bounds(of: plain).maxY + 0.2)
-    #expect(try bounds(of: decorated).minX <= bounds(of: plain).minX)
+    #expect(try bounds(of: line).maxY > bounds(of: plain).maxY + 0.2)
+    #expect(try bounds(of: line).minX <= bounds(of: plain).minX)
+  }
+
+  @Test(
+    "the lines of text are shapes apart from the glyphs: the underline and the overline before, the line through after",
+    arguments: [
+      (#"<text x="2" y="10" font-size="4" text-decoration="underline overline line-through">ab</text>"#, 0),
+      (#"<text x="2" y="10" font-size="4">a<tspan text-decoration="underline overline line-through">b</tspan></text>"#, 1),
+    ])
+  func decorationShapes(content: String, first: Int) async throws {
+    let plain = try await renderTree(#"<text x="2" y="10" font-size="4">ab</text>"#)
+    let glyphs = try bounds(of: try shape(try children(of: plain).first))
+    let shapes = shapes(of: try children(of: try await renderTree(content)))
+    // The underline and the overline, the glyphs that they decorate, and the line through them.
+    try #require(shapes.count == first + 3)
+    let (lines, through) = (try bounds(of: shapes[first]), try bounds(of: shapes[first + 2]))
+    #expect(lines.minY < glyphs.minY + 1)
+    #expect(lines.maxY > glyphs.maxY - 0.2)
+    #expect(through.height < 1)
+    #expect(through.minY > glyphs.minY && through.maxY < glyphs.maxY)
+  }
+
+  @Test(
+    "a stroke painted first strokes the underline and the glyphs before it fills them, as one shape of both did",
+    arguments: [("stroke", [false, false, true, true]), ("normal", [true, true, false, false])])
+  func decorationPaintOrder(paintOrder: String, fills: [Bool]) async throws {
+    let tree = try await renderTree(
+      #"<text x="2" y="10" font-size="4" fill="blue" stroke="lime" paint-order="\#(paintOrder)" "#
+        + #"text-decoration="underline">ab</text>"#)
+    let shapes = shapes(of: try children(of: tree))
+    try #require(shapes.count == 4)
+    #expect(shapes.map { fillColor(of: $0) != nil } == fills)
+    // The underline, then the glyphs, in each step.
+    #expect(try bounds(of: shapes[0]).height < 1 && bounds(of: shapes[2]).height < 1)
+    #expect(try bounds(of: shapes[1]).height > 1 && bounds(of: shapes[3]).height > 1)
   }
 
   @Test("a line declared around text is drawn with the paints of the element that declares it, under the glyphs")
@@ -1431,9 +1466,10 @@ struct RenderTreeBuilderTests {
       #"<g text-decoration="underline" fill="red"><text x="2" y="10" font-size="4" fill="lime">ab"#
         + #"<tspan text-decoration="underline" fill="blue">cd</tspan></text></g>"#)
     let shapes = shapes(of: try children(of: tree))
-    try #require(shapes.count == 3)
-    #expect(shapes.map { fillColor(of: $0)?.components ?? [] } == [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]])
-    // The line of the group goes under the characters of the span too, and the span has its own line with its
+    try #require(shapes.count == 4)
+    #expect(
+      shapes.map { fillColor(of: $0)?.components ?? [] } == [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1], [0, 0, 1, 1]])
+    // The line of the group goes under the characters of the span too, and the span has its own line before its
     // glyphs, which is painted over the line of the group.
     let spanGlyphs = try await renderTree(
       #"<g fill="red"><text x="2" y="10" font-size="4" fill="lime">ab<tspan fill="blue">cd</tspan></text></g>"#)
@@ -1676,10 +1712,11 @@ struct RenderTreeBuilderTests {
     let tree = try await renderTree(
       #"<text x="2" y="10" font-size="4" text-decoration="underline">a<tspan dy="5">b</tspan></text>"#)
     let shapes = shapes(of: try children(of: tree))
-    try #require(shapes.count == 2)
+    // The underline of the text, which is painted before its glyphs, and the glyphs of the text and of the span.
+    try #require(shapes.count == 3)
     // The underline of the text goes under the glyph that dy moves down by 5.
-    #expect(try bounds(of: shapes[0]).maxY > bounds(of: shapes[1]).maxY + 0.2)
-    #expect(try bounds(of: shapes[1]).minY > 10)
+    #expect(try bounds(of: shapes[0]).maxY > bounds(of: shapes[2]).maxY + 0.2)
+    #expect(try bounds(of: shapes[2]).minY > 10)
   }
 
   /// Text with baselines and shifts, and text with the same glyphs placed by `dy`.

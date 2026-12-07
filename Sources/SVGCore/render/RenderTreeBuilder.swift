@@ -304,12 +304,11 @@ package struct RenderTreeBuilder {
     let context = context.styled(by: element)
     let references = beginsLevel(mode) ? references.beginning(.all) : references
     // Text is laid out apart from its outline only when it has spans, glyphs that the fonts draw in their colors, or
-    // lines that an element around it declares.
+    // lines of `text-decoration`, which are painted apart from the glyphs.
     if let text = element as? SVGTextElement,
-      !text.children.isEmpty || text.mayHaveColorGlyphs
-        || (!context.textDecorators.isEmpty && !text.style.textDecorationsInEffect.isEmpty),
+      !text.children.isEmpty || text.mayHaveColorGlyphs || !text.style.textDecorationsInEffect.isEmpty,
       let spans = text.spans(in: context, includesCells: collectsHitAreas),
-      spans.contains(where: { $0.element !== text || !$0.colorGlyphs.isEmpty })
+      spans.count > 1 || spans.contains(where: { $0.element !== text || $0.lines != nil || !$0.colorGlyphs.isEmpty })
     {
       return await textNode(
         of: text, spans: spans, context: context, mode: mode, guard: references, instance: instance)
@@ -529,19 +528,39 @@ package struct RenderTreeBuilder {
     for span in spans {
       let element = span.element
       let context = context.styled(by: element)
-      var contents: [ShapeContent?] = [nil]
+      // The shapes of the span in the paint order: its lines and its glyphs, each painted apart, the lines first in
+      // each step, so that a paint order of the stroke first paints the strokes of both before their fills, as
+      // browsers paint them.
+      var shapes: [(path: CGPath, content: ShapeContent?)] = [(span.path, nil)]
       if element.style.visibility == .visible {
-        let fill = await fillPaint(
-          of: element, path: span.path, context: context, mode: mode, guard: references, instance: instance)
-        let stroke = await stroke(
-          of: element, path: span.path, context: context, mode: mode, guard: references, instance: instance)
-        // A stroke that's painted first is a shape of its own, before the fill.
-        contents =
-          element.style.paintOrder.strokesFirst
-          ? [
-            .vector(fill: nil, stroke: stroke, fillRule: element.pathFillRule),
-            .vector(fill: fill, stroke: nil, fillRule: element.pathFillRule),
-          ] : [.vector(fill: fill, stroke: stroke, fillRule: element.pathFillRule)]
+        let fillRule = element.pathFillRule
+        var paths = [span.path]
+        if let lines = span.lines {
+          paths.insert(lines, at: 0)
+        }
+        var fills = [FillPaint?]()
+        var strokes = [StrokeStyle?]()
+        for path in paths {
+          fills.append(
+            await fillPaint(of: element, path: path, context: context, mode: mode, guard: references, instance: instance))
+          strokes.append(
+            await stroke(of: element, path: path, context: context, mode: mode, guard: references, instance: instance))
+        }
+        if paths.count == 1 {
+          // A stroke that's painted first is a shape of its own, before the fill.
+          shapes =
+            element.style.paintOrder.strokesFirst
+            ? [
+              (span.path, .vector(fill: nil, stroke: strokes[0], fillRule: fillRule)),
+              (span.path, .vector(fill: fills[0], stroke: nil, fillRule: fillRule)),
+            ] : [(span.path, .vector(fill: fills[0], stroke: strokes[0], fillRule: fillRule))]
+        } else {
+          let fillShapes = paths.indices.map { (paths[$0], ShapeContent?.some(.vector(fill: fills[$0], stroke: nil, fillRule: fillRule))) }
+          let strokeShapes = paths.indices.compactMap { index -> (CGPath, ShapeContent?)? in
+            strokes[index].map { (paths[index], .vector(fill: nil, stroke: $0, fillRule: fillRule)) }
+          }
+          shapes = element.style.paintOrder.strokesFirst ? strokeShapes + fillShapes : fillShapes + strokeShapes
+        }
       }
       // The lines that an element around the text declares are a copy of its own in the text, which the instance
       // chain tells apart from the node of the element, as it does the copies of markers.
@@ -550,17 +569,24 @@ package struct RenderTreeBuilder {
         ? RenderID(element: element.base.elementID, instance: instance + [text.base.elementID])
         : renderID(of: element, instance: instance)
       // A span is hit on the cells of its glyphs, and the lines that an element around the text declares aren't hit
-      // apart from the text.
+      // apart from the text. A stroke is hit on the glyphs and the lines.
+      let stroked =
+        span.lines.map { lines in
+          let path = CGMutablePath()
+          path.addPath(span.path)
+          path.addPath(lines)
+          return path
+        } ?? span.path
       let hitArea =
         collectsHitAreas && !span.isAroundText
         ? hitArea(
-          of: element, fill: span.cells ?? span.path, stroked: span.path, frame: span.frame, isCells: true,
+          of: element, fill: span.cells ?? stroked, stroked: stroked, frame: span.frame, isCells: true,
           context: context) : nil
-      for (part, content) in contents.enumerated() {
+      for (part, shape) in shapes.enumerated() {
         var node = ShapeNode(
           id: partID(id, part: part), transform: .identity,
-          geometry: Geometry(path: RenderPath(span.path), frame: frame), clip: nil, mask: .none, opacity: 1,
-          content: content)
+          geometry: Geometry(path: RenderPath(shape.path), frame: frame), clip: nil, mask: .none, opacity: 1,
+          content: shape.content)
         node.hitArea = part == 0 ? hitArea : nil
         children.append((.shape(node), span.spans))
       }

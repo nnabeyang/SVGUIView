@@ -188,14 +188,10 @@ final class SVGTextElement: ShapeGeometry {
       spans.append(TextSpan(element: lines.decorators[decorator], path: under, frame: .null, isAroundText: true))
     }
     for owner in owners.indices where glyphs.contains(owner) || lines.under[owner] != nil {
-      let path = CGMutablePath()
-      if glyphs.contains(owner) {
-        path.addPath(layout.path(of: [owner]))
-      }
-      if let under = lines.under[owner] {
-        path.addPath(under)
-      }
-      var span = TextSpan(element: owners[owner], path: path, frame: layout.frame(of: [owner]), spans: spansAround(owner))
+      var span = TextSpan(
+        element: owners[owner], path: glyphs.contains(owner) ? layout.path(of: [owner]) : CGMutablePath(),
+        frame: layout.frame(of: [owner]), spans: spansAround(owner))
+      span.lines = lines.under[owner]
       if mayHaveColorGlyphs {
         span.colorGlyphs = layout.colorGlyphs(of: owner)
       }
@@ -733,6 +729,10 @@ final class SVGTextElement: ShapeGeometry {
 struct TextSpan {
   let element: any SVGDrawableElement
   let path: CGPath
+  /// The underlines and the overlines that the element declares, which are painted apart from the glyphs, before
+  /// them in each step of the paint order, so that where they cross the glyphs, the outlines of the two don't cancel
+  /// each other out, as browsers paint them.
+  var lines: CGPath?
   /// The bounds of the lines of the glyphs.
   let frame: CGRect
   /// The `<tspan>` and `<textPath>` elements that the shape is in, from the outermost one, with its element if it's
