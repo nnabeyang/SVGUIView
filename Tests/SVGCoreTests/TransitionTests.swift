@@ -178,6 +178,48 @@ struct TransitionTests {
     #expect(isClose(components.red, 0.5) && isClose(components.blue, 0.5))
   }
 
+  /// Text whose `text-decoration-thickness` goes from 4px to 8px with `.on`, with a transition.
+  private static func thickening(_ transition: String) -> SVGBaseContext {
+    parse(
+      "<style>text { text-decoration: underline 4px; transition: \(transition) } .on { text-decoration-thickness: 8px }"
+        + #"</style><text id="a" y="10">a</text>"#)
+  }
+
+  @Test(
+    "a shorthand in transition-property transitions its longhands, as their own names do",
+    arguments: ["text-decoration 1s linear", "text-decoration-thickness 1s linear", "all 1s linear"])
+  func shorthandTransition(transition: String) throws {
+    let changed = try changing(Self.thickening(transition), to: "on", at: 0)
+    #expect(style(of: "a", in: changed, at: 0.5)?.serializedValue(of: "text-decoration-thickness") == "6px")
+    #expect(style(of: "a", in: changed, at: 1)?.serializedValue(of: "text-decoration-thickness") == "8px")
+  }
+
+  @Test("the last value of transition-property that names a property applies, also through a shorthand")
+  func lastShorthandApplies() throws {
+    let shorthandFirst = try changing(
+      Self.thickening("text-decoration 1s linear, text-decoration-thickness 2s linear"), to: "on", at: 0)
+    #expect(style(of: "a", in: shorthandFirst, at: 1)?.serializedValue(of: "text-decoration-thickness") == "6px")
+    let shorthandLast = try changing(
+      Self.thickening("text-decoration-thickness 2s linear, text-decoration 1s linear"), to: "on", at: 0)
+    #expect(style(of: "a", in: shorthandLast, at: 0.5)?.serializedValue(of: "text-decoration-thickness") == "6px")
+  }
+
+  @Test("font in transition-property transitions the size of the font, and marker changes the markers at once")
+  func otherShorthands() throws {
+    let font = try changing(
+      parse(
+        #"<style>text { font: 10px serif; transition: font 1s linear } .on { font-size: 20px }</style>"#
+          + #"<text id="a" y="10">a</text>"#), to: "on", at: 0)
+    #expect(style(of: "a", in: font, at: 0.5)?.serializedValue(of: "font-size") == "15px")
+    // References don't interpolate, so a marker changes without a transition.
+    let marker = try changing(
+      parse(
+        ##"<style>path { transition: marker 1s linear } .on { marker: url(#m) }</style>"##
+          + ##"<marker id="m"/><path id="a" d="M0 0L10 10"/>"##), to: "on", at: 0)
+    #expect(marker.animations.transitions.isEmpty)
+    #expect(style(of: "a", in: marker, at: 0.5)?.serializedValue(of: "marker-mid") == ##"url("#m")"##)
+  }
+
   @Test("transitions override important declarations")
   func important() throws {
     let base = parse(

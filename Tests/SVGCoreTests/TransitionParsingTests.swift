@@ -39,6 +39,19 @@ struct TransitionParsingTests {
         == [.allowDiscrete, .normal])
   }
 
+  @Test("the names of shorthands name their longhands, and are written as they're named")
+  func shorthandNames() {
+    let names = declared(
+      TransitionPropertyProperty.self, style: "transition-property: Text-Decoration, font, marker, font-variant")
+    #expect(names == [.shorthand("text-decoration"), .shorthand("font"), .shorthand("marker"), .unrecognized("font-variant")])
+    #expect(TransitionProperty.shorthand("text-decoration").includes(.textDecorationThickness))
+    #expect(TransitionProperty.shorthand("font").includes(.fontSize))
+    #expect(TransitionProperty.shorthand("marker").includes(.markerMid))
+    #expect(!TransitionProperty.shorthand("marker").includes(.fill))
+    #expect(!TransitionProperty.unrecognized("font-variant").includes(.fontSize))
+    #expect(TransitionProperty.all.includes(.fill))
+  }
+
   @Test(
     "invalid longhands",
     arguments: [

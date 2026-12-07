@@ -126,12 +126,20 @@ extension ComputedStyle {
   }
 
   /// The properties whose transitions a change can start, reverse or cancel: the ones that `transition-property`
-  /// names, or every property that animations change for `all`, and the ones with running transitions.
+  /// names, with the longhands of the shorthands that it names, or every property that animations change for `all`,
+  /// and the ones with running transitions.
   fileprivate func transitionedProperties(running: some Collection<PropertyID>) -> [PropertyID] {
     if transitionProperty.contains(.all) { return animatableProperties }
     var properties = Set(running)
-    for case .property(let id) in transitionProperty where id.isAnimatable {
-      properties.insert(id)
+    for property in transitionProperty {
+      switch property {
+      case .property(let id) where id.isAnimatable:
+        properties.insert(id)
+      case .shorthand(let name):
+        properties.formUnion((TransitionProperty.longhands[name] ?? []).filter(\.isAnimatable))
+      default:
+        break
+      }
     }
     return Array(properties)
   }
@@ -178,7 +186,7 @@ private struct TransitionUpdate: StylePropertyVisitor {
     let running = transitions[P.id]
     // The last value of `transition-property` that names the property applies.
     guard
-      let index = after.transitionProperty.lastIndex(where: { $0 == .all || $0 == .property(P.id) })
+      let index = after.transitionProperty.lastIndex(where: { $0.includes(P.id) })
     else {
       transitions[P.id] = nil
       return
