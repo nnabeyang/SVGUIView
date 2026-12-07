@@ -578,6 +578,17 @@ struct ComputedStyleTests {
     #expect(try values("o") == ["overline", "overline"])
   }
 
+  @Test("transition-property writes the names of shorthands and of unknown properties as they're named, in lowercase")
+  func transitionPropertyNames() throws {
+    let document = SVGUIView(
+      data: Data(
+        #"<svg xmlns="http://www.w3.org/2000/svg"><text id="t" style="transition-property: text-decoration, FONT, marker, bogus">a</text></svg>"#
+          .utf8)
+    ).document
+    let style = try #require(document.element(id: "t")).computedStyle
+    #expect(style.property("transition-property") == "text-decoration, font, marker, bogus")
+  }
+
   @Test("text-orientation isn't a presentation attribute, while the style attribute and style sheets set it")
   func textOrientation() throws {
     let document = SVGUIView(

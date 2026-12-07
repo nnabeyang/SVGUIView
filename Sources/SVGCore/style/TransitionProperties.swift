@@ -10,8 +10,33 @@ enum TransitionProperty: Sendable, Equatable {
   case none
   case all
   case property(PropertyID)
+  /// A shorthand, such as `text-decoration`, which transitions the longhands that animations change, as CSS
+  /// Transitions says, and which is written as its name.
+  case shorthand(String)
   /// A name that isn't a property that SVGUIView knows, which keeps the position of the values of the other lists.
   case unrecognized(String)
+
+  /// Whether the value names a property: `all` names every one, and a shorthand names its longhands.
+  func includes(_ id: PropertyID) -> Bool {
+    switch self {
+    case .all: true
+    case .property(let property): property == id
+    case .shorthand(let name): Self.longhands[name]?.contains(id) ?? false
+    case .none, .unrecognized: false
+    }
+  }
+
+  /// The longhands of the shorthands that SVGUIView knows, by their names.
+  static let longhands: [String: Set<PropertyID>] = {
+    var longhands = [String: Set<PropertyID>]()
+    for name in [
+      TextDecorationShorthand.name, FontShorthand.name, MarkerShorthand.name, AnimationShorthand.name,
+      TransitionShorthand.name,
+    ] {
+      longhands[name] = Set((CSSDeclarationParser.longhands(ofShorthand: name) ?? []).map { $0.id })
+    }
+    return longhands
+  }()
 }
 
 /// Whether transitions change properties whose values can't be interpolated.
@@ -163,8 +188,8 @@ enum TransitionShorthand {
   }
 }
 
-/// `none`, `all` or the name of a property, which is ASCII case-insensitive. The keywords that every property takes
-/// aren't names.
+/// `none`, `all` or the name of a property or a shorthand, which is ASCII case-insensitive. The keywords that every
+/// property takes aren't names.
 private func transitionProperty(_ input: inout _CSSParser.Parser) -> TransitionProperty? {
   guard case .success(.ident(let ident)) = input.next() else { return nil }
   let name = ident.lowercased()
@@ -172,7 +197,9 @@ private func transitionProperty(_ input: inout _CSSParser.Parser) -> TransitionP
   case "none": return TransitionProperty.none
   case "all": return .all
   case "initial", "inherit", "unset", "default", "revert", "revert-layer": return nil
-  default: return PropertyID(rawValue: name).map { .property($0) } ?? .unrecognized(name)
+  default:
+    if let id = PropertyID(rawValue: name) { return .property(id) }
+    return TransitionProperty.longhands[name] != nil ? .shorthand(name) : .unrecognized(name)
   }
 }
 

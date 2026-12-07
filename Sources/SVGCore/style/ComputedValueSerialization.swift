@@ -615,7 +615,7 @@ enum CSSText {
     case .none: "none"
     case .all: "all"
     case .property(let id): id.rawValue
-    case .unrecognized(let name): name
+    case .shorthand(let name), .unrecognized(let name): name
     }
   }
 
