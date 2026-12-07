@@ -94,8 +94,10 @@ struct SMILAnimation: Sendable {
   let attributes: [String: String]
   /// The ID that the `<mpath>` child of an `<animateMotion>` references.
   let motionPath: String?
+  /// The `<path>` that the `<mpath>` child references, whose `d` property animations can change.
+  var motionPathElement: ElementID?
   /// The path data of the `<path>` that the `<mpath>` child references: the computed value of its `d` property,
-  /// without animations.
+  /// without animations, or with them at the time of an effect of the animation.
   var motionPathData: PathData?
   /// The times in seconds that the document API begins the animation at, which SMIL adds to the times of the
   /// `begin` list as `beginElement()` does.
@@ -299,6 +301,7 @@ extension SMILAnimation {
             // The path of `<mpath>` is the `d` property of the `<path>` that it references, from its attribute or
             // CSS, without the transform of the path.
             if let id = animation.motionPath, let path = elements[id], path.name == .path {
+              animation.motionPathElement = path.id
               animation.motionPathData = document.computedStyle(of: path.id, stylesheet: stylesheet)?.d
             }
             animations.append(animation)
