@@ -14,10 +14,25 @@ extension RenderTree {
     return Self.find(RenderID(element: element, instance: []), in: [root], transform: fit)
   }
 
+  /// Whether an identity is of a part of the shape of an element that `RenderTreeBuilder.partID(_:part:)` makes.
+  private static func isPart(_ part: RenderID, of id: RenderID) -> Bool {
+    part.element == id.element && part.instance.count == id.instance.count + 2
+      && part.instance.starts(with: id.instance) && part.instance[id.instance.count] == id.element
+      && part.instance[id.instance.count + 1].rawValue < 0
+  }
+
   /// The node with an ID among nodes or their descendants, whose parent has a transform to the rendered rectangle.
   private static func find(
     _ id: RenderID, in nodes: [RenderNode], transform: CGAffineTransform
   ) -> (node: RenderNode, transform: CGAffineTransform)? {
+    // A span of text without effects has shapes of its glyphs and of its lines of `text-decoration` next to each
+    // other, the parts after the first one with identities of their own, which are found together.
+    let matches = nodes.filter { $0.id == id || isPart($0.id, of: id) }
+    if matches.count > 1 {
+      return (
+        .group(GroupNode(id: id, transform: .identity, opacity: 1, clip: nil, mask: nil, children: matches)), transform
+      )
+    }
     for node in nodes {
       // A filtered node has the ID of its element, as the source inside it does, so the filtered one is found.
       if node.id == id { return (node, transform) }

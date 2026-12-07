@@ -52,6 +52,32 @@ struct TextBrowserTests {
   }
 
   @Test(
+    "a line of text-decoration is painted apart from the glyphs, so that where it crosses them, it covers them",
+    arguments: ["line-through", "underline"], ["nonzero", "evenodd"])
+  func lineOverGlyphs(line: String, fillRule: String) async throws {
+    func draw(_ text: String, decoration: String? = nil, opacity: String = "1") async throws -> Rendering {
+      try await render(
+        #"<text x="2" y="15" font-family="Menlo" font-size="16" fill-rule="\#(fillRule)" fill-opacity="\#(opacity)" "#
+          + #"style="text-decoration: \#(decoration ?? line) 2px">\#(text)</text>"#)
+    }
+    // A full block, whose glyph covers the em box, and the line alone, under a space that has no outlines.
+    let block = "\u{2588}"
+    let glyph = try await draw(block, decoration: "none")
+    let alone = try await draw("\u{A0}")
+    let column = 6 * glyph.scale
+    // The rows in the middle of the block where the line crosses it.
+    let rows = (0..<(20 * glyph.scale)).filter { glyph.pixel(column, $0)[3] == 255 && alone.pixel(column, $0)[3] == 255 }
+    try #require(!rows.isEmpty)
+    let opaque = try await draw(block)
+    let translucent = try await draw(block, opacity: "0.5")
+    for row in rows {
+      #expect(opaque.pixel(column, row)[3] == 255, "row \(row)")
+      // The line is painted over the glyph, which makes it darker, as browsers paint it.
+      #expect(translucent.pixel(column, row)[3] > 160, "row \(row)")
+    }
+  }
+
+  @Test(
     "a thicker line and a wavy one cover more rows than the line of the font, as Chrome and Firefox draw them",
     arguments: ["underline 3px", "underline wavy 1px"])
   func lineStyleRows(declaration: String) async throws {
