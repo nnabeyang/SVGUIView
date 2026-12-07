@@ -28,21 +28,16 @@ protocol GeometryContext: SVGLengthContext {
   var textDecorators: TextDecorators { get }
 }
 
-/// The closest elements outside text that declare each line of `text-decoration`, which the lines on the characters
-/// of text are drawn with, where no element of the text declares them.
+/// The elements outside text that declare lines of `text-decoration`, which draw their lines on the characters of
+/// the text with their styles, around the lines of the text and its spans.
 struct TextDecorators {
   /// An element that declares lines, after the ones around it.
   private final class Declaration: Sendable {
-    let lines: TextDecorationLines
     let element: any SVGDrawableElement
-    /// The number of elements that declare lines around the element and itself.
-    let depth: Int
     let previous: Declaration?
 
-    init(lines: TextDecorationLines, element: any SVGDrawableElement, previous: Declaration?) {
-      self.lines = lines
+    init(element: any SVGDrawableElement, previous: Declaration?) {
       self.element = element
-      self.depth = (previous?.depth ?? 0) + 1
       self.previous = previous
     }
   }
@@ -54,20 +49,20 @@ struct TextDecorators {
   /// Whether no element declares a line.
   var isEmpty: Bool { last == nil }
 
-  /// Declares lines by an element in the ones that declare lines before it.
-  mutating func declare(_ lines: TextDecorationLines, by element: any SVGDrawableElement) {
-    last = Declaration(lines: lines, element: element, previous: last)
+  /// Adds an element that declares lines, inside the ones before it.
+  mutating func declare(by element: any SVGDrawableElement) {
+    last = Declaration(element: element, previous: last)
   }
 
-  /// The element that declares a line, with how deep it is among the elements that declare lines, which is larger
-  /// for an element in another, or `nil` if no element declares the line.
-  func declaration(of line: TextDecorationLines) -> (element: any SVGDrawableElement, depth: Int)? {
+  /// The elements that declare lines, from the outermost one.
+  var elements: [any SVGDrawableElement] {
+    var elements = [any SVGDrawableElement]()
     var declaration = last
     while let current = declaration {
-      if current.lines.contains(line) { return (current.element, current.depth) }
+      elements.append(current.element)
       declaration = current.previous
     }
-    return nil
+    return elements.reversed()
   }
 }
 
@@ -123,19 +118,11 @@ struct ResolveContext: GeometryContext {
     return context
   }
 
-  /// The lines of `text-decoration` that an element declares, which are drawn on the text in it with its styles and
-  /// font, or `nil` if it declares none. A declaration with `var()` declares the lines that it has with the custom
-  /// properties of the element substituted.
-  static func textDecorations(declaredBy element: some SVGDrawableElement) -> TextDecorationLines? {
-    let base = element.base
-    // The computed lines have the declared ones, so an element without lines declares none. Text finds the lines that
-    // it and its spans declare itself.
-    guard !base.style.textDecorationLine.isEmpty, !(element is SVGTextElement),
-      case .value(let lines)? = base.cascaded.declared(
-        TextDecorationLineProperty.self, customProperties: base.style.customProperties),
-      !lines.isEmpty
-    else { return nil }
-    return lines
+  /// Whether an element declares lines of `text-decoration`, which are drawn on the text in it with its styles and
+  /// font. The computed lines are the declared ones, with the custom properties of the element substituted in `var()`
+  /// and with animations. Text finds the lines that it and its spans declare itself.
+  static func declaresTextDecorations(_ element: some SVGDrawableElement) -> Bool {
+    !element.base.style.textDecorationLine.isEmpty && !(element is SVGTextElement)
   }
 
   /// The context with other elements that declare lines of `text-decoration`, for content that isn't drawn in the

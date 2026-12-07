@@ -1425,6 +1425,36 @@ struct RenderTreeBuilderTests {
     #expect(try bounds(of: shapes[1]).minY < bounds(of: shapes[2]).minY + 1)
   }
 
+  @Test("an element around text and a span in it that declare the same line both draw it, the outer one first")
+  func sameDecorationsAroundAndInText() async throws {
+    let tree = try await renderTree(
+      #"<g text-decoration="underline" fill="red"><text x="2" y="10" font-size="4" fill="lime">ab"#
+        + #"<tspan text-decoration="underline" fill="blue">cd</tspan></text></g>"#)
+    let shapes = shapes(of: try children(of: tree))
+    try #require(shapes.count == 3)
+    #expect(shapes.map { fillColor(of: $0)?.components ?? [] } == [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]])
+    // The line of the group goes under the characters of the span too, and the span has its own line with its
+    // glyphs, which is painted over the line of the group.
+    let spanGlyphs = try await renderTree(
+      #"<g fill="red"><text x="2" y="10" font-size="4" fill="lime">ab<tspan fill="blue">cd</tspan></text></g>"#)
+    let glyphs = try bounds(of: try #require(self.shapes(of: try children(of: spanGlyphs)).last))
+    #expect(try bounds(of: shapes[0]).maxX >= glyphs.maxX - 0.5)
+    #expect(try bounds(of: shapes[2]).maxY > glyphs.maxY)
+  }
+
+  @Test("a span with text-decoration none or initial keeps the lines that the elements around it declare")
+  func decorationsThatSpansCantRemove() async throws {
+    for value in ["none", "initial"] {
+      let tree = try await renderTree(
+        #"<g text-decoration="underline" fill="red"><text x="2" y="10" font-size="4">ab"#
+          + #"<tspan style="text-decoration: \#(value)">cd</tspan></text></g>"#)
+      let line = try bounds(of: try #require(shapes(of: try children(of: tree)).first))
+      let plain = try await renderTree(#"<text x="2" y="10" font-size="4">abcd</text>"#)
+      let glyphs = try bounds(of: try shape(try children(of: plain).first))
+      #expect(line.maxX >= glyphs.maxX - 0.5, "\(value)")
+    }
+  }
+
   @Test("the line that an element around text declares has the thickness of the font of that element")
   func decorationAroundTextFont() async throws {
     func underline(_ size: Int) async throws -> CGRect {

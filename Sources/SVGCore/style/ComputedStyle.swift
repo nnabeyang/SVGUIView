@@ -242,8 +242,13 @@ struct ComputedStyle: Sendable, Equatable {
   /// `text-orientation`.
   var glyphOrientationVertical: TextOrientation? = nil
   var whiteSpace: CSSWhiteSpace
-  /// The lines of `text-decoration-line` of the element and its ancestors, which the lines decorate the text of.
+  /// The lines of `text-decoration-line` that the element declares, which decorate its text and the text of its
+  /// descendants with its styles.
   var textDecorationLine: TextDecorationLines
+  /// The lines that decorate the text of the element: the ones that it and its ancestors declare. They aren't a
+  /// property, as lines are propagated to the descendants rather than inherited, so that a descendant can't remove
+  /// them, even with `none` or `initial`.
+  var textDecorationsInEffect: TextDecorationLines = []
   /// The space after each character of text, which is 0 for `normal`.
   var letterSpacing: SVGLength
   /// The space added to each space between words, which is 0 for `normal`.
@@ -500,6 +505,11 @@ struct ComputedStyle: Sendable, Equatable {
       if isUnset, !isInherited[index] { continue }
       computer.isUnset = isUnset
       id.visit(&computer)
+    }
+    let declaredLines = computer.resolver.style.textDecorationLine
+    let parentLines = computer.resolver.parent.textDecorationsInEffect
+    if !declaredLines.isEmpty || !parentLines.isEmpty {
+      computer.resolver.style.textDecorationsInEffect = parentLines.union(declaredLines)
     }
     // Motions apply in the order of the sandwich model, each over the ones under it.
     for effect in smil where effect.animation.kind == .animateMotion {

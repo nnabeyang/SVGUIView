@@ -263,9 +263,9 @@ package struct RenderTreeBuilder {
   private func declaringTextDecorations(of element: some SVGDrawableElement, in context: ResolveContext)
     -> ResolveContext
   {
-    guard let lines = ResolveContext.textDecorations(declaredBy: element) else { return context }
+    guard ResolveContext.declaresTextDecorations(element) else { return context }
     var context = context
-    context.textDecorators.declare(lines, by: element)
+    context.textDecorators.declare(by: element)
     return context
   }
 
@@ -307,7 +307,7 @@ package struct RenderTreeBuilder {
     // lines that an element around it declares.
     if let text = element as? SVGTextElement,
       !text.children.isEmpty || text.mayHaveColorGlyphs
-        || (!context.textDecorators.isEmpty && !text.style.textDecorationLine.isEmpty),
+        || (!context.textDecorators.isEmpty && !text.style.textDecorationsInEffect.isEmpty),
       let spans = text.spans(in: context, includesCells: collectsHitAreas),
       spans.contains(where: { $0.element !== text || !$0.colorGlyphs.isEmpty })
     {

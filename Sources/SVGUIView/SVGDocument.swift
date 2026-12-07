@@ -1339,6 +1339,22 @@ extension SVGDocument.ComputedStyle {
   }
 }
 
+@MainActor
+extension SVGDocument.Element {
+  /// Whether the text of the element is underlined by a line that it or an ancestor declares, which no `tspan` in it
+  /// can remove, as CSS propagates the lines of `text-decoration` to the descendants rather than inheriting them.
+  var hasUnderlineInEffect: Bool {
+    var element: SVGDocument.Element? = self
+    while let current = element {
+      if current.computedStyle.property("text-decoration-line")?.split(separator: " ").contains("underline") == true {
+        return true
+      }
+      element = current.parent
+    }
+    return false
+  }
+}
+
 extension SVGDocument {
   /// The characters that text renders and where they are, which
   /// ``Element/textLayout()`` reads.
