@@ -292,6 +292,17 @@ func svgView(_ view: SVGUIView, didChangeMarkedTextOf element: SVGDocument.Eleme
 }
 ```
 
+The editing works as in a text view, with these differences:
+
+- The view doesn't underline the words that are misspelled. It underlines a
+  word that the keyboard corrected, as a text view does.
+- How much one undo takes back, such as the characters that a person typed one
+  after another, is up to the undo that the app registers for each change. A
+  text view takes back the characters typed together at once.
+- Replace… of the edit menu offers the words that `UITextChecker` guesses for
+  the selected word, in the language of the keyboard, so they can differ from
+  the words that the keyboard suggests, which a text view offers.
+
 The text is a `<text>` element with character data and `<tspan>` elements of
 runs, or with `<tspan>` elements that are its lines of them, each line with an
 `x` attribute, or a `y` attribute in vertical text. The `<tspan>` of a run has
