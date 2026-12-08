@@ -731,6 +731,84 @@ extension SVGUIView: UITextInput {
     return String(session.text[range.range.clamped(to: 0..<session.text.count)])
   }
 
+  /// The menu of the text interaction, which offers Replace… with the words that can replace a selected word, as a
+  /// text view does.
+  ///
+  /// UIKit suggests a Replace… command whose action a text view performs, but that action isn't API. The view offers
+  /// a menu of its own in its place, with the words that `UITextChecker` guesses for the word in the language of the
+  /// keyboard, and with the title of the command that UIKit suggests, which UIKit translates. The view offers no
+  /// menu, as a text view does, where the selection isn't a word or where no word can replace it, such as in Japanese.
+  public func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+    guard let session = textEditing, let range = (textRange as? TextEditingRange)?.range else { return nil }
+    let words = replacements(for: range)
+    guard !words.isEmpty else { return nil }
+    let original = String(session.text[range])
+    var offersReplace = false
+    let actions = suggestedActions.map { element -> UIMenuElement in
+      guard let menu = element as? UIMenu, menu.identifier == .replace,
+        let title = menu.children.first(where: { $0 is UICommand })?.title
+      else { return element }
+      offersReplace = true
+      let replace = UIMenu(
+        title: title,
+        children: words.map { word in
+          UIAction(title: word) { [weak self] _ in self?.replaceWord(original, in: range, with: word) }
+        })
+      return menu.replacingChildren([replace] + menu.children)
+    }
+    return offersReplace ? UIMenu(children: actions) : nil
+  }
+
+  /// The words that can replace the characters in a range of the text, which Replace… of the edit menu offers: up to
+  /// three words that `UITextChecker` guesses for the characters where they're a word, as a text view offers, in the
+  /// first language of the keyboard and of the person that it guesses words in.
+  func replacements(for range: Range<Int>) -> [String] {
+    guard let session = textEditing, !range.isEmpty, range.upperBound <= session.text.count,
+      let word = tokenizer.rangeEnclosingPosition(
+        TextEditingPosition(range.lowerBound), with: .word, inDirection: .storage(.forward)) as? TextEditingRange,
+      word.range == range
+    else { return [] }
+    let text = String(session.text)
+    let wordRange = NSRange(
+      location: String(session.text[..<range.lowerBound]).utf16.count, length: String(session.text[range]).utf16.count)
+    let checker = UITextChecker()
+    for language in checkedLanguages {
+      let guesses = checker.guesses(forWordRange: wordRange, in: text, language: language) ?? []
+      if !guesses.isEmpty { return Array(guesses.prefix(3)) }
+    }
+    return []
+  }
+
+  /// The languages that `UITextChecker` knows, such as `en_US`, of the keyboard and of the person, in that order.
+  private var checkedLanguages: [String] {
+    let available = UITextChecker.availableLanguages
+    var preferred = spellingLanguages()
+    if preferred.isEmpty {
+      preferred = [textInputMode?.primaryLanguage].compactMap { $0 } + Locale.preferredLanguages
+    }
+    var languages: [String] = []
+    for identifier in preferred {
+      let identifier = identifier.replacingOccurrences(of: "-", with: "_")
+      let language = identifier.prefix { $0 != "_" }
+      let match =
+        available.contains(identifier)
+        ? identifier : available.first { $0 == language || $0.hasPrefix("\(language)_") }
+      if let match, !languages.contains(match) { languages.append(match) }
+    }
+    return languages
+  }
+
+  /// Replaces the word in a range with another word, which a person chose under Replace…, and puts the caret after
+  /// it, as a text view does. Nothing changes if the text changed after the edit menu offered the word.
+  private func replaceWord(_ original: String, in range: Range<Int>, with word: String) {
+    guard let session = textEditing, range.upperBound <= session.text.count,
+      String(session.text[range]) == original
+    else { return }
+    let characters = Array(word)
+    let caret = range.lowerBound + characters.count
+    replace(range, with: characters, selection: caret..<caret, marked: nil, notifies: true)
+  }
+
   public func replace(_ range: UITextRange, withText text: String) {
     guard let range = range as? TextEditingRange else { return }
     let characters = Array(text)
@@ -1120,9 +1198,9 @@ extension SVGUIView: UITextInput {
   }
 
   /// Whether the edit menu and the keyboard offer an action for the text that is edited, as a text view offers it:
-  /// Cut and Copy with a selection, Select with a caret in text, Select All unless all is selected, Paste with text
-  /// to paste, and the toggles of bold, italic and underline with ``allowsEditingTextAttributes``, except underline in
-  /// text that it or an element around it underlines, which the toggle can't remove.
+  /// Cut and Copy with a selection, Select and Select All with a caret in text, Paste with text to paste, and the
+  /// toggles of bold, italic and underline with ``allowsEditingTextAttributes``, except underline in text that it or an
+  /// element around it underlines, which the toggle can't remove.
   override public func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     guard let session = textEditing else { return super.canPerformAction(action, withSender: sender) }
     switch action {
@@ -1136,7 +1214,7 @@ extension SVGUIView: UITextInput {
     case #selector(select(_:)):
       return session.selection.isEmpty && !session.text.isEmpty
     case #selector(selectAll(_:)):
-      return session.selection != 0..<session.text.count && !session.text.isEmpty
+      return session.selection.isEmpty && !session.text.isEmpty
     case #selector(paste(_:)):
       return UIPasteboard.general.hasStrings
     default:

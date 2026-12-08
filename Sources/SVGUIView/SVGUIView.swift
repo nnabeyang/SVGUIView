@@ -232,6 +232,9 @@ public class SVGUIView: UIView {
   var isReduceMotionEnabled: () -> Bool = { UIAccessibility.isReduceMotionEnabled } {
     didSet { updatePlayback() }
   }
+  /// The languages of the words that Replace… of the edit menu offers, first that of the keyboard, which tests
+  /// replace.
+  var spellingLanguages: () -> [String] = { [] }
 
   /// Creates a view that displays the SVG file at the given URL.
   ///
