@@ -184,6 +184,39 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
+  func testReplacingSelectedWordFromEditMenu() throws {
+    try beginBox(keyboard: .english)
+    typeLetters("Red cat")
+    _ = try waitForCount(characters: 7)
+    let typed = try XCTUnwrap(contentValue?.split(separator: "|").first.map(String.init))
+
+    // Double tapping "Red" selects it, and the edit menu offers Replace… and not Select All, as on a text view.
+    let content = app.otherElements["Edited Content"]
+    let lines = try XCTUnwrap(status).lines
+    let lineHeight = content.frame.height / CGFloat(max(lines, 1))
+    content.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: 12, dy: lineHeight / 2))
+      .doubleTap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "\(typed)|0..<3" }, "Double tapping selects \"Red\": \(contentValue ?? "nil")")
+    let replace = app.menuItems["Replace…"]
+    XCTAssertTrue(replace.waitForExistence(timeout: 5), "The edit menu offers Replace….")
+    XCTAssertFalse(app.menuItems["Select All"].exists, "The edit menu doesn't offer Select All for a selection.")
+    snap("edit menu of a word")
+
+    // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it.
+    replace.tap()
+    let word = app.collectionViews.buttons["Res"]
+    XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers \"Res\".")
+    snap("words of Replace")
+    word.tap()
+    XCTAssertTrue(
+      waitUntil { self.contentValue == "Res cat|3..<3" },
+      "Choosing \"Res\" replaces \"Red\", with the caret after it: \(contentValue ?? "nil")")
+    snap("replaced")
+  }
+
+  @MainActor
   func testTappingCaretAtEndShowsEditMenu() throws {
     try beginBox(keyboard: .english)
     // The text ends with a space, so that a tap at the end isn't at the end of a word that the keyboard corrected,

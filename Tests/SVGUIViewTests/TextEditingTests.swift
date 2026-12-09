@@ -767,12 +767,51 @@ struct TextEditingTests {
     #expect(view.canPerformAction(cut, withSender: nil))
     #expect(view.canPerformAction(copy, withSender: nil))
     #expect(!view.canPerformAction(select, withSender: nil))
+    // Select All is for a caret, and not for a selection, as in a text view.
+    #expect(!view.canPerformAction(selectAll, withSender: nil))
     view.selectAll(nil)
     #expect(!view.canPerformAction(selectAll, withSender: nil))
     // A caret after a word, before a space, selects that word.
     view.selectedTextRange = TextEditingRange(2..<2)
     view.select(nil)
     #expect((view.selectedTextRange as? TextEditingRange)?.range == 0..<2)
+  }
+
+  @Test("the edit menu offers Replace… with the words that can replace a selected word, as a text view does")
+  func replaceMenu() async throws {
+    let view = view(##"<text id="t" x="10" y="50">Red helo, 雨</text>"##)
+    // The words are the ones of the English keyboard.
+    view.spellingLanguages = { ["en-US"] }
+    #expect(await view.beginTextEditing(of: try element("t", in: view), selecting: 4..<8))
+    // UIKit suggests a Replace… command in the menu of Replace, whose action isn't API.
+    let suggested: [UIMenuElement] = [
+      UIMenu(options: .displayInline, children: [UICommand(title: "Copy", action: #selector(UIResponderStandardEditActions.copy(_:)))]),
+      UIMenu(identifier: .replace, options: .displayInline, children: [UICommand(title: "Replace…", action: #selector(UIResponderStandardEditActions.select(_:)))]),
+    ]
+    func replaceMenu(for range: Range<Int>) -> UIMenu? {
+      let menu = view.editMenu(for: TextEditingRange(range), suggestedActions: suggested)
+      let replace = menu?.children.compactMap { $0 as? UIMenu }.first { $0.identifier == .replace }
+      return replace?.children.first as? UIMenu
+    }
+
+    let replace = try #require(replaceMenu(for: 4..<8))
+    #expect(replace.title == "Replace…")
+    let words = replace.children.map(\.title)
+    #expect(words.contains("help"))
+    #expect(words.count <= 3)
+    // The menu offers no replacement for characters that aren't a word, or for a word that no word can replace.
+    #expect(replaceMenu(for: 4..<6) == nil)
+    #expect(replaceMenu(for: 0..<8) == nil)
+    #expect(replaceMenu(for: 10..<11) == nil)
+
+    // Choosing a word replaces the selected word, and puts the caret after it.
+    let help = try #require(replace.children.first { $0.title == "help" } as? UIAction)
+    help.performWithSender(nil, target: nil)
+    #expect(view.text(in: TextEditingRange(0..<11)) == "Red help, 雨")
+    #expect((view.selectedTextRange as? TextEditingRange)?.range == 8..<8)
+    // A word that the menu offered before the text changed doesn't replace other characters.
+    help.performWithSender(nil, target: nil)
+    #expect(view.text(in: TextEditingRange(0..<11)) == "Red help, 雨")
   }
 
   @Test("the caret and the selection of characters of a font with a large leading don't go down by the leading")
