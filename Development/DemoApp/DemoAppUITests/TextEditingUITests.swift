@@ -199,13 +199,13 @@ final class TextEditingUITests: XCTestCase {
       .doubleTap()
     XCTAssertTrue(
       waitUntil { self.contentValue == "\(typed)|0..<3" }, "Double tapping selects \"Red\": \(contentValue ?? "nil")")
-    let replace = app.menuItems["Replace…"]
-    XCTAssertTrue(replace.waitForExistence(timeout: 5), "The edit menu offers Replace….")
-    XCTAssertFalse(app.menuItems["Select All"].exists, "The edit menu doesn't offer Select All for a selection.")
+    let (replace, labels) = editMenuItem("Replace…")
+    let item = try XCTUnwrap(replace, "The edit menu offers Replace…: \(labels)")
+    XCTAssertFalse(labels.contains("Select All"), "The edit menu doesn't offer Select All for a selection: \(labels)")
     snap("edit menu of a word")
 
     // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it.
-    replace.tap()
+    item.tap()
     let word = app.collectionViews.buttons["Res"]
     XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers \"Res\".")
     snap("words of Replace")
@@ -428,6 +428,22 @@ final class TextEditingUITests: XCTestCase {
       return !frames.0.isEmpty && !frames.1.isEmpty && frames.0.insetBy(dx: -2, dy: -2).contains(frames.1)
     }
     XCTAssertTrue(around, "The box \(frames.0) is around the characters \(frames.1).", file: file, line: line)
+  }
+
+  /// Finds an item of the edit menu, in its row, or in the list of all its items that Next Page at the end of the row
+  /// shows. Which items fit in the row depends on the device, such as on a new simulator, whose pasteboard is empty, and
+  /// where the row offers AutoFill and not Paste. Returns the item, and the labels of the items in the row and the list.
+  @MainActor
+  private func editMenuItem(_ label: String) -> (item: XCUIElement?, labels: [String]) {
+    guard app.menuItems.firstMatch.waitForExistence(timeout: 5) else { return (nil, []) }
+    let row = app.menuItems.allElementsBoundByIndex.map(\.label)
+    if row.contains(label) { return (app.menuItems[label], row) }
+    let nextPage = app.buttons["Next Page"]
+    guard nextPage.exists else { return (nil, row) }
+    nextPage.tap()
+    let item = app.collectionViews.buttons[label]
+    let found = item.waitForExistence(timeout: 5)
+    return (found ? item : nil, row + app.collectionViews.buttons.allElementsBoundByIndex.map(\.label))
   }
 
   /// Waits a few seconds at most until a condition holds, and tells whether it does.
