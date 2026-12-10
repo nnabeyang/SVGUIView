@@ -90,10 +90,11 @@ final class TextEditingUITests: XCTestCase {
     try beginBox(keyboard: .english)
     typeLetters("Red cat recieve")
     _ = try waitForCount(characters: 15)
-    // The keyboard will apply `receive`, which it selects of what it offers for `recieve`. The test can't check the
-    // editing without it, so it fails instead of being skipped.
-    let correction = app.buttons.matching(
-      NSPredicate(format: "label == %@ AND selected == true", "receive")
+    // The keyboard will apply the word that it selects of what it offers for `recieve`, which is usually `receive`, but
+    // can be another word while it readies its dictionary. The test can't check the editing without a correction, so it
+    // fails instead of being skipped.
+    let correction = app.otherElements["Typing Predictions"].buttons.matching(
+      NSPredicate(format: "selected == true AND NOT (label CONTAINS %@)", "recieve")
     ).firstMatch
     guard correction.waitForExistence(timeout: 5) else {
       XCTFail(
@@ -204,15 +205,17 @@ final class TextEditingUITests: XCTestCase {
     XCTAssertFalse(labels.contains("Select All"), "The edit menu doesn't offer Select All for a selection: \(labels)")
     snap("edit menu of a word")
 
-    // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it.
+    // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it. The words are
+    // those that the spell checker guesses, whose order changes with how ready it is, so the first one is chosen.
     item.tap()
-    let word = app.collectionViews.buttons["Res"]
-    XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers \"Res\".")
+    let word = app.collectionViews.buttons.matching(NSPredicate(format: "NOT (label IN %@)", labels)).firstMatch
+    XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers words.")
     snap("words of Replace")
+    let chosen = word.label
     word.tap()
     XCTAssertTrue(
-      waitUntil { self.contentValue == "Res cat|3..<3" },
-      "Choosing \"Res\" replaces \"Red\", with the caret after it: \(contentValue ?? "nil")")
+      waitUntil { self.contentValue == "\(chosen) cat|\(chosen.count)..<\(chosen.count)" },
+      "Choosing \"\(chosen)\" replaces \"Red\", with the caret after it: \(contentValue ?? "nil")")
     snap("replaced")
   }
 
