@@ -90,10 +90,11 @@ final class TextEditingUITests: XCTestCase {
     try beginBox(keyboard: .english)
     typeLetters("Red cat recieve")
     _ = try waitForCount(characters: 15)
-    // The keyboard will apply `receive`, which it selects of what it offers for `recieve`. The test can't check the
-    // editing without it, so it fails instead of being skipped.
-    let correction = app.buttons.matching(
-      NSPredicate(format: "label == %@ AND selected == true", "receive")
+    // The keyboard will apply the word that it selects of what it offers for `recieve`, which is usually `receive`, but
+    // can be another word while it readies its dictionary. The test can't check the editing without a correction, so it
+    // fails instead of being skipped.
+    let correction = app.otherElements["Typing Predictions"].buttons.matching(
+      NSPredicate(format: "selected == true AND NOT (label CONTAINS %@)", "recieve")
     ).firstMatch
     guard correction.waitForExistence(timeout: 5) else {
       XCTFail(
