@@ -492,8 +492,28 @@ extension SVGUIView {
       session.inputDelegate?.selectionWillChange(self)
       session.inputDelegate?.selectionDidChange(self)
     }
+    Task { @MainActor [weak self] in
+      await Task.yield()
+      self?.prepareSpellChecker()
+    }
     textEditingDelegate?.svgViewDidBeginTextEditing(self, element: element)
     return true
+  }
+
+  /// The languages that `UITextChecker` guessed words in, in the process, which it's ready for.
+  private static var spellCheckerLanguages: Set<String> = []
+
+  /// Asks `UITextChecker` for the words that can replace a word, in each language that Replace… of the edit menu
+  /// guesses words in, so that it readies itself before the edit menu asks, as a text view checks the spelling while a
+  /// person types.
+  ///
+  /// `UITextChecker` readies itself for a language the first time that it's asked in a process, and guesses no words
+  /// until it's ready, which takes a moment on a slow device.
+  private func prepareSpellChecker() {
+    for language in checkedLanguages where !Self.spellCheckerLanguages.contains(language) {
+      let guesses = UITextChecker().guesses(forWordRange: NSRange(location: 0, length: 3), in: "teh", language: language)
+      if guesses != nil { Self.spellCheckerLanguages.insert(language) }
+    }
   }
 
   /// Finds the transform of the text that is edited again, after the view or how it places the document changed, and

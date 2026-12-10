@@ -204,15 +204,17 @@ final class TextEditingUITests: XCTestCase {
     XCTAssertFalse(labels.contains("Select All"), "The edit menu doesn't offer Select All for a selection: \(labels)")
     snap("edit menu of a word")
 
-    // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it.
+    // Replace… lists the words that can replace "Red" under its title, and choosing one replaces it. The words are
+    // those that the spell checker guesses, whose order changes with how ready it is, so the first one is chosen.
     item.tap()
-    let word = app.collectionViews.buttons["Res"]
-    XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers \"Res\".")
+    let word = app.collectionViews.buttons.matching(NSPredicate(format: "NOT (label IN %@)", labels)).firstMatch
+    XCTAssertTrue(word.waitForExistence(timeout: 5), "Replace… offers words.")
     snap("words of Replace")
+    let chosen = word.label
     word.tap()
     XCTAssertTrue(
-      waitUntil { self.contentValue == "Res cat|3..<3" },
-      "Choosing \"Res\" replaces \"Red\", with the caret after it: \(contentValue ?? "nil")")
+      waitUntil { self.contentValue == "\(chosen) cat|\(chosen.count)..<\(chosen.count)" },
+      "Choosing \"\(chosen)\" replaces \"Red\", with the caret after it: \(contentValue ?? "nil")")
     snap("replaced")
   }
 
