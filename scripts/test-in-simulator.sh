@@ -35,7 +35,8 @@
 # The simulator sometimes fails to start the test runner, and xcodebuild reports "The test runner hung before
 # establishing connection." instead of running a test target, or loses the connection to the runner before it runs
 # a test, and reports "Failed to establish communication with the test runner." When that is the only failure, the
-# tests run once more, as <name>-retry. A test that fails is never run again, so that flaky tests still fail.
+# tests run once more, as <name>-retry. A test that fails isn't run again by the script, so that flaky tests still
+# fail. The test plan of the UI tests of typing text runs a failing test again itself.
 
 set -uo pipefail
 
