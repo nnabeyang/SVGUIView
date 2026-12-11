@@ -19,6 +19,28 @@ shows [docs/demo.svg](docs/demo.svg) played by SVGView (top) and by WebKit
 |---|---|
 | <img src="docs/demo.svg" width="360"> | <img src="docs/demo.gif" width="360"> |
 
+### Demo app
+
+The demo app shows the document API of SVGUIView: editing text, dragging,
+drawing, and hit testing. It builds without any assets that aren't in the
+repository:
+
+1. Open `Development/DemoApp/DemoApp.xcodeproj` in Xcode 27 or later.
+2. Choose the `SVGUIViewDemo` scheme and a simulator with iOS 18 or later, and run it.
+
+To run it on a device, choose your team in Signing & Capabilities of the
+`SVGUIViewDemo` target, and change the bundle identifier to one of yours.
+
+| Type Text | Drag a Shape |
+|---|---|
+| <img src="docs/demo-text.gif" width="270"> | <img src="docs/demo-drag.gif" width="270"> |
+| Tap the picture to add a text, and type into it with the keyboard. The controls change the size and the style of the selected text, and a finger moves it. | Drag the handle over a document of thousands of shapes, which changes its `transform` attribute at every movement of the finger. |
+
+| Hit Testing | Draw and Share |
+|---|---|
+| <img src="docs/demo-hit-testing.gif" width="270"> | <img src="docs/demo-draw.gif" width="270"> |
+| Touch the view to list the elements at the point from the front, which `elements(at:tolerance:)` finds. The tolerance lets a finger pick a thin line. | Drag to draw a line, and tap to put a circle, which add `path` and `circle` elements to the document. The share button saves the drawing as an SVG file. |
+
 ## Usage
 
 Creating a SVGUIView:
