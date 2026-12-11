@@ -119,7 +119,7 @@ jobs:
   # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
   # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
   # change. The test plan runs a failing test again, up to three times, since the keyboard of a new simulator
-  # sometimes shows late.
+  # sometimes shows late. A test that passes only when it runs again is reported as a warning, so that it isn't hidden.
   ui-test:
     name: UI tests of typing text (Xcode 27.2)
     needs: changes
@@ -178,8 +178,9 @@ jobs:
           TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
         run: scripts/test-in-simulator.sh ui-tests -testPlan SVGUIViewDemo
 
-      - name: Report failed tests
-        if: ${{ failure() }}
+      # The tests that failed, and those that passed only when they ran again, which the test plan retries.
+      - name: Report failed and retried tests
+        if: ${{ !cancelled() }}
         env:
           TEST_RESULTS_DIR: ${{ runner.temp }}/ui-test-results
         run: |
@@ -189,6 +190,14 @@ jobs:
             # GitHub reads %0A in an annotation as a line break.
             xcrun xcresulttool get test-results summary --path "$result" \
               | jq -r '.testFailures[] | "::error title=\(.testIdentifierString)::\(.failureText | gsub("\n"; "%0A"))"'
+            xcrun xcresulttool get test-results tests --path "$result" \
+              | jq -r '.. | objects
+                | select(.nodeType == "Test Case" and .result == "Passed")
+                | select(any(.children[]?; .nodeType == "Repetition" and .result == "Failed"))
+                | "::warning title=\(.nodeIdentifier) passed when it ran again::"
+                  + ([.children[] | select(.nodeType == "Repetition" and .result == "Failed")
+                    | "\(.name): " + ([.children[]? | select(.nodeType == "Failure Message") | .name] | join(" "))]
+                    | join("\n") | gsub("\n"; "%0A"))'
           done
 
       # The screenshots of the tests are in the result bundles.

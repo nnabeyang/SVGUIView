@@ -11,15 +11,13 @@
   "defaultOptions" : {
     "codeCoverage" : false,
     "language" : "en",
-    "region" : "US"
+    "maximumTestRepetitions" : 3,
+    "region" : "US",
+    "relaunchTestsForEachRepetition" : true,
+    "testRepetitionMode" : "retryOnFailure"
   },
   "testTargets" : [
     {
-      "options" : {
-        "maximumTestRepetitions" : 3,
-        "relaunchTestsForEachRepetition" : true,
-        "testRepetitionMode" : "retryOnFailure"
-      },
       "target" : {
         "containerPath" : "container:DemoApp.xcodeproj",
         "identifier" : "65CFB41BC101A76D932BA585",
