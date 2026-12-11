@@ -6,7 +6,7 @@ import Testing
 
 /// Answers the requests of a session in place of the network, by the path of the URL.
 private final class StubProtocol: URLProtocol, @unchecked Sendable {
-  /// The requests that the sessions sent, by the hosts of their URLs, which each test names differently.
+  /// The requests that the sessions sent, by the hosts of their URLs, which each test makes for itself.
   static let requests = Mutex<[String: [URLRequest]]>([:])
 
   static func requests(to host: String) -> [URLRequest] {
@@ -64,9 +64,10 @@ struct NetworkFetchTests {
     return NetworkFetch(configuration: configuration, limit: limit)
   }
 
-  /// A URL of a host that only the test that calls it uses.
+  /// A URL of a new host for each call, also when the tests run again in the same process, so that the requests
+  /// that the stub keeps for the host are only the ones of this test.
   private func url(_ path: String, scheme: String = "https", host: String = #function) -> URL {
-    URL(string: "\(scheme)://\(host.filter(\.isLetter).lowercased()).test/\(path)")!
+    URL(string: "\(scheme)://\(host.filter(\.isLetter).lowercased())-\(UInt32.random(in: .min ... .max)).test/\(path)")!
   }
 
   @Test("the data of a response that's a success is read")
