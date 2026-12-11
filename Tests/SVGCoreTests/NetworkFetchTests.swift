@@ -95,6 +95,22 @@ struct NetworkFetchTests {
     #expect(!requests.contains { $0.url?.scheme == "http" })
   }
 
+  @Test("the policy of redirections answers before it returns, without waiting for a thread of the cooperative pool")
+  func redirectionPolicyAnswersAtOnce() throws {
+    let source = url("to-https")
+    let https = url("green")
+    let http = url("green", scheme: "http")
+    let response = try #require(HTTPURLResponse(url: source, statusCode: 302, httpVersion: nil, headerFields: nil))
+    let answers = Mutex<[URL?]>([])
+    for target in [https, http] {
+      RedirectionPolicy().urlSession(
+        .shared, task: URLSession.shared.dataTask(with: source), willPerformHTTPRedirection: response,
+        newRequest: URLRequest(url: target)
+      ) { request in answers.withLock { $0.append(request?.url) } }
+    }
+    #expect(answers.withLock { $0 } == [https, nil])
+  }
+
   @Test("a resource larger than the limit isn't read, with a length or without one")
   func limit() async throws {
     await #expect(throws: NetworkFetch.Failure.tooLarge) { try await fetch(limit: 9).data(at: url("large")) }
