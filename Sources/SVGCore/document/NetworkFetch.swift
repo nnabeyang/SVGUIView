@@ -60,10 +60,15 @@ package struct NetworkFetch: Sendable {
 }
 
 /// Follows the redirections to `https` URLs only.
-private final class RedirectionPolicy: NSObject, URLSessionTaskDelegate {
+///
+/// It answers with a completion handler, on the delegate queue of the session. The `async` form of the method runs in a
+/// task, which waits for a thread of the cooperative pool, so that the timeout of the request could run out while
+/// rendering keeps the threads busy.
+final class RedirectionPolicy: NSObject, URLSessionTaskDelegate {
   func urlSession(
-    _: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest request: URLRequest
-  ) async -> URLRequest? {
-    request.url?.scheme?.lowercased() == "https" ? request : nil
+    _: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
   }
 }

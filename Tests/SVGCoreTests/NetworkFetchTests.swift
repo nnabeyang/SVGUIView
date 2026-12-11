@@ -6,7 +6,7 @@ import Testing
 
 /// Answers the requests of a session in place of the network, by the path of the URL.
 private final class StubProtocol: URLProtocol, @unchecked Sendable {
-  /// The requests that the sessions sent, by the hosts of their URLs, which each test names differently.
+  /// The requests that the sessions sent, by the hosts of their URLs, which each test makes for itself.
   static let requests = Mutex<[String: [URLRequest]]>([:])
 
   static func requests(to host: String) -> [URLRequest] {
@@ -64,9 +64,10 @@ struct NetworkFetchTests {
     return NetworkFetch(configuration: configuration, limit: limit)
   }
 
-  /// A URL of a host that only the test that calls it uses.
+  /// A URL of a new host for each call, also when the tests run again in the same process, so that the requests
+  /// that the stub keeps for the host are only the ones of this test.
   private func url(_ path: String, scheme: String = "https", host: String = #function) -> URL {
-    URL(string: "\(scheme)://\(host.filter(\.isLetter).lowercased()).test/\(path)")!
+    URL(string: "\(scheme)://\(host.filter(\.isLetter).lowercased())-\(UInt32.random(in: .min ... .max)).test/\(path)")!
   }
 
   @Test("the data of a response that's a success is read")
@@ -93,6 +94,22 @@ struct NetworkFetchTests {
     await #expect(throws: NetworkFetch.Failure.status(302)) { try await fetch().data(at: url) }
     let requests = StubProtocol.requests(to: try #require(url.host))
     #expect(!requests.contains { $0.url?.scheme == "http" })
+  }
+
+  @Test("the policy of redirections answers before it returns, without waiting for a thread of the cooperative pool")
+  func redirectionPolicyAnswersAtOnce() throws {
+    let source = url("to-https")
+    let https = url("green")
+    let http = url("green", scheme: "http")
+    let response = try #require(HTTPURLResponse(url: source, statusCode: 302, httpVersion: nil, headerFields: nil))
+    let answers = Mutex<[URL?]>([])
+    for target in [https, http] {
+      RedirectionPolicy().urlSession(
+        .shared, task: URLSession.shared.dataTask(with: source), willPerformHTTPRedirection: response,
+        newRequest: URLRequest(url: target)
+      ) { request in answers.withLock { $0.append(request?.url) } }
+    }
+    #expect(answers.withLock { $0 } == [https, nil])
   }
 
   @Test("a resource larger than the limit isn't read, with a length or without one")
