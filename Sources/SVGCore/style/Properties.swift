@@ -713,8 +713,10 @@ enum VectorEffectProperty: StyleProperty {
 
 /// The width of the area that the lines of a text wrap in, which SVG 2 defines and isn't inherited.
 ///
-/// SVGUIView doesn't wrap text by it, as browsers don't. Typing into a text with it writes the lines that wrap in it
-/// as elements, which every renderer draws.
+/// SVGUIView doesn't wrap text by it, as no browser does, although SVG 2 defines how. Typing into a text with it
+/// writes the lines that wrap in it as elements, which every renderer draws. SVG 2 ignores the positions of the
+/// characters of text that wraps, so a renderer that wraps it ignores the positions of the lines and wraps the text
+/// itself.
 enum InlineSizeProperty: StyleProperty {
   static let id = PropertyID.inlineSize
   static let isInherited = false

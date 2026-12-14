@@ -97,9 +97,12 @@ without them:
 - The `FillPaint` and `StrokePaint` inputs of filter primitives.
 - SVG Tiny 1.2.
 - HTML inside `<foreignObject>`.
-- Wrapping text by `inline-size`, which browsers don't render either. A text
-  that a person types into with ``SVGDocument/Element/inlineSize`` has the lines
-  that it wraps into written as `<tspan>` elements, which every renderer draws.
+- Wrapping text by `inline-size`. SVG 2 defines it, but no browser renders it.
+  A text that a person types into with ``SVGDocument/Element/inlineSize`` has
+  the lines that it wraps into written as `<tspan>` elements, which every
+  renderer draws. SVG 2 ignores the positions of the characters of text that
+  wraps, so a renderer that wraps it ignores the positions of the lines and
+  wraps the text itself.
 - `text-decoration-color` and `text-underline-offset` on the lines of text,
   as browsers don't render them on the text of SVG either. The lines are
   painted with the fill and the stroke of the element that declares them, as

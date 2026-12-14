@@ -450,9 +450,11 @@ extension SVGDocument.Element {
   /// writes each paragraph as one line. It does nothing for an element other
   /// than a `text` element whose ``styledText`` isn't `nil`.
   ///
-  /// SVGUIView, like browsers, doesn't wrap text by `inline-size`, which SVG 2
-  /// defines, so the lines are written as elements, which every renderer
-  /// draws. The view that shows the document measures the characters to
+  /// SVGUIView, like browsers, doesn't wrap text by `inline-size`, although
+  /// SVG 2 defines how, so the lines are written as elements, which every
+  /// renderer draws. A renderer that wraps text by `inline-size` ignores the
+  /// positions of the lines, as SVG 2 defines, and wraps the text itself.
+  /// The view that shows the document measures the characters to
   /// wrap them, so a text that no view shows has each paragraph as one line
   /// until it's written again in a view.
   ///
