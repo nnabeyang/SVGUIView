@@ -255,18 +255,21 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
-  func testTypingMarkedTextInLinesKeepsCaretAboveDocument() throws {
+  func testDeletingMarkedTextInLinesKeepsCaretAboveDocument() throws {
     try beginBox()
-    type("か", "な", "さ", "た", "は", "ま", "や", "ら")
-    let wrapped = try waitForCount(characters: 8)
+    type("か", "な", "さ", "た", "は", "ま", "や", "ら", "あ", "か", "さ")
+    let wrapped = try waitForCount(characters: 11)
     XCTAssertGreaterThan(wrapped.lines, 1, "The marked characters wrap into lines.")
-    // Typing into a text of lines changes the document continuously, which the view shows in layers for a while after
-    // each key.
-    type("あ", "か", "さ")
-    try waitForCount(characters: 11)
+    XCTAssertEqual(markedValue, "marked")
+    // A key changes the document once, which the view renders into one image unless the next change follows soon.
+    // Holding the delete key deletes a character again and again, which changes the document continuously, and the
+    // view shows it in layers.
+    deleteKey.press(forDuration: 1.0)
+    XCTAssertTrue(
+      waitUntil { (self.status?.characters ?? 11) < 11 }, "Holding the delete key deletes marked characters.")
     XCTAssertEqual(markedValue, "marked")
     for index in 0..<10 {
-      snap("after typing \(index)")
+      snap("after deleting \(index)")
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     }
     let frames = try XCTUnwrap(app.otherElements["Layer Frames"].value as? String)
