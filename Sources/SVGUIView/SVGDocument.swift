@@ -244,6 +244,16 @@ public final class SVGDocument {
     return await host.hits(at: point, tolerance: tolerance).map { Element(document: self, id: $0) }
   }
 
+  /// A copy of the document with the changes that the view hasn't rendered yet, which no view shows, to write text
+  /// into and measure it without changing this document. Its new elements get identifiers that this document hasn't
+  /// used.
+  func scratchCopy() -> SVGDocument {
+    let copy = SVGDocument(tree: tree)
+    copy.changes = changes
+    copy.nextElementID = nextElementID
+    return copy
+  }
+
   /// Takes the tree of the document and what changed in it that the view hasn't rendered yet.
   func takeChanges() -> (tree: DocumentTree, changes: DocumentChanges) {
     defer { changes = DocumentChanges() }

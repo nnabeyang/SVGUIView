@@ -134,6 +134,8 @@ public class SVGUIView: UIView {
   private var hitTesting: (key: HitTestingKey, tree: Task<RenderTree?, Never>, context: SVGBaseContext)?
   /// Counts the render trees that hit testing builds, which tests follow.
   private(set) var hitTestingTreeCount = 0
+  /// How many times the view has taken in changes of the document, which tests read.
+  private(set) var documentChangeCount = 0
   /// The nodes of the latest render tree for hit testing, with what it was built for and the context that it was built
   /// from, which the next tree reuses where the changes of the document since leave them as they are.
   private var hitTestingNodes: (inputs: HitTestingInputs, context: SVGBaseContext, nodes: RenderNodeCache)?
@@ -542,8 +544,7 @@ public class SVGUIView: UIView {
     // The CSS animations and the transitions that the changes start start at the time that the view displays. A view
     // that doesn't play animations, or that Reduce Motion holds, shows the new values at once.
     baseContext = baseContext.changing(
-      to: tree, changes: changes, at: displayedTime.seconds,
-      startsTransitions: configuration.animation != .none && !isHeldByReduceMotion)
+      to: tree, changes: changes, at: displayedTime.seconds, startsTransitions: changesStartTransitions)
     // A rendering in progress can show layers of a context before the changes, which the next rendering reuses.
     let changedElements = baseContext.changedElements(by: changes)
     changeLog.append((contextGeneration, changedElements))
@@ -565,6 +566,7 @@ public class SVGUIView: UIView {
   /// A single change is rendered into one image, as a still view shows. Continuous changes are shown in layers, as
   /// playing animations are, and the view shows one image again when they end.
   private func noteChange(_ changes: DocumentChanges) {
+    documentChangeCount += 1
     let now = ContinuousClock.now
     defer { lastChange = now }
     if let lastChange, now - lastChange < continuousChangeInterval {
@@ -1643,6 +1645,27 @@ extension SVGUIView: DocumentHost {
     let geometry = await builder.geometry(
       of: element, fit: fit, includesStroke: includesStroke, includesPath: includesPath)
     return (geometry, base.needsExternalStyleSheets ? resolved : nil)
+  }
+
+  /// Whether changes of the document start CSS transitions: not in a view that doesn't play animations, or that Reduce
+  /// Motion holds, which shows the new values at once.
+  private var changesStartTransitions: Bool {
+    configuration.animation != .none && !isHeldByReduceMotion
+  }
+
+  /// The characters that text or a span of text renders, and where they are in the user space of the text, if the
+  /// document were a scratch copy of it, at the time that the view displays. The view doesn't take in the changes of
+  /// the copy, so measuring text written into it doesn't change what the view shows or note a change.
+  func characterGeometry(of element: ElementID, writtenIn scratch: SVGDocument)
+    -> (text: [Character], characters: [CharacterGeometry?])?
+  {
+    let (tree, changes) = scratch.takeChanges()
+    let base = baseContext.changing(
+      to: tree, changes: changes, at: displayedTime.seconds, startsTransitions: changesStartTransitions)
+    let builder = RenderTreeBuilder(
+      base: base.at(time: displayedTime.seconds), viewPort: CGRect(origin: .zero, size: bounds.size),
+      scale: displayScale, resources: resourceLoader)
+    return builder.characterGeometry(of: element)
   }
 
   /// The characters that text or a span of text of the document with its changes renders, and where they are in the

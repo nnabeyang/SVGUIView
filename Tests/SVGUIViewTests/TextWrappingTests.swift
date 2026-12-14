@@ -294,4 +294,122 @@ struct TextWrappingTests {
     print("TIMING typing into a paragraph of \(view.editedText?.count ?? 0) characters: \(elapsed)")
     #expect(lines(of: text)[0].count > 5)
   }
+
+  /// A view that edits a text whose one paragraph wraps into lines, after its changes are taken in and a while longer
+  /// than the view takes for changes to be continuous.
+  private func editedWrappedText() async throws -> (SVGUIView, SVGDocument.Element) {
+    let view = view(##"<text id="t" x="10" y="30" style="inline-size:150px"></text>"##)
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.insertText("The quick brown fox jumps over the lazy")
+    #expect(lines(of: text)[0].count > 1)
+    view.continuousChangeInterval = .milliseconds(1)
+    _ = view.textEditing?.layout
+    try await Task.sleep(for: .milliseconds(20))
+    return (view, text)
+  }
+
+  @Test("typing a character into a text that wraps changes the document once, which isn't a continuous change")
+  func oneChangePerKey() async throws {
+    let (view, text) = try await editedWrappedText()
+    for key in ["s", " dog jumps again", "\n"] {
+      let count = view.documentChangeCount
+      let before = lines(of: text).map(\.count)
+      view.insertText(key)
+      _ = view.textEditing?.layout
+      #expect(view.documentChangeCount == count + 1, "\(key)")
+      #expect(!view.isChangingContinuously, "\(key)")
+      if key != "s" { #expect(lines(of: text).map(\.count) != before, "\(key)") }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+  }
+
+  @Test("typing a character that keeps the lines that a paragraph wraps into keeps their elements")
+  func keepsLineElements() async throws {
+    let (view, text) = try await editedWrappedText()
+    let paragraphs = text.children
+    let lines = paragraphs.map(\.children)
+    let last = try #require(lines[0].last?.textContent)
+    view.insertText("s")
+    #expect(text.children == paragraphs)
+    #expect(text.children.map(\.children) == lines)
+    #expect(text.children[0].children.last?.textContent == last + "s")
+  }
+
+  /// The lines that the characters of a paragraph wrap into in a width, found where a view renders them on one line.
+  private func oneLineBreaks(of content: String, width: CGFloat, vertical: Bool = false) async throws -> [Int] {
+    let view = view(content)
+    let text = try element("t", in: view)
+    let layout = try #require(await text.textLayout())
+    let advances = layout.characters.map { vertical ? abs($0.end.y - $0.start.y) : abs($0.end.x - $0.start.x) }
+    return TextWrapping.breaks(of: Array(layout.text), advances: advances, width: width)
+  }
+
+  /// Where the lines of the first paragraph of a text start, after the first one.
+  private func breaks(of text: SVGDocument.Element) -> [Int] {
+    var offsets = [Int]()
+    var offset = 0
+    for line in text.children[0].children.dropLast() {
+      offset += line.textContent.count
+      offsets.append(offset)
+    }
+    return offsets
+  }
+
+  @Test(
+    "the lines wrap where the characters are when the paragraph is one line",
+    arguments: [
+      (##"x="10" y="30""##, "The quick brown fox jumps over the lazy dog", false),
+      (##"x="300" y="20" writing-mode="vertical-rl""##, "あいうえおかきくけこさしすせそ", true),
+      (##"x="200" y="30" text-anchor="middle""##, "The quick brown fox jumps over the lazy dog", false),
+      (##"x="10" y="30" letter-spacing="3""##, "AVAVA WAVE AVAVA WAVE AVAVA WAVE", false),
+    ])
+  func breaksMatchOneLineMeasurement(attributes: String, string: String, vertical: Bool) async throws {
+    let width: CGFloat = vertical ? 120 : 150
+    let expected = try await oneLineBreaks(
+      of: "<text id=\"t\" \(attributes) xml:space=\"preserve\">\(string)</text>", width: width, vertical: vertical)
+    #expect(!expected.isEmpty)
+    let view = view("<text id=\"t\" \(attributes) style=\"inline-size:\(Int(width))px\"></text>")
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.insertText(string)
+    #expect(breaks(of: text) == expected)
+  }
+
+  @Test("a bold run wraps where the characters are when the paragraph is one line")
+  func boldRun() async throws {
+    let runs = ##"The quick <tspan font-weight="bold">brown fox jumps</tspan> over the lazy dog"##
+    let expected = try await oneLineBreaks(
+      of: ##"<text id="t" x="10" y="30" xml:space="preserve">"## + runs + "</text>", width: 150)
+    let view = view(##"<text id="t" x="10" y="30" style="inline-size:150px">a</text>"##)
+    let text = try element("t", in: view)
+    text.setStyledText(
+      SVGStyledText(runs: [
+        .init("The quick "), .init("brown fox jumps", attributes: ["font-weight": "bold"]), .init(" over the lazy dog"),
+      ]))
+    #expect(breaks(of: text) == expected)
+  }
+
+  @Test("measuring the lines leaves the document as typing writes it, and new elements get new identifiers")
+  func measuringLeavesDocumentAlone() async throws {
+    let (view, text) = try await editedWrappedText()
+    view.insertText(" dog")
+    let tspans = written(view).components(separatedBy: "<tspan").count - 1
+    #expect(tspans == 1 + lines(of: text)[0].count)
+    let ids = Set([text] + text.children + text.children.flatMap(\.children)).map(\.id)
+    let created = view.document.createElement("g")
+    #expect(!ids.contains(created.id))
+    #expect(created.id.rawValue > (ids.map(\.rawValue).max() ?? 0))
+  }
+
+  @Test("without a view, each paragraph of a text with an inline-size is one line")
+  func withoutView() async throws {
+    let view = view(##"<text id="t" x="10" y="30">The quick brown fox jumps over the lazy dog</text>"##)
+    let document = view.document
+    let text = try element("t", in: view)
+    view.data = Data(#"<svg xmlns="http://www.w3.org/2000/svg"/>"#.utf8)
+    #expect(document.host == nil)
+    text.inlineSize = 150
+    #expect(lines(of: text) == [["The quick brown fox jumps over the lazy dog"]])
+  }
 }

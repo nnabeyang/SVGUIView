@@ -476,7 +476,10 @@ and its lines are `<tspan>` elements in it, each with `x` and `dy`.
 - The lines break where Unicode allows a line break, and a word wider than the
   width breaks between its characters, as in the boxes of other editing apps.
 - The characters are measured with the layout of the text in the view, so a
-  text that no view shows keeps each paragraph as one line.
+  text that no view shows keeps each paragraph as one line. They're measured
+  in a copy of the document that the view doesn't show, so a character that
+  a person types changes the document once, and the elements of the lines are
+  kept while a paragraph wraps into as many lines as before.
 - The text that the view edits, and the text that the delegate gives, have a
   line feed between the paragraphs, and none where a paragraph wraps, so that
   undoing a change wraps the paragraphs again.

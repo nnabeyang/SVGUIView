@@ -147,8 +147,13 @@ enum StyledTextContent {
 
   /// The paragraphs of a text that wraps, or `nil` if its children aren't paragraphs.
   private static func paragraphs(of text: SVGDocument.Element) -> [SVGDocument.Element]? {
+    paragraphs(of: text, lineAttribute: lineAttribute(of: text))
+  }
+
+  /// The paragraphs of a text that wraps, whose lines start with an attribute, or `nil` if its children aren't
+  /// paragraphs.
+  private static func paragraphs(of text: SVGDocument.Element, lineAttribute: String) -> [SVGDocument.Element]? {
     let children = text.children
-    let lineAttribute = lineAttribute(of: text)
     guard !children.isEmpty, children.allSatisfy({ isParagraph($0, lineAttribute: lineAttribute) }) else { return nil }
     return children
   }
@@ -261,36 +266,63 @@ enum StyledTextContent {
       .map(String.init) ?? "0"
   }
 
+  /// How the lines of a text that wraps are written: the attribute that starts each line, where they start, and the
+  /// attribute that moves each line after the first one. They're read from the text in the document that the view
+  /// shows, whose computed style a scratch copy of the document may not have.
+  private struct LineForm {
+    let isVertical: Bool
+    let attribute: String
+    let start: String
+    let advance: (name: String, value: String)
+
+    @MainActor
+    init(of text: SVGDocument.Element) {
+      isVertical = StyledTextContent.isVertical(text)
+      attribute = isVertical ? "y" : "x"
+      start = StyledTextContent.lineStart(of: text)
+      advance = StyledTextContent.lineAdvance(of: text)
+    }
+  }
+
   /// Writes the paragraphs of styled text into a text that wraps in a width: each paragraph as a `tspan` element, with
   /// the lines that it wraps into as line `tspan` elements in it. The lines are found where the characters are when
-  /// each paragraph is one line, so the view that shows the document measures them. Without a view, each paragraph
-  /// is one line.
+  /// each paragraph is one line, which the view that shows the document measures in a scratch copy of it, so that the
+  /// document changes once. Without a view, each paragraph is one line.
   private static func writeWrapped(_ styled: SVGStyledText, width: CGFloat, into text: SVGDocument.Element) {
     // The spaces at the ends of the lines are kept, so that the lines of a paragraph join into its characters.
     if text.attribute("xml:space") != "preserve" { text.setAttribute("xml:space", to: "preserve") }
+    let form = LineForm(of: text)
     let paragraphs = styled.lines
-    writeParagraphs(paragraphs.map { [$0] }, into: text)
-    guard let view = text.document.host as? SVGUIView,
-      let measured = view.editedCharacterGeometry(of: text.id)
-    else { return }
+    let oneLine = paragraphs.map { [$0] }
+    writeParagraphs(wrapped(paragraphs, in: width, of: text, form: form) ?? oneLine, into: text, form: form)
+  }
+
+  /// The lines that the paragraphs of a text wrap into in a width, which the view that shows the document finds where
+  /// the characters are when each paragraph is one line, or `nil` without a view or if the characters aren't found.
+  private static func wrapped(
+    _ paragraphs: [[SVGStyledText.Run]], in width: CGFloat, of text: SVGDocument.Element, form: LineForm
+  ) -> [[[SVGStyledText.Run]]]? {
+    guard let view = text.document.host as? SVGUIView, view.document === text.document else { return nil }
+    let scratch = text.document.scratchCopy()
+    writeParagraphs(paragraphs.map { [$0] }, into: SVGDocument.Element(document: scratch, id: text.id), form: form)
+    guard let measured = view.characterGeometry(of: text.id, writtenIn: scratch) else { return nil }
     let characters = paragraphs.map { runs in Array(runs.map(\.text).joined()) }
     // The rendered characters are the characters without the line feeds, when the spaces are kept.
-    guard measured.text == Array(characters.joined()), measured.characters.count == measured.text.count else { return }
-    let isVertical = isVertical(text)
+    guard measured.text == Array(characters.joined()), measured.characters.count == measured.text.count else {
+      return nil
+    }
     var rendered = 0
     var wrapped = [[[SVGStyledText.Run]]]()
     for (runs, characters) in zip(paragraphs, characters) {
       let advances = characters.indices.map { index -> CGFloat in
         guard let geometry = measured.characters[rendered + index] else { return 0 }
-        return isVertical ? abs(geometry.end.y - geometry.start.y) : abs(geometry.end.x - geometry.start.x)
+        return form.isVertical ? abs(geometry.end.y - geometry.start.y) : abs(geometry.end.x - geometry.start.x)
       }
       rendered += characters.count
       let breaks = TextWrapping.breaks(of: characters, advances: advances, width: width)
       wrapped.append(split(runs, at: breaks))
     }
-    if wrapped.contains(where: { $0.count > 1 }) {
-      writeParagraphs(wrapped, into: text)
-    }
+    return wrapped
   }
 
   /// The runs of a paragraph, split into lines at offsets of its characters.
@@ -316,21 +348,20 @@ enum StyledTextContent {
 
   /// Writes paragraphs of lines into a text, keeping the elements of the paragraphs and of the lines that are there
   /// where there are as many as before, so that typing changes only the character data where no line wraps anew.
-  private static func writeParagraphs(_ paragraphs: [[[SVGStyledText.Run]]], into text: SVGDocument.Element) {
-    let lineAttribute = lineAttribute(of: text)
-    let advance = lineAdvance(of: text)
-    var existing = Self.paragraphs(of: text)
+  private static func writeParagraphs(
+    _ paragraphs: [[[SVGStyledText.Run]]], into text: SVGDocument.Element, form: LineForm
+  ) {
+    var existing = Self.paragraphs(of: text, lineAttribute: form.attribute)
     if existing?.count != paragraphs.count
       || zip(existing ?? [], paragraphs).contains(where: { $0.children.count != $1.count })
     {
-      let start = lineStart(of: text)
       text.textContent = ""
       existing = paragraphs.enumerated().map { index, lines in
         let paragraph = text.document.createElement("tspan")
         for line in lines.indices {
           let tspan = text.document.createElement("tspan")
-          tspan.setAttribute(lineAttribute, to: start)
-          tspan.setAttribute(advance.name, to: index == 0 && line == 0 ? "0" : advance.value)
+          tspan.setAttribute(form.attribute, to: form.start)
+          tspan.setAttribute(form.advance.name, to: index == 0 && line == 0 ? "0" : form.advance.value)
           try? paragraph.append(tspan)
         }
         try? text.append(paragraph)
