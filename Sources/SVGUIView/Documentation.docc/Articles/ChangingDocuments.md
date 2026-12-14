@@ -292,21 +292,26 @@ func svgView(_ view: SVGUIView, didChangeMarkedTextOf element: SVGDocument.Eleme
 }
 ```
 
-The editing works as in a text view, with these differences:
+The editing works as in a `UITextView`, with these differences from it:
 
 - The view doesn't underline the words that are misspelled. It underlines a
-  word that the keyboard corrected, as a text view does.
+  word that the keyboard corrected, as a `UITextView` does.
 - How much one undo takes back, such as the characters that a person typed one
   after another, is up to the undo that the app registers for each change. A
-  text view takes back the characters typed together at once.
+  `UITextView` takes back the characters typed together at once.
 - Replace… of the edit menu offers the words that `UITextChecker` guesses for
   the selected word, in the language of the keyboard, so they can differ from
-  the words that the keyboard suggests, which a text view offers.
+  the words that the keyboard suggests, which a `UITextView` offers.
 - The words that the system suggests when a person taps a misspelled word don't
-  replace it, because the system gives the chosen word to a text view only. A
-  person can choose a word from Replace… of the edit menu instead, after a
+  replace it, because the system gives the chosen word to a `UITextView` only.
+  A person can choose a word from Replace… of the edit menu instead, after a
   double tap on the word. The words that undo a correction of the keyboard
-  replace the word as in a text view.
+  replace the word as in a `UITextView`.
+- A tap in the characters that the keyboard composes, such as kana that it
+  converts, moves the caret into them, and the keyboard goes on offering
+  candidates for all the characters. In a `UITextView`, it offers candidates
+  for the characters before the caret, because the system handles the tap in a
+  `UITextView` with an interaction that it doesn't give other views.
 
 The text is a `<text>` element with character data and `<tspan>` elements of
 runs, or with `<tspan>` elements that are its lines of them, each line with an
