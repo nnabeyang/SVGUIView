@@ -295,8 +295,8 @@ struct TextWrappingTests {
     #expect(lines(of: text)[0].count > 5)
   }
 
-  /// A view that edits a text whose one paragraph wraps into lines, after its changes are taken in and a while longer
-  /// than the view takes for changes to be continuous.
+  /// A view that edits a text whose one paragraph wraps into lines, after its changes are taken in and the changes
+  /// that beginning the editing and typing made are no longer continuous.
   private func editedWrappedText() async throws -> (SVGUIView, SVGDocument.Element) {
     let view = view(##"<text id="t" x="10" y="30" style="inline-size:150px"></text>"##)
     let text = try element("t", in: view)
@@ -305,6 +305,10 @@ struct TextWrappingTests {
     #expect(lines(of: text)[0].count > 1)
     view.continuousChangeInterval = .milliseconds(1)
     _ = view.textEditing?.layout
+    // Beginning the editing and typing change the document one soon after the other, which makes the changes
+    // continuous until a task ends them. Waiting for a fixed time doesn't make sure that the task has run, since a busy
+    // main thread can resume the test first.
+    try await waitUntil("The changes are still continuous") { !view.isChangingContinuously }
     try await Task.sleep(for: .milliseconds(20))
     return (view, text)
   }
