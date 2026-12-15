@@ -79,6 +79,15 @@ In a view of another size, the percentages and the viewport units of the
 document are relative to the view, and the content mode of the view places
 the document in it.
 
+An app places the view as a web page places an image, so the view sizes the
+document as SVG 2 sizes SVG in CSS, which it lets other hosts adapt: the
+`width` and `height` of the root element and the ratio of its view box give
+the size, and the ratio is kept. A browser that opens a document on its own
+sizes it differently, since the document fills the window there: a missing
+`width` or `height` is 100% of the window, and the view box is centered in it.
+A document with only `width="200"` and `viewBox="0 0 100 50"` is 200 × 100
+points in a view, and as tall as the window in a browser.
+
 ### Features that SVGUIView doesn't support
 
 These features aren't supported, and documents that use them are rendered
