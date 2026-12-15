@@ -56,8 +56,10 @@ struct BasicShapeTests {
     arguments: [
       "circle(-5px)", "circle(5px 5px)", "circle(at)", "ellipse(5px)", "ellipse(-1px 2px)", "inset()",
       "inset(1px 2px 3px 4px 5px)", "inset(1px round -2px)", "inset(1px round)", "polygon()", "polygon(1px)",
-      "polygon(1px 2px,)", "polygon(evenodd 1px 2px)", "rect(1px 2px 3px 4px)", "path('M0 0')", "circle() circle()",
-      "fill-box stroke-box", "circle(5)",
+      "polygon(1px 2px,)", "polygon(evenodd 1px 2px)", "circle() circle()", "fill-box stroke-box", "circle(5)",
+      "rect(1px 2px 3px)", "rect(1px 2px 3px 4px 5px)", "rect(1px 2px 3px 4px round)", "xywh(1px 2px 3px)",
+      "xywh(1px 2px -3px 4px)", "xywh(1px 2px 3px -4px)", "xywh(auto 2px 3px 4px)",
+      "path('M0 0')",
     ])
   func invalid(text: String) {
     #expect(clipPath(text) == nil)
@@ -113,6 +115,12 @@ struct BasicShapeTests {
       // Insets that add up to more than the box are reduced in proportion.
       ("inset(0 150px 0 50px)", CGRect(x: 60, y: 0, width: 0.0001, height: 100)),
       ("polygon(0 0, 100% 50%, 50% 100%)", CGRect(x: 10, y: 0, width: 200, height: 100)),
+      // The edges of rect() are from the left and the top sides, and auto is the side.
+      ("rect(10px 70% 60% 20px)", CGRect(x: 30, y: 10, width: 120, height: 50)),
+      ("rect(auto auto 50% 25%)", CGRect(x: 60, y: 0, width: 150, height: 50)),
+      // An edge before the opposite one makes an empty rectangle.
+      ("rect(10px 0 0 20px)", CGRect(x: 0, y: 0, width: 0, height: 0)),
+      ("xywh(10% 20px 50% 30px)", CGRect(x: 30, y: 20, width: 100, height: 30)),
     ])
   func paths(text: String, bounds: CGRect) throws {
     let clip = try #require(clipPath(text))
@@ -136,6 +144,18 @@ struct BasicShapeTests {
     let (circle, _) = try #require(large.shapePath(in: CGRect(x: 0, y: 0, width: 100, height: 100), context: LengthContext()))
     #expect(isClose(circle.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 100, height: 100)))
     #expect(!circle.contains(CGPoint(x: 10, y: 10)))
+  }
+
+  @Test(
+    "rect() and xywh() compute to inset()",
+    arguments: [
+      ("rect(10px 70px 60px 20px round 5px)", "inset(10px calc(100% - 70px) calc(100% - 60px) 20px round 5px)"),
+      ("rect(auto auto 50% 25%)", "inset(0% 0% 50% 25%)"),
+      ("xywh(10% 20px 50% 30px round 0 10px)", "inset(20px 40% calc(100% - 50px) 10% round 0px 10px)"),
+      ("xywh(1px 2px 3px 4px)", "inset(2px calc(100% - 4px) calc(100% - 6px) 1px)"),
+    ])
+  func computedValues(text: String, value: String) throws {
+    #expect(CSSText.clipPath(try #require(clipPath(text))) == value)
   }
 
   @Test("a polygon keeps its fill rule, and a reference box alone is the box")
@@ -167,6 +187,19 @@ struct BasicShapeTests {
         == .shape(.circle(radius: .length(.pixel(0)), center: .center), box: .strokeBox))
     // SMIL animations change clip paths discretely.
     #expect(!ClipPathProperty.isInterpolable)
+  }
+
+  @Test(
+    "rect() and xywh() are interpolated as inset()",
+    arguments: [
+      ("rect(10px 50% 100% 20px)", "inset(20px 10% 10% 0px)", "inset(15px 30% 5% 10px)"),
+      ("xywh(0px 0px 100% 50%)", "inset(10px 20% 10% 10px)", "inset(5px 10% 30% 5px)"),
+    ])
+  func commandInterpolation(a: String, b: String, value: String) throws {
+    let resolver = StyleResolver(style: .initial, parent: .initial, root: .initial)
+    let (from, to) = (try #require(clipPath(a)), try #require(clipPath(b)))
+    #expect(ClipPathProperty.interpolates(from, to, in: resolver))
+    #expect(CSSText.clipPath(ClipPathProperty.interpolated(from, to, progress: 0.5, in: resolver)) == value)
   }
 
   @Test(

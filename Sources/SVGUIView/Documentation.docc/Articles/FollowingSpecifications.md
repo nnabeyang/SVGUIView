@@ -217,7 +217,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- The `rect()`, `xywh()`, `path()` and `shape()` shapes of `clip-path`.
+- The `path()` and `shape()` shapes of `clip-path`.
 - Font features such as `font-variant` and `font-stretch`.
 - Synthetic bold and italic glyphs for fonts that don't have them.
 - Interpolating colors other than the legacy ones in Oklab.
