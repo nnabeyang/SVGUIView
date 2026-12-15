@@ -179,7 +179,7 @@ private func arguments(
   case "scaleY":
     return scale(&input, origin: origin).map { [.scale(1, $0)] }
   case "rotate":
-    guard let angle = angle(&input, origin: origin) else { return nil }
+    guard let angle = cssAngle(&input, origin: origin) else { return nil }
     if input.isExhausted() { return [.rotate(angle)] }
     guard origin == .attribute,
       separator(&input, origin: origin), let x = number(&input, origin: origin),
@@ -187,14 +187,14 @@ private func arguments(
     else { return nil }
     return [.translate(.number(x), .number(y)), .rotate(angle), .translate(.number(-x), .number(-y))]
   case "skew":
-    guard let x = angle(&input, origin: origin) else { return nil }
+    guard let x = cssAngle(&input, origin: origin) else { return nil }
     if input.isExhausted() { return [.skew(x, 0)] }
-    guard separator(&input, origin: origin), let y = angle(&input, origin: origin) else { return nil }
+    guard separator(&input, origin: origin), let y = cssAngle(&input, origin: origin) else { return nil }
     return [.skew(x, y)]
   case "skewX":
-    return angle(&input, origin: origin).map { [.skew($0, 0)] }
+    return cssAngle(&input, origin: origin).map { [.skew($0, 0)] }
   case "skewY":
-    return angle(&input, origin: origin).map { [.skew(0, $0)] }
+    return cssAngle(&input, origin: origin).map { [.skew(0, $0)] }
   case "matrix":
     var values = [Double]()
     for index in 0..<6 {
@@ -272,7 +272,7 @@ func lengthPercentage(_ input: inout _CSSParser.Parser, origin: DeclarationOrigi
 }
 
 /// An angle in degrees. A number is an angle in degrees in an attribute, and only zero is in CSS.
-private func angle(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> Double? {
+func cssAngle(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> Double? {
   switch numeric(&input, origin: origin) {
   case .number(let value) where origin == .attribute || value == 0:
     return value

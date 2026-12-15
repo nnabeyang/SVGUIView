@@ -30,6 +30,8 @@ enum BasicShape: Sendable, Equatable {
   case polygon(fillRule: FillRule, points: [ShapePosition])
   /// Path data whose coordinates are from the top left corner of the reference box.
   case path(fillRule: FillRule, data: PathData)
+  /// The commands of `shape()` after the starting point.
+  case shape(fillRule: FillRule, start: ShapePosition, commands: [ShapeCommand])
 }
 
 /// The radius of a circle or an ellipse.
@@ -98,6 +100,7 @@ extension BasicShape {
         case "rect": rect(&input, origin: origin)
         case "xywh": xywh(&input, origin: origin)
         case "path": pathFunction(&input)
+        case "shape": shapeFunction(&input, origin: origin)
         default: nil
         }
       guard let shape, input.isExhausted() else { return .failure(input.newCustomError(error: .invalid)) }
@@ -286,24 +289,30 @@ extension ShapePosition {
       guard let value = originValue(&input, origin: origin) else { return nil }
       values.append(value)
     }
+    return ShapePosition(values: values)
+  }
+
+  /// The position of one, two or four values, or `nil` if they aren't one.
+  init?(values: [OriginValue]) {
     switch values.count {
     case 1:
       switch values[0] {
-      case .top, .bottom: return ShapePosition(x: .percent(50), y: values[0].length)
-      default: return ShapePosition(x: values[0].length, y: .percent(50))
+      case .top, .bottom: self.init(x: .percent(50), y: values[0].length)
+      default: self.init(x: values[0].length, y: .percent(50))
       }
     case 2:
       var (x, y) = (values[0], values[1])
       // Two keywords can come in either order.
       if x.isKeyword, y.isKeyword, x.isVertical || y.isHorizontal { swap(&x, &y) }
       guard !x.isVertical, !y.isHorizontal else { return nil }
-      return ShapePosition(x: x.length, y: y.length)
+      self.init(x: x.length, y: y.length)
     case 4:
       // Two pairs of an edge and an offset from it, in either order.
-      guard let first = offset(values[0], values[1]), let second = offset(values[2], values[3]),
+      guard let first = Self.offset(values[0], values[1]), let second = Self.offset(values[2], values[3]),
         first.isHorizontal != second.isHorizontal
       else { return nil }
-      return first.isHorizontal
+      self =
+        first.isHorizontal
         ? ShapePosition(x: first.length, y: second.length) : ShapePosition(x: second.length, y: first.length)
     default:
       return nil
@@ -374,6 +383,8 @@ extension BasicShape {
       return (path, fillRule)
     case .path(let fillRule, let data):
       return (data.path(from: box.origin), fillRule)
+    case .shape(let fillRule, let start, let commands):
+      return (Self.pathData(start: start, commands: commands, in: box, context: context).path(from: .zero), fillRule)
     }
   }
 
@@ -516,7 +527,7 @@ extension BasicShape {
         points.append(point)
       }
       return .polygon(fillRule: rule1, points: points)
-    case (.path, .path):
+    case (.path, .path), (.path, .shape), (.shape, .path), (.shape, .shape):
       return interpolatedCommands(to: other, progress: progress)
     default:
       return nil

@@ -565,6 +565,35 @@ enum CSSText {
       return rule == .evenodd ? "polygon(evenodd, \(list))" : "polygon(\(list))"
     case .path(let rule, let data):
       return rule == .evenodd ? "path(evenodd, \(pathString(data)))" : "path(\(pathString(data)))"
+    case .shape(let rule, let start, let commands):
+      let list = ["from \(position(start))"] + commands.map(shapeCommand)
+      return "shape(\(rule == .evenodd ? "evenodd " : "")\(list.joined(separator: ", ")))"
+    }
+  }
+
+  /// A command of `shape()`, without the default values of an arc.
+  private static func shapeCommand(_ command: ShapeCommand) -> String {
+    func position(_ position: ShapePosition) -> String { "\(length(position.x)) \(length(position.y))" }
+    func end(_ end: ShapeEndPoint) -> String { "\(end.isRelative ? "by" : "to") \(position(end.point))" }
+    func controlText(_ control: ShapeControlPoint) -> String {
+      position(control.point) + (control.anchor.map { " from \($0.rawValue)" } ?? "")
+    }
+    switch command {
+    case .move(let point): return "move \(end(point))"
+    case .line(let point): return "line \(end(point))"
+    case .hline(let isRelative, let x): return "hline \(isRelative ? "by" : "to") \(length(x))"
+    case .vline(let isRelative, let y): return "vline \(isRelative ? "by" : "to") \(length(y))"
+    case .curve(let point, let controls):
+      return "curve \(end(point)) with \(controls.map(controlText).joined(separator: " / "))"
+    case .smooth(let point, let control?): return "smooth \(end(point)) with \(controlText(control))"
+    case .smooth(let point, nil): return "smooth \(end(point))"
+    case .arc(let point, let radii, let isClockwise, let isLarge, let rotation):
+      var text = "arc \(end(point)) of \(radii.map(length).joined(separator: " "))"
+      if isClockwise { text += " cw" }
+      if isLarge { text += " large" }
+      if rotation != 0 { text += " rotate \(number(rotation))deg" }
+      return text
+    case .close: return "close"
     }
   }
 
