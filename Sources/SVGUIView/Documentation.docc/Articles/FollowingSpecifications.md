@@ -50,6 +50,9 @@ SVGUIView treats invalid values as the specifications do:
 - An invalid presentation attribute is ignored. A negative `r`, `width` or
   `height` attribute is an error of the element, which isn't rendered, and a
   negative `rx` or `ry` attribute is `auto`.
+- A negative `markerWidth` or `markerHeight` of a marker, or a negative `r` or
+  `fr` of a radial gradient, is the initial value of the attribute, and not
+  the value of a gradient that the `href` attribute refers to.
 - A math function such as `calc()` whose value is out of the range of the
   property is clamped to the range: `width: calc(-10px)` is a width of 0. A
   math function without white space around `+` or `-`, such as

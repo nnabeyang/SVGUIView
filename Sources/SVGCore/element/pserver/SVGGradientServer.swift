@@ -248,11 +248,16 @@ final class SVGRadialGradientServer: SVGGradientServer {
     let gradientUnits = gradientUnits ?? .objectBoundingBox
     let cx = (cx ?? .percent(50)).value(context: context, mode: .width, unitType: gradientUnits)
     let cy = (cy ?? .percent(50)).value(context: context, mode: .height, unitType: gradientUnits)
-    let r = (r ?? .percent(50)).value(context: context, mode: .other, unitType: gradientUnits)
+    // A negative radius is an error, which takes the initial value, as the tests of web-platform-tests read it. The
+    // value is specified, so a template's value isn't used.
+    var r = (r ?? .percent(50)).value(context: context, mode: .other, unitType: gradientUnits)
+    if r < 0 {
+      r = SVGLength.percent(50).value(context: context, mode: .other, unitType: gradientUnits)
+    }
     // The focal point is the center unless it's given.
     let fx = fx?.value(context: context, mode: .width, unitType: gradientUnits) ?? cx
     let fy = fy?.value(context: context, mode: .height, unitType: gradientUnits) ?? cy
-    // A negative radius of the focal circle is an error, which leaves the circle a point.
+    // A negative radius of the focal circle takes the initial value, 0, the same way.
     let fr = max((fr ?? .percent(0)).value(context: context, mode: .other, unitType: gradientUnits), 0)
     guard let (colors, locations) = colorStops(context: context, opacity: opacity) else { return nil }
     return .radial(

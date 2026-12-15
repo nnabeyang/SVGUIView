@@ -2238,6 +2238,15 @@ struct RenderTreeBuilderTests {
     expectClose(try #require(visible.content).viewBoxTransform, CGAffineTransform(scaleX: 0.5, y: 0.5))
   }
 
+  @Test("a negative markerWidth or markerHeight is the initial value, 3")
+  func negativeMarkerSize() async throws {
+    let negative = try #require(
+      try await markers(
+        #"<marker id="n" markerWidth="-2" markerHeight="-1"/><path d="M 0 0 L 10 0" marker-start="url(#n)"/>"#
+      ).first)
+    #expect(negative.content?.overflowClip == CGRect(x: 0, y: 0, width: 3, height: 3))
+  }
+
   @Test("a marker that inherits its overflow from the root element without one doesn't clip its content")
   func markerOverflowInherit() async throws {
     let marker = try #require(
