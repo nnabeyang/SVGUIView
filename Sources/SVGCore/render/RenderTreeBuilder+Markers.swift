@@ -80,9 +80,11 @@ extension RenderTreeBuilder {
     _ marker: SVGMarkerElement, at vertex: MarkerVertex, isStart: Bool, strokeWidth: CGFloat,
     contextPaint: ContextPaint, context: ResolveContext, guard references: ReferenceGuard, instance: [ElementID]
   ) async -> RenderNode? {
+    // A negative size is an error, which takes the initial value, as the tests of web-platform-tests read an error of
+    // a length.
     let size = CGSize(
-      width: marker.width?.value(context: context, mode: .width) ?? 3,
-      height: marker.height?.value(context: context, mode: .height) ?? 3)
+      width: marker.width?.value(context: context, mode: .width).nonNegative ?? 3,
+      height: marker.height?.value(context: context, mode: .height).nonNegative ?? 3)
     let scale = marker.units == .strokeWidth ? strokeWidth : 1
     guard size.width > 0, size.height > 0, scale > 0 else { return nil }
     let viewBox = marker.viewBox?.toCGRect()
@@ -126,4 +128,9 @@ extension RenderTreeBuilder {
         content: ViewportContent(
           viewBoxTransform: viewBoxTransform, overflowClip: overflowClip, clip: nil, mask: nil, children: children)))
   }
+}
+
+extension CGFloat {
+  /// The value, or `nil` if it's negative.
+  fileprivate var nonNegative: CGFloat? { self < 0 ? nil : self }
 }

@@ -35,4 +35,14 @@ struct RadialGradientTests {
     #expect(repeated[0] > repeated[2], "\(repeated)")
     #expect(reflected[2] > reflected[0], "\(reflected)")
   }
+
+  @Test("a negative r is the initial value, 50%, and not the r of a template")
+  func negativeRadius() async throws {
+    // 50% of the user space of 20 by 20 is 10, and the point is 7 from the center.
+    let initial = try await pixel(gradient(#"r="50%""#), x: 17, y: 10)
+    #expect(try await pixel(gradient(#"r="4""#), x: 17, y: 10) != initial)
+    #expect(try await pixel(gradient(#"r="-4""#), x: 17, y: 10) == initial)
+    let template = #"<radialGradient id="t" r="4"/>"# + gradient(##"r="-4" href="#t""##)
+    #expect(try await pixel(template, x: 17, y: 10) == initial)
+  }
 }
