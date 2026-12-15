@@ -59,7 +59,9 @@ struct BasicShapeTests {
       "polygon(1px 2px,)", "polygon(evenodd 1px 2px)", "circle() circle()", "fill-box stroke-box", "circle(5)",
       "rect(1px 2px 3px)", "rect(1px 2px 3px 4px 5px)", "rect(1px 2px 3px 4px round)", "xywh(1px 2px 3px)",
       "xywh(1px 2px -3px 4px)", "xywh(1px 2px 3px -4px)", "xywh(auto 2px 3px 4px)",
-      "path('M0 0')",
+      // Path data that has an error or draws nothing is invalid.
+      "path('')", "path('M0 0')", "path('M 0 0 Z')", "path('M 0 0 L 1 1 Q')", "path(evenodd 'M 0 0 L 1 1')",
+      "path('M 0 0 L 1 1', evenodd)", "path(5px)",
     ])
   func invalid(text: String) {
     #expect(clipPath(text) == nil)
@@ -121,6 +123,8 @@ struct BasicShapeTests {
       // An edge before the opposite one makes an empty rectangle.
       ("rect(10px 0 0 20px)", CGRect(x: 0, y: 0, width: 0, height: 0)),
       ("xywh(10% 20px 50% 30px)", CGRect(x: 30, y: 20, width: 100, height: 30)),
+      // The coordinates of path() are from the top left corner of the box.
+      ("path('M 0 0 L 80 0 L 0 80')", CGRect(x: 10, y: 0, width: 80, height: 80)),
     ])
   func paths(text: String, bounds: CGRect) throws {
     let clip = try #require(clipPath(text))
@@ -147,12 +151,14 @@ struct BasicShapeTests {
   }
 
   @Test(
-    "rect() and xywh() compute to inset()",
+    "rect() and xywh() compute to inset(), and path() is written as browsers write it",
     arguments: [
       ("rect(10px 70px 60px 20px round 5px)", "inset(10px calc(100% - 70px) calc(100% - 60px) 20px round 5px)"),
       ("rect(auto auto 50% 25%)", "inset(0% 0% 50% 25%)"),
       ("xywh(10% 20px 50% 30px round 0 10px)", "inset(20px 40% calc(100% - 50px) 10% round 0px 10px)"),
       ("xywh(1px 2px 3px 4px)", "inset(2px calc(100% - 4px) calc(100% - 6px) 1px)"),
+      ("path(nonzero, 'M 0 0 L 80 0 Z')", "path(\"M 0 0 L 80 0 Z\")"),
+      ("path(evenodd, 'M0,0 H 80 V80Z') fill-box", "path(evenodd, \"M 0 0 H 80 V 80 Z\") fill-box"),
     ])
   func computedValues(text: String, value: String) throws {
     #expect(CSSText.clipPath(try #require(clipPath(text))) == value)
@@ -161,6 +167,8 @@ struct BasicShapeTests {
   @Test("a polygon keeps its fill rule, and a reference box alone is the box")
   func fillRules() throws {
     let box = CGRect(x: 0, y: 0, width: 10, height: 10)
+    #expect(try #require(clipPath("path(evenodd, 'M 0 0 H 1 V 1 Z')")?.shapePath(in: box, context: LengthContext())).fillRule == .evenodd)
+    #expect(try #require(clipPath("path('M 0 0 H 1 V 1 Z')")?.shapePath(in: box, context: LengthContext())).fillRule == .nonzero)
     #expect(try #require(clipPath("polygon(evenodd, 0 0, 1px 0, 1px 1px)")?.shapePath(in: box, context: LengthContext())).fillRule == .evenodd)
     #expect(try #require(clipPath("polygon(0 0, 1px 0, 1px 1px)")?.shapePath(in: box, context: LengthContext())).fillRule == .nonzero)
     #expect(try #require(clipPath("view-box")?.shapePath(in: box, context: LengthContext())).path.boundingBoxOfPath == box)
@@ -190,10 +198,11 @@ struct BasicShapeTests {
   }
 
   @Test(
-    "rect() and xywh() are interpolated as inset()",
+    "rect() and xywh() are interpolated as inset(), and path() with the same commands is interpolated",
     arguments: [
       ("rect(10px 50% 100% 20px)", "inset(20px 10% 10% 0px)", "inset(15px 30% 5% 10px)"),
       ("xywh(0px 0px 100% 50%)", "inset(10px 20% 10% 10px)", "inset(5px 10% 30% 5px)"),
+      ("path('M 0 0 L 10 10')", "path('M 10 0 L 20 20')", "path(\"M 5 0 L 15 15\")"),
     ])
   func commandInterpolation(a: String, b: String, value: String) throws {
     let resolver = StyleResolver(style: .initial, parent: .initial, root: .initial)
@@ -208,6 +217,8 @@ struct BasicShapeTests {
       ("circle(10px)", "circle(10px) fill-box"), ("circle(10px)", "ellipse(10px 10px)"), ("circle()", "circle(10px)"),
       ("polygon(0 0, 1px 1px, 2px 0)", "polygon(evenodd, 0 0, 1px 1px, 2px 0)"),
       ("polygon(0 0, 1px 1px, 2px 0)", "polygon(0 0, 1px 1px)"), ("url(#a)", "url(#b)"), ("circle()", "none"),
+      ("path('M 0 0 L 1 1')", "path('M 0 0 l 1 1')"), ("path('M 0 0 L 1 1')", "path(evenodd, 'M 0 0 L 1 1')"),
+      ("path('M 0 0 L 1 1')", "path('M 0 0 L 1 1 L 2 2')"), ("path('M 0 0 L 1 1')", "inset(1px)"),
     ])
   func discreteInterpolation(a: String, b: String) throws {
     let resolver = StyleResolver(style: .initial, parent: .initial, root: .initial)

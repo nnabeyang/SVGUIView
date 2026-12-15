@@ -563,6 +563,8 @@ enum CSSText {
     case .polygon(let rule, let points):
       let list = points.map(position).joined(separator: ", ")
       return rule == .evenodd ? "polygon(evenodd, \(list))" : "polygon(\(list))"
+    case .path(let rule, let data):
+      return rule == .evenodd ? "path(evenodd, \(pathString(data)))" : "path(\(pathString(data)))"
     }
   }
 
@@ -582,10 +584,15 @@ enum CSSText {
 
   static func path(_ data: PathData) -> String {
     guard !data.commands.isEmpty else { return "none" }
+    return "path(\(pathString(data)))"
+  }
+
+  /// The path data as a string of CSS.
+  private static func pathString(_ data: PathData) -> String {
     let text = data.commands.map { command in
       ([command.type.name] + command.values.map { number($0) }).joined(separator: " ")
     }.joined(separator: " ")
-    return "path(\"\(text)\")"
+    return "\"\(text)\""
   }
 
   static func list<Element>(_ values: [Element], _ text: (Element) -> String) -> String {

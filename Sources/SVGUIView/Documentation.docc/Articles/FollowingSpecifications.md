@@ -206,6 +206,9 @@ browsers don't:
   degrees. The legacy values of an angle and `flip` aren't accepted, as no
   browser accepts them, and a `<feImage>` always draws its image in the
   orientation of its metadata, as Chrome and Firefox do.
+- A `path()` of `clip-path` whose path data draws nothing, such as
+  `path("M 0 0")`, is invalid, as CSS Shapes 1 says, so the element isn't
+  clipped. Browsers clip the element to the empty path, which hides it.
 
 A view pauses its animations while it isn't on the screen, and resumes them
 where they stopped. To keep them in step with the clock, seek to the time with
@@ -217,7 +220,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- The `path()` and `shape()` shapes of `clip-path`.
+- The `shape()` shape of `clip-path`.
 - Font features such as `font-variant` and `font-stretch`.
 - Synthetic bold and italic glyphs for fonts that don't have them.
 - Interpolating colors other than the legacy ones in Oklab.

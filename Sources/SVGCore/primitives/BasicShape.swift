@@ -28,6 +28,8 @@ enum BasicShape: Sendable, Equatable {
   case ellipse(rx: ShapeRadius, ry: ShapeRadius, center: ShapePosition)
   case inset(InsetShape)
   case polygon(fillRule: FillRule, points: [ShapePosition])
+  /// Path data whose coordinates are from the top left corner of the reference box.
+  case path(fillRule: FillRule, data: PathData)
 }
 
 /// The radius of a circle or an ellipse.
@@ -95,6 +97,7 @@ extension BasicShape {
         case "polygon": polygon(&input, origin: origin)
         case "rect": rect(&input, origin: origin)
         case "xywh": xywh(&input, origin: origin)
+        case "path": pathFunction(&input)
         default: nil
         }
       guard let shape, input.isExhausted() else { return .failure(input.newCustomError(error: .invalid)) }
@@ -369,6 +372,8 @@ extension BasicShape {
       path.addLines(between: points.map { $0.point(in: box, context: context) })
       path.closeSubpath()
       return (path, fillRule)
+    case .path(let fillRule, let data):
+      return (data.path(from: box.origin), fillRule)
     }
   }
 
@@ -511,6 +516,8 @@ extension BasicShape {
         points.append(point)
       }
       return .polygon(fillRule: rule1, points: points)
+    case (.path, .path):
+      return interpolatedCommands(to: other, progress: progress)
     default:
       return nil
     }
