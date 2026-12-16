@@ -200,16 +200,25 @@ private final class HitTestCanvas: UIView {
     press.minimumPressDuration = 0
     press.allowableMovement = .greatestFiniteMagnitude
     addGestureRecognizer(press)
-    outline.fillColor = UIColor.systemBlue.withAlphaComponent(0.12).cgColor
-    outline.strokeColor = UIColor.systemBlue.cgColor
     outline.lineWidth = 2
     outline.lineDashPattern = [6, 3]
-    touch.fillColor = UIColor.systemPink.withAlphaComponent(0.15).cgColor
-    touch.strokeColor = UIColor.systemPink.cgColor
     touch.lineWidth = 1
+    setColors()
+    // The layers take colors that don't follow the appearance, so they're set again when it changes.
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.setColors() }
     layer.addSublayer(outline)
     layer.addSublayer(touch)
     clipsToBounds = true
+  }
+
+  /// Sets the colors of the layers for the appearance of the view.
+  private func setColors() {
+    traitCollection.performAsCurrent {
+      outline.fillColor = UIColor.systemBlue.withAlphaComponent(0.12).cgColor
+      outline.strokeColor = UIColor.systemBlue.cgColor
+      touch.fillColor = UIColor.systemPink.withAlphaComponent(0.15).cgColor
+      touch.strokeColor = UIColor.systemPink.cgColor
+    }
   }
 
   @available(*, unavailable)

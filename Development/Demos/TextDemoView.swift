@@ -326,22 +326,21 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       svgView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
     frameLayer.fillColor = nil
-    frameLayer.strokeColor = UIColor.systemBlue.cgColor
     frameLayer.lineWidth = 1.5
     layer.addSublayer(frameLayer)
     handleLayer.fillColor = UIColor.white.cgColor
-    handleLayer.strokeColor = UIColor.systemBlue.cgColor
     handleLayer.lineWidth = 1.5
     layer.addSublayer(handleLayer)
     boxLayer.fillColor = nil
-    boxLayer.strokeColor = UIColor.systemBlue.cgColor
     boxLayer.lineWidth = 1.5
     boxLayer.lineDashPattern = [6, 4]
     layer.addSublayer(boxLayer)
     editFrameLayer.fillColor = nil
-    editFrameLayer.strokeColor = UIColor.systemBlue.cgColor
     editFrameLayer.lineWidth = 1.5
     editFrameLayer.lineDashPattern = [6, 4]
+    setColors()
+    // The layers take colors that don't follow the appearance, so they're set again when it changes.
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.setColors() }
     // A layer that an app adds to the view is above the document, also while the view shows it in layers.
     svgView.layer.addSublayer(editFrameLayer)
     // The UI tests compare the box with the characters: the box comes from the geometry that the demonstration reads,
@@ -428,6 +427,15 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
 
   required init?(coder _: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  /// Sets the colors of the frames and the handle for the appearance of the view.
+  private func setColors() {
+    traitCollection.performAsCurrent {
+      for layer in [frameLayer, handleLayer, boxLayer, editFrameLayer] {
+        layer.strokeColor = UIColor.systemBlue.cgColor
+      }
+    }
   }
 
   // MARK: - Gestures
