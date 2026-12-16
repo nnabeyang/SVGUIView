@@ -683,27 +683,40 @@ struct ComputedStyle: Sendable, Equatable {
 
   /// Two paints with `currentColor` resolved, for interpolating between them, where a missing component of a color
   /// takes the value of the other, as CSS Color 4 interpolates colors.
-  func resolvedForInterpolation(_ from: Paint, _ to: Paint) -> InterpolatedPair<Paint> {
-    let resolvedFrom = resolved(from)
-    let resolvedTo = resolved(to)
+  ///
+  /// - Parameter inSRGB: Whether the colors are interpolated in sRGB, as SMIL animations interpolate them, instead of
+  ///   the space that CSS Color 4 chooses for them.
+  func resolvedForInterpolation(_ from: Paint, _ to: Paint, inSRGB: Bool = false) -> InterpolatedPair<Paint> {
+    // `currentcolor` is interpolated in sRGB, whatever its color is, as CSS Color 4 specifies.
+    let resolvedFrom = from == .currentColor ? .color(color.interpolatingInSRGB) : resolved(from)
+    let resolvedTo = to == .currentColor ? .color(color.interpolatingInSRGB) : resolved(to)
     func filled(_ paint: Paint, _ resolved: Paint, other: Paint) -> Paint {
       guard case .expression(let expression) = paint, case .color(let otherColor) = other,
         let missing = expression.missingColor(currentColor: color)
-      else { return resolved }
-      return .color(missing.filled(from: otherColor))
+      else {
+        guard inSRGB, case .color(let color) = resolved else { return resolved }
+        return .color(color.interpolatingInSRGB)
+      }
+      return .color(missing.filled(from: otherColor, inSRGB: inSRGB))
     }
     return InterpolatedPair(from: filled(from, resolvedFrom, other: resolvedTo), to: filled(to, resolvedTo, other: resolvedFrom))
   }
 
   /// Two colors with `currentColor` resolved, for interpolating between them, where a missing component of a color
   /// takes the value of the other, as CSS Color 4 interpolates colors.
-  func resolvedForInterpolation(_ from: ColorValue, _ to: ColorValue) -> InterpolatedPair<SVGColor> {
-    let resolvedFrom = resolved(from)
-    let resolvedTo = resolved(to)
+  ///
+  /// - Parameter inSRGB: Whether the colors are interpolated in sRGB, as SMIL animations interpolate them, instead of
+  ///   the space that CSS Color 4 chooses for them.
+  func resolvedForInterpolation(_ from: ColorValue, _ to: ColorValue, inSRGB: Bool = false)
+    -> InterpolatedPair<SVGColor>
+  {
+    // `currentcolor` is interpolated in sRGB, whatever its color is, as CSS Color 4 specifies.
+    let resolvedFrom = from == .currentColor ? color.interpolatingInSRGB : resolved(from)
+    let resolvedTo = to == .currentColor ? color.interpolatingInSRGB : resolved(to)
     func filled(_ value: ColorValue, _ resolved: SVGColor, other: SVGColor) -> SVGColor {
       guard case .expression(let expression) = value, let missing = expression.missingColor(currentColor: color)
-      else { return resolved }
-      return missing.filled(from: other)
+      else { return inSRGB ? resolved.interpolatingInSRGB : resolved }
+      return missing.filled(from: other, inSRGB: inSRGB)
     }
     return InterpolatedPair(from: filled(from, resolvedFrom, other: resolvedTo), to: filled(to, resolvedTo, other: resolvedFrom))
   }

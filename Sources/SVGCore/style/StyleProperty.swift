@@ -181,6 +181,9 @@ struct StyleResolver {
   var style: ComputedStyle
   let parent: ComputedStyle
   let root: ComputedStyle
+  /// Whether colors are interpolated in sRGB, as SMIL animations interpolate them, instead of the space that CSS
+  /// Color 4 chooses for them, which is Oklab for colors other than those of `rgb()`, `hsl()` and `hwb()`.
+  var interpolatesColorsInSRGB = false
 
   /// The computed value of a declared value of the property, or of no declaration.
   func computed<P: StyleProperty>(_ declared: Declared<P.Specified>?, of _: P.Type) -> P.Computed {

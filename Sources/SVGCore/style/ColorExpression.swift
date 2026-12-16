@@ -42,6 +42,7 @@ indirect enum ColorExpression: Sendable, Equatable {
           color1.components(in: space, currentColor: currentColor), percentage1,
           color2.components(in: space, currentColor: currentColor), percentage2, in: space, hue: method)
       else { return black }
+      // A mix is interpolated in Oklab, as a color of `color()` is.
       return SVGAttributeScanner.color(red: mixed.rgb.0, green: mixed.rgb.1, blue: mixed.rgb.2, alpha: mixed.alpha)
     case .relative(let relative):
       return relative.color(origin: relative.origin.resolved(currentColor: currentColor))
@@ -217,14 +218,22 @@ struct MissingColor: Sendable, Equatable {
     return (components, isAlphaMissing ? nil : c.alpha)
   }
 
-  /// The color with its missing components as the ones of another color in sRGB, which colors are interpolated in,
-  /// for the missing components of the function that are analogous to the components of sRGB.
-  func filled(from other: SVGColor) -> SVGColor {
-    let (components, alpha) = components(in: .sRGB)
+  /// The color with its missing components as the ones of another color in the space that the colors are
+  /// interpolated in, for the missing components of the function that are analogous to the components of the space.
+  ///
+  /// A color with missing components is interpolated in Oklab, as CSS Color 4 interpolates it even when its function
+  /// is `rgb()`, `hsl()` or `hwb()`. SMIL animations interpolate it in sRGB.
+  ///
+  /// - Parameter inSRGB: Whether the colors are interpolated in sRGB, instead of Oklab.
+  func filled(from other: SVGColor, inSRGB: Bool = false) -> SVGColor {
+    let space: ColorMixSpace = inSRGB ? .sRGB : .oklab
+    let (components, alpha) = components(in: space)
     guard let o = other.components else { return color }
-    let rgb = [o.red, o.green, o.blue]
-    let filled = components.enumerated().map { $1 ?? rgb[$0] }
-    return SVGAttributeScanner.color(red: filled[0], green: filled[1], blue: filled[2], alpha: alpha ?? o.alpha)
+    let others = space.components(ofSRGB: (o.red, o.green, o.blue))
+    let filled = components.enumerated().map { $1 ?? others[$0] ?? 0 }
+    let rgb = space.sRGB(ofComponents: filled)
+    return SVGAttributeScanner.color(
+      red: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha ?? o.alpha, interpolatesInSRGB: inSRGB)
   }
 }
 

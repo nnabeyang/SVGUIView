@@ -329,7 +329,8 @@ extension SVGAttributeScanner {
       let isAlphaMissing = alpha == ColorComponent.none
       guard isMissing.contains(true) || isAlphaMissing else { return .color(color) }
       return .missing(
-        MissingColor(function: function, isMissing: isMissing, isAlphaMissing: isAlphaMissing, color: color))
+        MissingColor(
+          function: function, isMissing: isMissing, isAlphaMissing: isAlphaMissing, color: color.interpolatingInOklab))
     }
     // A relative color has only the modern syntax, and the names of the components of its function.
     let names = function.channelNames.union(["alpha"])
@@ -448,12 +449,16 @@ extension SVGAttributeScanner {
       // channels are clamped, since `hsl()` is a function of sRGB.
       let (red, green, blue) = ColorConversion.sRGB(
         hue: components[0].value, saturation: max(components[1].value, 0), lightness: components[2].value)
-      return Self.color(red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative)
+      return Self.color(
+        red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative,
+        interpolatesInSRGB: !isRelative)
     case .hwb:
       guard !isLegacy else { return nil }
       let (red, green, blue) = ColorConversion.sRGB(
         hue: components[0].value, whiteness: components[1].value, blackness: components[2].value)
-      return Self.color(red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative)
+      return Self.color(
+        red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative,
+        interpolatesInSRGB: !isRelative)
     case .lab, .lch, .oklab, .oklch:
       // These functions have only the modern syntax. The lightness and the chroma have the ranges of CSS Color 4,
       // which their percentages are of, and the other values can make colors outside sRGB.
@@ -632,16 +637,22 @@ extension SVGAttributeScanner {
   /// A value that is outside 0 to 1 by less than half a step of 8 bits, such as from the errors of the conversions
   /// of white of Display P3, is in sRGB.
   ///
-  /// - Parameter clampsToSRGB: Whether values outside 0 to 1 are clamped to it, for a function of sRGB.
+  /// - Parameters:
+  ///   - clampsToSRGB: Whether values outside 0 to 1 are clamped to it, for a function of sRGB.
+  ///   - interpolatesInSRGB: Whether the color is interpolated in sRGB, for a color of `hsl()` or `hwb()`. Other
+  ///     colors are interpolated in Oklab.
   static func color(
-    red: Double, green: Double, blue: Double, alpha: Double, clampsToSRGB: Bool = false
+    red: Double, green: Double, blue: Double, alpha: Double, clampsToSRGB: Bool = false,
+    interpolatesInSRGB: Bool = false
   ) -> SVGColor {
     func channel(_ value: Double) -> ColorDimension {
       let limit = SVGColor.sRGBTolerance
       let isNearSRGB = -limit < value && value < 1 + limit
       return .absolute((clampsToSRGB || isNearSRGB ? min(max(value, 0), 1) : value) * 255)
     }
-    return .rgba(SVGRGBAColor(r: channel(red), g: channel(green), b: channel(blue), a: alpha))
+    return .rgba(
+      SVGRGBAColor(
+        r: channel(red), g: channel(green), b: channel(blue), a: alpha, interpolatesInSRGB: interpolatesInSRGB))
   }
 
   /// The names of the components of the functions, which a math function in a relative color can use. The function

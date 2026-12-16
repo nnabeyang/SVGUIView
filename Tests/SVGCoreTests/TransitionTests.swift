@@ -73,6 +73,21 @@ struct TransitionTests {
     #expect(WidthProperty.interpolates(.number(2), .number(1), in: resolver))
   }
 
+  @Test("a transition from a color of oklch() interpolates in Oklab")
+  func oklabTransition() throws {
+    let base = try changing(
+      parse(
+        "<style>rect { fill: oklch(60% 0.2 30); transition: fill 1s linear } .on { fill: oklch(60% 0.2 250) }</style>"
+          + #"<rect id="a" width="10" height="10"/>"#), to: "on", at: 0)
+    guard case .color(let color)? = style(of: "a", in: base, at: 0.5)?.fill, let c = color.components else {
+      Issue.record("The fill isn't a color")
+      return
+    }
+    // Chrome and Safari give oklab(0.6 0.0524 -0.04397).
+    let lab = ColorConversion.oklab(ofSRGB: (c.red, c.green, c.blue))
+    #expect(abs(lab.0 - 0.6) < 1e-4 && abs(lab.1 - 0.0524005) < 1e-4 && abs(lab.2 + 0.0439693) < 1e-4, "\(lab)")
+  }
+
   /// An element whose opacity goes to 0 in a second with `.on`.
   private static let fade =
     "<style>rect { transition: opacity 1s linear } .on { opacity: 0 } .low { opacity: 0.2 }</style>"

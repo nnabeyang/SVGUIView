@@ -290,7 +290,7 @@ protocol Animatable: Sendable {
 |---|---|
 | Numbers, opacity | Linear |
 | Lengths and percentages | Linear. Mixed units are kept as a length and a percentage until layout. |
-| Colors | In premultiplied sRGB, as CSS Color 4 specifies for legacy color syntax |
+| Colors | In premultiplied sRGB when both are hex colors, named colors, `currentcolor`, or colors of `rgb()`, `hsl()` or `hwb()` without missing components, and in premultiplied Oklab otherwise, as CSS Color 4 specifies. SMIL animations interpolate every color in sRGB, as browsers do. |
 | Paint (`fill`, `stroke`) | Colors are interpolated. A change to or from a paint server is discrete. |
 | Transform lists | Function by function when the lists match. Otherwise, by decomposing the matrices. |
 | `transform-origin` | As two lengths |

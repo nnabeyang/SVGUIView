@@ -91,6 +91,29 @@ extension SVGColor {
   /// of conversions, such as of white of Display P3, don't make colors outside sRGB.
   static let sRGBTolerance = 0.5 / 255
 
+  /// Whether the color is interpolated in sRGB, as CSS Color 4 interpolates a hex color, a named color, and a color
+  /// of `rgb()`, `hsl()` or `hwb()` without missing components. Other colors are interpolated in Oklab.
+  var interpolatesInSRGB: Bool {
+    switch self {
+    case .named, .hex, .rgb: true
+    case .rgba(let value): value.interpolatesInSRGB
+    case .url: false
+    }
+  }
+
+  /// The same color, interpolated in sRGB, as `currentcolor` is, and as SMIL animations interpolate every color.
+  var interpolatingInSRGB: SVGColor {
+    guard case .rgba(var value) = self, !value.interpolatesInSRGB else { return self }
+    value.interpolatesInSRGB = true
+    return .rgba(value)
+  }
+
+  /// The same color, interpolated in Oklab, as a color with missing components is, even of `rgb()`.
+  var interpolatingInOklab: SVGColor {
+    guard interpolatesInSRGB, let c = components else { return self }
+    return SVGAttributeScanner.color(red: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
+  }
+
   /// Whether the color is outside sRGB, with a red, green or blue outside 0 to 1, such as `color(display-p3 1 0 0)`.
   var isOutsideSRGB: Bool {
     guard let c = components else { return false }
@@ -469,10 +492,24 @@ extension SVGRGBColor: CustomStringConvertible {
 }
 
 struct SVGRGBAColor: SVGUIColor {
+  // The alpha comes first, so that the flag after the channels fits in the space that an `SVGColor` already has,
+  // which styles copy many of.
+  let a: Double
   let r: ColorDimension
   let g: ColorDimension
   let b: ColorDimension
-  let a: Double
+  /// Whether the color is interpolated in sRGB, as CSS Color 4 interpolates a color of `rgb()`, `hsl()` or `hwb()`
+  /// without missing components. A color of another function, such as `oklch()` or `color()`, a `color-mix()` and a
+  /// relative color are interpolated in Oklab.
+  var interpolatesInSRGB: Bool
+
+  init(r: ColorDimension, g: ColorDimension, b: ColorDimension, a: Double, interpolatesInSRGB: Bool = true) {
+    self.a = a
+    self.r = r
+    self.g = g
+    self.b = b
+    self.interpolatesInSRGB = interpolatesInSRGB
+  }
   func toCGColor(opacity: Double) -> CGColor? {
     CGColor.extendedSRGB(
       red: r.value / 255.0,
