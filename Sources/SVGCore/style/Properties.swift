@@ -321,6 +321,20 @@ enum ColorProperty: StyleProperty {
   static func compute(_ value: ColorValue, in resolver: StyleResolver) -> SVGColor {
     resolver.parent.resolved(value)
   }
+
+  /// The colors between two colors, which SMIL animations interpolate in sRGB.
+  static func interpolates(_ from: SVGColor, _ to: SVGColor, in resolver: StyleResolver) -> Bool {
+    colors(from, to, in: resolver).interpolates
+  }
+
+  static func interpolated(_ from: SVGColor, _ to: SVGColor, progress: Double, in resolver: StyleResolver) -> SVGColor {
+    colors(from, to, in: resolver).animated(progress: progress)
+  }
+
+  private static func colors(_ from: SVGColor, _ to: SVGColor, in resolver: StyleResolver) -> InterpolatedPair<SVGColor> {
+    guard resolver.interpolatesColorsInSRGB else { return InterpolatedPair(from: from, to: to) }
+    return InterpolatedPair(from: from.interpolatingInSRGB, to: to.interpolatingInSRGB)
+  }
 }
 
 enum FillProperty: StyleProperty {
@@ -335,11 +349,11 @@ enum FillProperty: StyleProperty {
 
   /// The paint between two paints, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: Paint, _ to: Paint, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(_ from: Paint, _ to: Paint, progress: Double, in resolver: StyleResolver) -> Paint {
-    resolver.style.resolvedForInterpolation(from, to).animated(progress: progress)
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress)
   }
 
   static func added(_ value: Paint, to underlying: Paint, in resolver: StyleResolver) -> Paint? {
@@ -393,11 +407,11 @@ enum StrokeProperty: StyleProperty {
 
   /// The paint between two paints, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: Paint, _ to: Paint, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(_ from: Paint, _ to: Paint, progress: Double, in resolver: StyleResolver) -> Paint {
-    resolver.style.resolvedForInterpolation(from, to).animated(progress: progress)
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress)
   }
 
   static func added(_ value: Paint, to underlying: Paint, in resolver: StyleResolver) -> Paint? {
@@ -852,13 +866,13 @@ enum TextDecorationColorProperty: StyleProperty {
 
   /// The color between two colors, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(
     _ from: ColorValue, _ to: ColorValue, progress: Double, in resolver: StyleResolver
   ) -> ColorValue {
-    .color(resolver.style.resolvedForInterpolation(from, to).animated(progress: progress))
+    .color(resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress))
   }
 
   static func added(_ value: ColorValue, to underlying: ColorValue, in resolver: StyleResolver) -> ColorValue? {
@@ -1519,13 +1533,13 @@ enum StopColorProperty: StyleProperty {
 
   /// The color between two colors, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(
     _ from: ColorValue, _ to: ColorValue, progress: Double, in resolver: StyleResolver
   ) -> ColorValue {
-    .color(resolver.style.resolvedForInterpolation(from, to).animated(progress: progress))
+    .color(resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress))
   }
 
   static func added(_ value: ColorValue, to underlying: ColorValue, in resolver: StyleResolver) -> ColorValue? {
@@ -1568,13 +1582,13 @@ enum FloodColorProperty: StyleProperty {
 
   /// The color between two colors, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(
     _ from: ColorValue, _ to: ColorValue, progress: Double, in resolver: StyleResolver
   ) -> ColorValue {
-    .color(resolver.style.resolvedForInterpolation(from, to).animated(progress: progress))
+    .color(resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress))
   }
 
   static func added(_ value: ColorValue, to underlying: ColorValue, in resolver: StyleResolver) -> ColorValue? {
@@ -1617,13 +1631,13 @@ enum LightingColorProperty: StyleProperty {
 
   /// The color between two colors, with `currentColor` as the color of the element, which can be animated too.
   static func interpolates(_ from: ColorValue, _ to: ColorValue, in resolver: StyleResolver) -> Bool {
-    resolver.style.resolvedForInterpolation(from, to).interpolates
+    resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
   static func interpolated(
     _ from: ColorValue, _ to: ColorValue, progress: Double, in resolver: StyleResolver
   ) -> ColorValue {
-    .color(resolver.style.resolvedForInterpolation(from, to).animated(progress: progress))
+    .color(resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress))
   }
 
   static func added(_ value: ColorValue, to underlying: ColorValue, in resolver: StyleResolver) -> ColorValue? {

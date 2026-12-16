@@ -209,6 +209,14 @@ browsers don't:
 - A `path()` of `clip-path` whose path data draws nothing, such as
   `path("M 0 0")`, is invalid, as CSS Shapes 1 says, so the element isn't
   clipped. Browsers clip the element to the empty path, which hides it.
+- CSS animations and transitions interpolate two colors in sRGB when both are
+  hex colors, named colors, `currentcolor`, or colors of `rgb()`, `hsl()` or
+  `hwb()` without missing components, and in Oklab otherwise, as CSS Color 4
+  says. A missing component, such as in `rgb(none 0 0)`, takes the value of
+  the analogous component of the other color, such as the lightness of `lab()`
+  for the lightness of Oklab. Safari and Firefox interpolate `rgb(none 0 0)`
+  in sRGB, Safari interpolates `currentcolor` in the space of its color, and
+  Chrome doesn't carry missing components forward to another space.
 
 A view pauses its animations while it isn't on the screen, and resumes them
 where they stopped. To keep them in step with the clock, seek to the time with
@@ -222,5 +230,4 @@ These features are planned, but not supported yet:
   `round()` and `sin()`.
 - Font features such as `font-variant` and `font-stretch`.
 - Synthetic bold and italic glyphs for fonts that don't have them.
-- Interpolating colors other than the legacy ones in Oklab.
 - Colors wider than Display P3.

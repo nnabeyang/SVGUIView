@@ -138,14 +138,21 @@ extension SVGLength: Animatable {
   }
 }
 
-/// Colors are interpolated in premultiplied sRGB, as CSS Color 4 specifies for colors in the legacy syntax.
+/// Colors are interpolated in premultiplied sRGB when both are interpolated in sRGB, such as colors of `rgb()`, and in
+/// premultiplied Oklab otherwise, such as when one is a color of `oklch()`, as CSS Color 4 specifies.
 ///
-/// A color that goes past its ends, such as with a progress over 1, is clamped to sRGB, or to the colors of the ends
-/// where they're outside sRGB.
+/// A color in sRGB that goes past its ends, such as with a progress over 1, is clamped to sRGB, or to the colors of
+/// the ends where they're outside sRGB. A color in Oklab isn't clamped to sRGB, as CSS Color 4 specifies, and is shown
+/// as other colors outside sRGB are. Its lightness is clamped to 0 to 1.
+///
+/// Colors are added and measured in sRGB, which only SMIL animations do.
 extension SVGColor: Animatable {
   func interpolated(to other: SVGColor, progress: Double) -> SVGColor? {
     guard let from = components, let to = other.components else { return nil }
     let alpha = Self.clamped(from.alpha + (to.alpha - from.alpha) * progress)
+    guard interpolatesInSRGB, other.interpolatesInSRGB else {
+      return Self.oklabColor(from: from, to: to, alpha: alpha, progress: progress)
+    }
     guard alpha > 0 else { return Self.color(red: 0, green: 0, blue: 0, alpha: 0) }
     func channel(_ from: Double, _ to: Double, _ fromAlpha: Double, _ toAlpha: Double) -> Double {
       Self.clamped((from * fromAlpha + (to * toAlpha - from * fromAlpha) * progress) / alpha, including: from, to)
@@ -174,6 +181,27 @@ extension SVGColor: Animatable {
   var components: (red: Double, green: Double, blue: Double, alpha: Double)? {
     guard let components = toCGColor(opacity: 1)?.components, components.count == 4 else { return nil }
     return (red: components[0], green: components[1], blue: components[2], alpha: components[3])
+  }
+
+  /// The color between two colors in premultiplied Oklab.
+  private static func oklabColor(
+    from: (red: Double, green: Double, blue: Double, alpha: Double),
+    to: (red: Double, green: Double, blue: Double, alpha: Double), alpha: Double, progress: Double
+  ) -> SVGColor {
+    guard alpha > 0 else {
+      return SVGAttributeScanner.color(red: 0, green: 0, blue: 0, alpha: 0)
+    }
+    let fromLab = ColorConversion.oklab(ofSRGB: (from.red, from.green, from.blue))
+    let toLab = ColorConversion.oklab(ofSRGB: (to.red, to.green, to.blue))
+    func component(_ from: Double, _ to: Double, _ fromAlpha: Double, _ toAlpha: Double) -> Double {
+      (from * fromAlpha + (to * toAlpha - from * fromAlpha) * progress) / alpha
+    }
+    // The lightness is clamped to its range when the progress overshoots, as Chrome and Safari clamp it, and the a
+    // and the b aren't.
+    let rgb = ColorConversion.sRGB(
+      oklabLightness: min(max(component(fromLab.0, toLab.0, from.alpha, to.alpha), 0), 1),
+      a: component(fromLab.1, toLab.1, from.alpha, to.alpha), b: component(fromLab.2, toLab.2, from.alpha, to.alpha))
+    return SVGAttributeScanner.color(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha)
   }
 
   private static func color(red: Double, green: Double, blue: Double, alpha: Double) -> SVGColor {

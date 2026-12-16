@@ -440,17 +440,88 @@ struct ColorParsingTests {
     #expect(abs(try hue("color-mix(in oklch, lch(50 30 none), oklch(60% 0.1 120))") - 120) < 0.5)
   }
 
-  @Test("CSS animations and SMIL animations take a missing component from the other color")
-  func missingInterpolation() throws {
-    let css = parse(
-      "<style>@keyframes k { from { fill: rgb(none 0 0) } to { fill: red } } "
-        + "rect { animation: k 1s linear }</style>" + #"<rect id="a" width="10" height="10"/>"#)
-    let fill = css.at(time: 0.5).root?.elements.first { $0.base.id == "a" }?.style.fill
-    #expect(isClose(rgba(of: fill), [255, 0, 0, 1]))
-    let smil = parse(
-      #"<rect id="a" width="10" height="10"><animate attributeName="fill" from="rgb(none 0 0)" to="red" dur="1s"/></rect>"#)
-    let smilFill = smil.at(time: 0.5).root?.elements.first { $0.base.id == "a" }?.style.fill
-    #expect(isClose(rgba(of: smilFill), [255, 0, 0, 1]))
+  /// The fill of the element `a` of a document halfway through its animation of a second.
+  private func fillHalfway(_ content: String) -> Paint? {
+    parse(content).at(time: 0.5).root?.elements.first { $0.base.id == "a" }?.style.fill
+  }
+
+  /// The fill of a CSS animation of a second between two colors, halfway.
+  private func cssFillHalfway(_ from: String, _ to: String) -> Paint? {
+    fillHalfway(
+      "<style>@keyframes k { from { fill: \(from) } to { fill: \(to) } } rect { animation: k 1s linear }</style>"
+        + #"<rect id="a" width="10" height="10"/>"#)
+  }
+
+  /// The fill of a SMIL animation of a second between two colors, halfway.
+  private func smilFillHalfway(_ from: String, _ to: String) -> Paint? {
+    fillHalfway(
+      #"<rect id="a" width="10" height="10"><animate attributeName="fill" from=""# + from + #"" to=""# + to
+        + #"" dur="1s"/></rect>"#)
+  }
+
+  /// The lightness, a, b and alpha of Oklab of a paint that is a color.
+  private func oklab(of paint: Paint?) -> [Double]? {
+    guard let rgba = rgba(of: paint) else { return nil }
+    let lab = ColorConversion.oklab(ofSRGB: (rgba[0] / 255, rgba[1] / 255, rgba[2] / 255))
+    return [lab.0, lab.1, lab.2, rgba[3]]
+  }
+
+  /// Colors with missing components, and the lightness, a, b and alpha of Oklab of CSS animations between them
+  /// halfway, which Safari gives, and Chrome for `rgb()`, apart from the constants of the conversions of browsers.
+  private static let missingInterpolations: [(String, String, [Double])] = [
+    // The lightness of Oklch is carried forward to the lightness of Oklab, and takes the one of the other color.
+    ("oklch(none 0.2 30)", "red", [0.627955, 0.199034, 0.112923, 1]),
+    // So is the lightness of Lab.
+    ("lab(none 20 30)", "oklch(70% 0.1 200)", [0.7, 0.199842, 0.040844, 1]),
+    // A missing alpha takes the alpha of the other color.
+    ("rgb(255 0 0 / none)", "oklch(60% 0.2 250 / 0.5)", [0.613978, 0.078229, -0.031046, 0.5]),
+    // A color of `rgb()` with a missing component is interpolated in Oklab, where the red isn't analogous to any
+    // component, and is 0, which is black.
+    ("rgb(none 0 0)", "blue", [0.225991, -0.0162312, -0.155761, 1]),
+  ]
+
+  @Test("CSS animations take a missing component from the other color in Oklab", arguments: missingInterpolations)
+  func missingInterpolation(from: String, to: String, expected: [Double]) throws {
+    let lab = try #require(oklab(of: cssFillHalfway(from, to)))
+    #expect(zip(lab, expected).allSatisfy { abs($0 - $1) < 1e-4 }, "\(from) to \(to): \(lab)")
+  }
+
+  @Test("currentcolor is interpolated in sRGB, whatever its color is, unless the other color isn't")
+  func currentColorInterpolation() throws {
+    let fill = fillHalfway(
+      "<style>@keyframes k { from { fill: currentcolor } to { fill: rgb(0 0 255) } } "
+        + "rect { color: oklch(60% 0.2 30); animation: k 1s linear }</style>" + #"<rect id="a" width="10" height="10"/>"#)
+    let from = try #require(SVGAttributeScanner.parseColor(description: "oklch(60% 0.2 30)")?.components)
+    #expect(isClose(rgba(of: fill), [from.red / 2 * 255, from.green / 2 * 255, (from.blue + 1) / 2 * 255, 1]))
+    let oklab = try #require(
+      oklab(
+        of: fillHalfway(
+          "<style>@keyframes k { from { fill: currentcolor } to { fill: oklch(60% 0.2 250) } } "
+            + "rect { color: red; animation: k 1s linear }</style>" + #"<rect id="a" width="10" height="10"/>"#)))
+    // Chrome and Safari give oklab(0.613983 0.0782379 -0.0310396).
+    #expect(zip(oklab, [0.613983, 0.0782379, -0.0310396, 1]).allSatisfy { abs($0 - $1) < 1e-4 }, "\(oklab)")
+  }
+
+  @Test("a color of rgb() with a missing component is interpolated in Oklab as the value of color too")
+  func missingColorProperty() {
+    #expect(SVGAttributeScanner.parseColor(description: "rgb(255 0 0)")?.interpolatesInSRGB == true)
+    #expect(SVGAttributeScanner.parseColor(description: "rgb(none 0 0)")?.interpolatesInSRGB == false)
+    #expect(SVGAttributeScanner.parseColor(description: "hsl(none 100% 50%)")?.interpolatesInSRGB == false)
+  }
+
+  @Test("SMIL animations take a missing component from the other color in sRGB")
+  func smilMissingInterpolation() {
+    #expect(isClose(rgba(of: smilFillHalfway("rgb(none 0 0)", "red")), [255, 0, 0, 1]))
+  }
+
+  @Test("CSS animations interpolate a color of oklch() in Oklab, and SMIL animations in sRGB, as browsers do")
+  func animationSpaces() throws {
+    let css = try #require(oklab(of: cssFillHalfway("oklch(60% 0.2 30)", "oklch(60% 0.2 250)")))
+    #expect(zip(css, [0.6, 0.0524005, -0.0439693, 1]).allSatisfy { abs($0 - $1) < 1e-4 }, "\(css)")
+    let from = try #require(SVGAttributeScanner.parseColor(description: "oklch(60% 0.2 30)")?.components)
+    let to = try #require(SVGAttributeScanner.parseColor(description: "oklch(60% 0.2 250)")?.components)
+    let halfway = [(from.red + to.red) / 2 * 255, (from.green + to.green) / 2 * 255, (from.blue + to.blue) / 2 * 255, 1]
+    #expect(isClose(rgba(of: smilFillHalfway("oklch(60% 0.2 30)", "oklch(60% 0.2 250)")), halfway))
   }
 
   @Test("CSS animations interpolate hsl() colors as other colors")

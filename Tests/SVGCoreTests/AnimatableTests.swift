@@ -18,6 +18,15 @@ private func color(_ text: String) throws -> SVGColor {
   try #require(SVGAttributeScanner.parseColor(description: text))
 }
 
+/// Whether the color has the lightness, a, b and alpha of Oklab, apart from the rounding and the constants of the
+/// conversions of the browsers that gave them.
+private func matchesOklab(_ color: SVGColor?, _ expected: (Double, Double, Double, Double)) -> Bool {
+  guard let c = color?.components else { return false }
+  let lab = ColorConversion.oklab(ofSRGB: (c.red, c.green, c.blue))
+  return abs(lab.0 - expected.0) < 1e-4 && abs(lab.1 - expected.1) < 1e-4 && abs(lab.2 - expected.2) < 1e-4
+    && abs(c.alpha - expected.3) < 1e-9
+}
+
 /// Whether the paint is a paint server with the ID.
 private func isURL(_ paint: Paint, _ id: String) -> Bool {
   if case .url(id, _) = paint { true } else { false }
@@ -90,9 +99,55 @@ struct AnimatableTests {
     ("rgba(255, 0, 0, 0)", "rgba(0, 0, 255, 0)", (0, 0, 0, 0)),
   ]
 
-  @Test("colors are interpolated in premultiplied sRGB", arguments: colors)
+  @Test("colors of rgb(), hsl() and hwb() are interpolated in premultiplied sRGB", arguments: colors)
   func colorInterpolation(from: String, to: String, halfway: (Double, Double, Double, Double)) throws {
     #expect(matches(try color(from).interpolated(to: color(to), progress: 0.5), halfway))
+  }
+
+  @Test("colors of hsl() and hwb() are interpolated in sRGB")
+  func hslInterpolation() throws {
+    #expect(matches(try color("hsl(120 100% 50%)").interpolated(to: color("hwb(240 0% 0%)"), progress: 0.5), (0, 0.5, 0.5, 1)))
+  }
+
+  /// Colors, one of which isn't a color of `rgb()`, `hsl()` or `hwb()`, and the lightness, a, b and alpha of Oklab of
+  /// their interpolations halfway, which Chrome and Safari give.
+  private static let oklabColors: [(String, String, (Double, Double, Double, Double))] = [
+    ("oklch(60% 0.2 30)", "oklch(60% 0.2 250)", (0.6, 0.0524005, -0.0439693, 1)),
+    ("red", "oklch(60% 0.2 250)", (0.613983, 0.0782379, -0.0310396, 1)),
+    ("color(display-p3 1 0 0)", "color(display-p3 0 0 1)", (0.557467, 0.114277, -0.0882071, 1)),
+    // The components are premultiplied by the alphas.
+    ("rgba(255, 0, 0, 0.2)", "oklch(60% 0.2 250)", (0.604661, -0.0195234, -0.135639, 0.6)),
+    // Colors outside sRGB, which aren't clamped to it.
+    ("oklch(90% 0.3 140)", "oklch(50% 0.3 330)", (0.7, 0.0149971, 0.0214181, 1)),
+  ]
+
+  @Test("colors are interpolated in premultiplied Oklab when one isn't a color of rgb(), hsl() or hwb()", arguments: oklabColors)
+  func oklabInterpolation(from: String, to: String, halfway: (Double, Double, Double, Double)) throws {
+    #expect(matchesOklab(try color(from).interpolated(to: color(to), progress: 0.5), halfway))
+  }
+
+  @Test("a progress that overshoots clamps the lightness of Oklab to 0 to 1, and not its a and b")
+  func oklabOvershoot() throws {
+    let from = try color("oklch(60% 0.1 30)")
+    let to = try color("oklch(95% 0.05 100)")
+    let f = try #require(from.components)
+    let t = try #require(to.components)
+    let fromLab = ColorConversion.oklab(ofSRGB: (f.red, f.green, f.blue))
+    let toLab = ColorConversion.oklab(ofSRGB: (t.red, t.green, t.blue))
+    let expected = (1.0, fromLab.1 + (toLab.1 - fromLab.1) * 3, fromLab.2 + (toLab.2 - fromLab.2) * 3, 1.0)
+    #expect(matchesOklab(from.interpolated(to: to, progress: 3), expected))
+  }
+
+  @Test("a color of a color-mix() or a relative color is interpolated in Oklab")
+  func mixInterpolation() throws {
+    for text in ["color-mix(in srgb, red, red)", "rgb(from red r g b)", "hsl(from red h s l)"] {
+      let from = try color(text)
+      #expect(!from.interpolatesInSRGB, "\(text)")
+      let lab = ColorConversion.oklab(ofSRGB: (1, 0, 0))
+      let blue = ColorConversion.oklab(ofSRGB: (0, 0, 1))
+      let halfway = ((lab.0 + blue.0) / 2, (lab.1 + blue.1) / 2, (lab.2 + blue.2) / 2, 1.0)
+      #expect(matchesOklab(from.interpolated(to: try color("blue"), progress: 0.5), halfway), "\(text)")
+    }
   }
 
   @Test("colors are kept in their range when the progress overshoots")
@@ -100,17 +155,24 @@ struct AnimatableTests {
     #expect(matches(try color("red").interpolated(to: color("blue"), progress: 1.5), (0, 0, 1, 1)))
   }
 
-  @Test("colors outside sRGB keep their components outside 0 to 1 in interpolations")
+  @Test("colors outside sRGB are interpolated in Oklab, and aren't clamped when the progress overshoots")
   func wideColorInterpolation() throws {
     let red = try color("color(display-p3 1 0 0)")
     let green = try color("color(display-p3 0 1 0)")
     let r = try #require(red.components)
     let g = try #require(green.components)
-    let halfway = (r.red / 2 + g.red / 2, r.green / 2 + g.green / 2, r.blue / 2 + g.blue / 2, 1.0)
-    #expect(matches(red.interpolated(to: green, progress: 0.5), halfway))
-    // A progress over 1 is clamped to the range of sRGB and the ends.
-    #expect(matches(red.interpolated(to: green, progress: 1.5), (g.red, g.green, g.blue, 1)))
-    #expect(matches(try color("red").interpolated(to: red, progress: 2), (r.red, r.green, r.blue, 1)))
+    let redLab = ColorConversion.oklab(ofSRGB: (r.red, r.green, r.blue))
+    let greenLab = ColorConversion.oklab(ofSRGB: (g.red, g.green, g.blue))
+    func between(_ progress: Double) -> (Double, Double, Double, Double) {
+      (
+        redLab.0 + (greenLab.0 - redLab.0) * progress, redLab.1 + (greenLab.1 - redLab.1) * progress,
+        redLab.2 + (greenLab.2 - redLab.2) * progress, 1
+      )
+    }
+    #expect(matchesOklab(red.interpolated(to: green, progress: 0.5), between(0.5)))
+    #expect(matchesOklab(red.interpolated(to: green, progress: 1.5), between(1.5)))
+    let interpolated = try #require(red.interpolated(to: green, progress: 0.5))
+    #expect(interpolated.isOutsideSRGB)
   }
 
   @Test("colors are added and measured by their components")
