@@ -563,6 +563,37 @@ enum CSSText {
     case .polygon(let rule, let points):
       let list = points.map(position).joined(separator: ", ")
       return rule == .evenodd ? "polygon(evenodd, \(list))" : "polygon(\(list))"
+    case .path(let rule, let data):
+      return rule == .evenodd ? "path(evenodd, \(pathString(data)))" : "path(\(pathString(data)))"
+    case .shape(let rule, let start, let commands):
+      let list = ["from \(position(start))"] + commands.map(shapeCommand)
+      return "shape(\(rule == .evenodd ? "evenodd " : "")\(list.joined(separator: ", ")))"
+    }
+  }
+
+  /// A command of `shape()`, without the default values of an arc.
+  private static func shapeCommand(_ command: ShapeCommand) -> String {
+    func position(_ position: ShapePosition) -> String { "\(length(position.x)) \(length(position.y))" }
+    func end(_ end: ShapeEndPoint) -> String { "\(end.isRelative ? "by" : "to") \(position(end.point))" }
+    func controlText(_ control: ShapeControlPoint) -> String {
+      position(control.point) + (control.anchor.map { " from \($0.rawValue)" } ?? "")
+    }
+    switch command {
+    case .move(let point): return "move \(end(point))"
+    case .line(let point): return "line \(end(point))"
+    case .hline(let isRelative, let x): return "hline \(isRelative ? "by" : "to") \(length(x))"
+    case .vline(let isRelative, let y): return "vline \(isRelative ? "by" : "to") \(length(y))"
+    case .curve(let point, let controls):
+      return "curve \(end(point)) with \(controls.map(controlText).joined(separator: " / "))"
+    case .smooth(let point, let control?): return "smooth \(end(point)) with \(controlText(control))"
+    case .smooth(let point, nil): return "smooth \(end(point))"
+    case .arc(let point, let radii, let isClockwise, let isLarge, let rotation):
+      var text = "arc \(end(point)) of \(radii.map(length).joined(separator: " "))"
+      if isClockwise { text += " cw" }
+      if isLarge { text += " large" }
+      if rotation != 0 { text += " rotate \(number(rotation))deg" }
+      return text
+    case .close: return "close"
     }
   }
 
@@ -582,10 +613,15 @@ enum CSSText {
 
   static func path(_ data: PathData) -> String {
     guard !data.commands.isEmpty else { return "none" }
+    return "path(\(pathString(data)))"
+  }
+
+  /// The path data as a string of CSS.
+  private static func pathString(_ data: PathData) -> String {
     let text = data.commands.map { command in
       ([command.type.name] + command.values.map { number($0) }).joined(separator: " ")
     }.joined(separator: " ")
-    return "path(\"\(text)\")"
+    return "\"\(text)\""
   }
 
   static func list<Element>(_ values: [Element], _ text: (Element) -> String) -> String {

@@ -22,11 +22,16 @@ enum ClipBox: Sendable, Equatable {
 }
 
 /// A basic shape of CSS Shapes 1, which `clip-path` clips an element to. Percentages are of the reference box.
+/// `rect()` and `xywh()` are the `inset()` that they compute to.
 enum BasicShape: Sendable, Equatable {
   case circle(radius: ShapeRadius, center: ShapePosition)
   case ellipse(rx: ShapeRadius, ry: ShapeRadius, center: ShapePosition)
   case inset(InsetShape)
   case polygon(fillRule: FillRule, points: [ShapePosition])
+  /// Path data whose coordinates are from the top left corner of the reference box.
+  case path(fillRule: FillRule, data: PathData)
+  /// The commands of `shape()` after the starting point.
+  case shape(fillRule: FillRule, start: ShapePosition, commands: [ShapeCommand])
 }
 
 /// The radius of a circle or an ellipse.
@@ -82,8 +87,7 @@ extension SVGClipPath {
 }
 
 extension BasicShape {
-  /// A basic shape function, or `nil` if it's invalid or isn't one of `circle()`, `ellipse()`, `inset()` and
-  /// `polygon()`.
+  /// A basic shape function, or `nil` if it's invalid or isn't one.
   static func parse(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> BasicShape? {
     guard case .success(.function(let name)) = input.next() else { return nil }
     let result: Result<BasicShape, CSSParseError> = input.parseNestedBlock { input in
@@ -93,6 +97,10 @@ extension BasicShape {
         case "ellipse": ellipse(&input, origin: origin)
         case "inset": inset(&input, origin: origin)
         case "polygon": polygon(&input, origin: origin)
+        case "rect": rect(&input, origin: origin)
+        case "xywh": xywh(&input, origin: origin)
+        case "path": pathFunction(&input)
+        case "shape": shapeFunction(&input, origin: origin)
         default: nil
         }
       guard let shape, input.isExhausted() else { return .failure(input.newCustomError(error: .invalid)) }
@@ -119,20 +127,65 @@ extension BasicShape {
   }
 
   private static func inset(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> BasicShape? {
-    guard let sides = lengths(&input, origin: origin, allowsNegative: true) else { return nil }
-    var radii = Array(repeating: ShapePosition(x: .number(0), y: .number(0)), count: 4)
-    if !input.isExhausted() {
-      guard case .success(.ident(let name)) = input.next(), name.lowercased() == "round",
-        let horizontal = lengths(&input, origin: origin, allowsNegative: false)
-      else { return nil }
-      var vertical = horizontal
-      if case .success = input.tryParse({ $0.expectDelim(expectedValue: "/") }) {
-        guard let values = lengths(&input, origin: origin, allowsNegative: false) else { return nil }
-        vertical = values
-      }
-      radii = zip(horizontal, vertical).map { ShapePosition(x: $0, y: $1) }
-    }
+    guard let sides = lengths(&input, origin: origin, allowsNegative: true),
+      let radii = roundRadii(&input, origin: origin)
+    else { return nil }
     return .inset(InsetShape(top: sides[0], right: sides[1], bottom: sides[2], left: sides[3], radii: radii))
+  }
+
+  /// `rect()`, as the `inset()` that it computes to: the right and the bottom edges are from the left and the top
+  /// sides of the reference box. An edge that's before the opposite one makes an empty rectangle, as the reduction
+  /// of the insets in proportion does.
+  private static func rect(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> BasicShape? {
+    var edges = [SVGLength?]()
+    while edges.count < 4 {
+      let state = input.state
+      if case .success(.ident(let name)) = input.next(), name.lowercased() == "auto" {
+        edges.append(nil)
+        continue
+      }
+      input.reset(state: state)
+      guard let edge = lengthPercentage(&input, origin: origin) else { return nil }
+      edges.append(edge)
+    }
+    guard let radii = roundRadii(&input, origin: origin) else { return nil }
+    // `auto` is the edge of the reference box.
+    return .inset(
+      InsetShape(
+        top: edges[0] ?? .percent(0), right: edges[1].map { .remainder(of: [$0]) } ?? .percent(0),
+        bottom: edges[2].map { .remainder(of: [$0]) } ?? .percent(0), left: edges[3] ?? .percent(0), radii: radii))
+  }
+
+  /// `xywh()`, as the `inset()` that it computes to. The width and the height can't be negative.
+  private static func xywh(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> BasicShape? {
+    var values = [SVGLength]()
+    while values.count < 4 {
+      guard let value = lengthPercentage(&input, origin: origin) else { return nil }
+      if values.count >= 2, value.isNegative { return nil }
+      values.append(value)
+    }
+    guard let radii = roundRadii(&input, origin: origin) else { return nil }
+    let (x, y, width, height) = (values[0], values[1], values[2], values[3])
+    return .inset(
+      InsetShape(
+        top: y, right: .remainder(of: [x, width]), bottom: .remainder(of: [y, height]), left: x, radii: radii))
+  }
+
+  /// The radii after `round`, which are the corners of `border-radius`, square corners if there's no `round`, or
+  /// `nil` if they're invalid. The radii are the end of the function.
+  private static func roundRadii(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> [ShapePosition]? {
+    guard !input.isExhausted() else {
+      return Array(repeating: ShapePosition(x: .number(0), y: .number(0)), count: 4)
+    }
+    guard case .success(.ident(let name)) = input.next(), name.lowercased() == "round",
+      let horizontal = lengths(&input, origin: origin, allowsNegative: false)
+    else { return nil }
+    var vertical = horizontal
+    if case .success = input.tryParse({ $0.expectDelim(expectedValue: "/") }) {
+      guard let values = lengths(&input, origin: origin, allowsNegative: false) else { return nil }
+      vertical = values
+    }
+    return zip(horizontal, vertical).map { ShapePosition(x: $0, y: $1) }
   }
 
   private static func polygon(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> BasicShape? {
@@ -202,6 +255,32 @@ extension BasicShape {
   }
 }
 
+extension SVGLength {
+  /// `100%` minus the lengths, which are the right or the bottom inset that `rect()` and `xywh()` compute to.
+  /// Terms in the same unit are added together, as browsers write the value.
+  static func remainder(of lengths: [SVGLength]) -> SVGLength {
+    var terms: [(unit: SVGLengthType, magnitude: CGFloat)] = [(.percentage, 100)]
+    var expressions = [CalcNode]()
+    for term in lengths.flatMap(\.terms) {
+      guard let (termUnit, magnitude) = term.unitAndMagnitude else {
+        if case .calc(let expression) = term { expressions.append(.product([.number(-1), expression.node])) }
+        continue
+      }
+      // A number is in user units, which are pixels.
+      let unit = termUnit == .number ? .pixels : termUnit
+      if let index = terms.firstIndex(where: { $0.unit == unit }) {
+        terms[index].magnitude -= magnitude
+      } else {
+        terms.append((unit, -magnitude))
+      }
+    }
+    var remainder = terms.filter { $0.magnitude != 0 }.compactMap { SVGLength(value: $0.magnitude, type: $0.unit) }
+    if remainder.isEmpty, expressions.isEmpty { remainder = [.percent(0)] }
+    if expressions.isEmpty, let sum = SVGLength.sum(of: remainder) { return sum }
+    return .calc(SVGLengthExpression(.sum(remainder.map(CalcNode.length) + expressions)))
+  }
+}
+
 extension ShapePosition {
   /// A `<position>` of one, two or four values, or `nil` if it's invalid. Keywords are percentages.
   static func parse(_ input: inout _CSSParser.Parser, origin: DeclarationOrigin) -> ShapePosition? {
@@ -210,24 +289,30 @@ extension ShapePosition {
       guard let value = originValue(&input, origin: origin) else { return nil }
       values.append(value)
     }
+    return ShapePosition(values: values)
+  }
+
+  /// The position of one, two or four values, or `nil` if they aren't one.
+  init?(values: [OriginValue]) {
     switch values.count {
     case 1:
       switch values[0] {
-      case .top, .bottom: return ShapePosition(x: .percent(50), y: values[0].length)
-      default: return ShapePosition(x: values[0].length, y: .percent(50))
+      case .top, .bottom: self.init(x: .percent(50), y: values[0].length)
+      default: self.init(x: values[0].length, y: .percent(50))
       }
     case 2:
       var (x, y) = (values[0], values[1])
       // Two keywords can come in either order.
       if x.isKeyword, y.isKeyword, x.isVertical || y.isHorizontal { swap(&x, &y) }
       guard !x.isVertical, !y.isHorizontal else { return nil }
-      return ShapePosition(x: x.length, y: y.length)
+      self.init(x: x.length, y: y.length)
     case 4:
       // Two pairs of an edge and an offset from it, in either order.
-      guard let first = offset(values[0], values[1]), let second = offset(values[2], values[3]),
+      guard let first = Self.offset(values[0], values[1]), let second = Self.offset(values[2], values[3]),
         first.isHorizontal != second.isHorizontal
       else { return nil }
-      return first.isHorizontal
+      self =
+        first.isHorizontal
         ? ShapePosition(x: first.length, y: second.length) : ShapePosition(x: second.length, y: first.length)
     default:
       return nil
@@ -296,6 +381,10 @@ extension BasicShape {
       path.addLines(between: points.map { $0.point(in: box, context: context) })
       path.closeSubpath()
       return (path, fillRule)
+    case .path(let fillRule, let data):
+      return (data.path(from: box.origin), fillRule)
+    case .shape(let fillRule, let start, let commands):
+      return (Self.pathData(start: start, commands: commands, in: box, context: context).path(from: .zero), fillRule)
     }
   }
 
@@ -379,7 +468,8 @@ extension InsetShape {
 
 /// Basic shapes are interpolated when they're the same function with the same reference box, and their lengths
 /// can be interpolated, as CSS Shapes 1 says. Radii that are keywords are interpolated only when they're the same
-/// keyword. Polygons need the same fill rule and the same number of points. Other values change discretely.
+/// keyword. Polygons need the same fill rule and the same number of points. `path()` and `shape()` are interpolated
+/// with each other when they have the same fill rule and the same commands. Other values change discretely.
 extension SVGClipPath: Animatable {
   func interpolated(to other: SVGClipPath, progress: Double) -> SVGClipPath? {
     guard case .shape(let from?, let box) = self, case .shape(let to?, let otherBox) = other, box == otherBox,
@@ -437,6 +527,8 @@ extension BasicShape {
         points.append(point)
       }
       return .polygon(fillRule: rule1, points: points)
+    case (.path, .path), (.path, .shape), (.shape, .path), (.shape, .shape):
+      return interpolatedCommands(to: other, progress: progress)
     default:
       return nil
     }
