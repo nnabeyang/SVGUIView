@@ -230,6 +230,25 @@ struct TextEditingTests {
     #expect(others.allSatisfy { $0 > host }, "The layers of the document hide the layers above the view.")
   }
 
+  @Test("the underline of marked text has the tint of the view in its appearance, and changes with them")
+  func colorOfUnderline() async throws {
+    let view = view(##"<text id="t" x="10" y="50">a</text>"##)
+    view.tintColor = .systemRed
+    view.traitOverrides.userInterfaceStyle = .light
+    #expect(await view.beginTextEditing(of: try element("t", in: view)))
+    let session = try #require(view.textEditing)
+    func color(_ color: UIColor, _ style: UIUserInterfaceStyle) -> CGColor {
+      color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor
+    }
+    #expect(session.markLayer.strokeColor == color(.systemRed, .light))
+    view.tintColor = .systemGreen
+    #expect(session.markLayer.strokeColor == color(.systemGreen, .light))
+    view.traitOverrides.userInterfaceStyle = .dark
+    view.updateTraitsIfNeeded()
+    #expect(session.markLayer.strokeColor == color(.systemGreen, .dark))
+    #expect(color(.systemGreen, .dark) != color(.systemGreen, .light))
+  }
+
   @Test("marked text that ends with the text as it was before it tells the delegate that it ended, and changes nothing")
   func endOfMarkedTextWithoutChange() async throws {
     let view = view(##"<text id="t" x="10" y="50">ab</text>"##)

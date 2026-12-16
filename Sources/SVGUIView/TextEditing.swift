@@ -299,7 +299,6 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     selection = self.text.count..<self.text.count
     super.init()
     markLayer.fillColor = nil
-    markLayer.strokeColor = UIColor.tintColor.cgColor
     markLayer.lineWidth = 2
   }
 
@@ -477,6 +476,7 @@ extension SVGUIView {
       session.addsDisplay = true
     }
     layer.addSublayer(session.markLayer)
+    updateMarkColor(of: session)
     if let display = session.display {
       session.replacedCursorView = display.cursorView
       display.cursorView = TextCursorView(frame: .zero)
@@ -641,6 +641,16 @@ extension SVGUIView {
       display.isActivated = true
       display.setNeedsSelectionUpdate()
     }
+  }
+
+  /// Colors the line under the marked characters with the tint of the view in its appearance, as a text view does.
+  func updateMarkColor(of session: TextEditingSession) {
+    session.markLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
+  }
+
+  override public func tintColorDidChange() {
+    super.tintColorDidChange()
+    textEditing.map(updateMarkColor(of:))
   }
 
   func updateMarkLayer(of session: TextEditingSession) {
