@@ -267,6 +267,11 @@ public class SVGUIView: UIView {
     registerForTraitChanges([UITraitDisplayGamut.self, UITraitDisplayScale.self]) { (view: SVGUIView, _) in
       view.setNeedsDisplay()
     }
+    // The tint that colors the line under the marked characters is another color in another appearance.
+    registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
+      (view: SVGUIView, _) in
+      view.textEditing.map(view.updateMarkColor(of:))
+    }
     document.host = self
     setNeedsDisplay()
   }
