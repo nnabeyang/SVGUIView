@@ -90,21 +90,27 @@ final class TextEditingUITests: XCTestCase {
     try beginBox(keyboard: .english)
     typeLetters("Red cat recieve")
     _ = try waitForCount(characters: 15)
-    // The keyboard will apply the word that it selects of what it offers for `recieve`, which is usually `receive`, but
-    // can be another word while it readies its dictionary. The test can't check the editing without a correction, so it
-    // fails instead of being skipped.
+    // The keyboard of a simulator will apply the word that it selects of what it offers for `recieve`, which is usually
+    // `receive`, but can be another word while it readies its dictionary.
     let correction = app.otherElements["Typing Predictions"].buttons.matching(
       NSPredicate(format: "selected == true AND NOT (label CONTAINS %@)", "recieve")
     ).firstMatch
-    guard correction.waitForExistence(timeout: 5) else {
-      XCTFail(
-        "The keyboard doesn't correct \"recieve\". Prepare the simulator with scripts/prepare-ui-test-simulator.sh, which turns on autocorrection."
-      )
-      return
-    }
-    let corrected = "Red cat \(correction.label)"
+    #if targetEnvironment(simulator)
+      // The test can't check the editing without a correction there, so it fails instead of being skipped.
+      guard correction.waitForExistence(timeout: 5) else {
+        XCTFail(
+          "The keyboard doesn't correct \"recieve\". Prepare the simulator with scripts/prepare-ui-test-simulator.sh, which turns on autocorrection."
+        )
+        return
+      }
+      let corrected = "Red cat \(correction.label)"
+    #else
+      // The keyboard of a device offers no corrections for the keys that the test presses, in a text view too, so the
+      // test checks that selecting and bolding keep the word as it's typed.
+      let corrected = correction.waitForExistence(timeout: 5) ? "Red cat \(correction.label)" : "Red cat recieve"
+    #endif
 
-    // Selecting `Red` settles the correction of the word at the caret, as in a text view.
+    // Selecting `Red` settles the correction of the word at the caret, if the keyboard selects one, as in a text view.
     let content = app.otherElements["Edited Content"]
     let lines = try XCTUnwrap(status).lines
     let lineHeight = content.frame.height / CGFloat(max(lines, 1))
@@ -113,7 +119,7 @@ final class TextEditingUITests: XCTestCase {
       .doubleTap()
     XCTAssertTrue(
       waitUntil { self.contentValue == "\(corrected)|0..<3" },
-      "Selecting the word corrects \"recieve\", and selects \"Red\": \(contentValue ?? "nil")")
+      "Selecting the word settles \"recieve\", and selects \"Red\": \(contentValue ?? "nil")")
     snap("selected")
 
     // Bolding the selected word doesn't replace it with the correction.
