@@ -247,17 +247,27 @@ final class TextEditingUITests: XCTestCase {
     XCTAssertFalse(app.menuItems["Select"].exists)
 
     // The caret at the end is at the edge of the line, and a finger that taps it touches just outside the line. The
-    // tap doesn't end the editing, and shows the edit menu, as on a text view. UIKit sometimes takes the first tap on
-    // the caret as the beginning of dragging it, with a text view too, and shows the menu at the next tap.
+    // tap doesn't end the editing, and shows the edit menu, as on a text view. The test taps after the time of a
+    // double tap, since UIKit sometimes takes a tap soon after the one that put the caret there as their double tap.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     tap(characters.maxX + 1)
-    let shown = app.menuItems["Select"].waitForExistence(timeout: 3)
-    XCTAssertEqual(contentValue, "\(typed)|8..<8", "The editing goes on.")
-    if !shown {
-      tap(characters.maxX + 1)
-    }
     XCTAssertTrue(app.menuItems["Select"].waitForExistence(timeout: 5), "Tapping the caret shows the edit menu.")
-    XCTAssertEqual(contentValue, "\(typed)|8..<8")
+    XCTAssertEqual(contentValue, "\(typed)|8..<8", "The editing goes on.")
     snap("edit menu at the caret")
+
+    // A press on the caret a little longer than a tap begins the loupe, which drags the caret. Letting go without
+    // moving it shows the edit menu too, as on a text view. A tap of the test sometimes lasts that long. The test
+    // presses after the time of a double tap too, since a press soon after the tap before it doesn't begin the loupe.
+    tap(characters.minX + 4)
+    XCTAssertTrue(waitUntil { self.contentValue == "\(typed)|0..<0" }, "The caret is at the start: \(contentValue ?? "nil")")
+    tap(characters.maxX - 2)
+    XCTAssertTrue(waitUntil { self.contentValue == "\(typed)|8..<8" }, "The caret is at the end: \(contentValue ?? "nil")")
+    XCTAssertTrue(waitUntil { !self.app.menuItems["Select"].exists }, "Moving the caret hides the edit menu.")
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    window.withOffset(CGVector(dx: characters.maxX + 1, dy: characters.midY)).press(forDuration: 0.2)
+    XCTAssertTrue(app.menuItems["Select"].waitForExistence(timeout: 5), "Pressing the caret shows the edit menu.")
+    XCTAssertEqual(contentValue, "\(typed)|8..<8")
+    snap("edit menu after pressing the caret")
   }
 
   @MainActor
