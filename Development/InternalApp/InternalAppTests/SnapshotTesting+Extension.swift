@@ -12,6 +12,9 @@ import UIKit
 /// With a time, the file is rendered as it is at that time of its animations, and the name of the reference image
 /// ends with the time in milliseconds, such as `-500ms`.
 ///
+/// With `change`, the document is changed before it's rendered, at time zero of the view, which doesn't play in a
+/// window, so the transitions that the change starts run from time zero.
+///
 /// The file is rendered in a view of the size of the screen, or with `atIntrinsicSize`, of the intrinsic content size
 /// of the view, so that the size of the reference image is the size of the document.
 ///
@@ -32,6 +35,7 @@ func assertSVGSnapshot(
   of file: SVGFile,
   at time: Duration? = nil,
   atIntrinsicSize: Bool = false,
+  changing change: ((SVGDocument) -> Void)? = nil,
   fileID: StaticString = #fileID,
   filePath: StaticString = #filePath,
   testName: String = #function,
@@ -48,6 +52,7 @@ func assertSVGSnapshot(
     timeoutDuration: renderingPatience, externalResources: NetworkCopies.resources)
   view.frame = CGRect(origin: .zero, size: atIntrinsicSize ? view.intrinsicContentSize : UIScreen.main.bounds.size)
   view.layoutIfNeeded()
+  change?(view.document)
   // The resources of the network are read from their copies in the test suite.
   let rendered: Result<UIImage, SVGRenderingError> = await SVGUIView.$resourceFetch.withValue(NetworkCopies.fetch) {
     do throws(SVGRenderingError) {
