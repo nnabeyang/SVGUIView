@@ -431,7 +431,7 @@ extension SVGAttributeScanner {
         let (red, green, blue) = (components[0], components[1], components[2])
         return Self.color(
           red: red.value(percentOf: 255) / 255, green: green.value(percentOf: 255) / 255,
-          blue: blue.value(percentOf: 255) / 255, alpha: alpha?.alpha ?? 1)
+          blue: blue.value(percentOf: 255) / 255, alpha: alpha?.alpha ?? 1, space: .sRGB)
       }
       // Each channel is a number from 0 to 255 or a percentage, which the color keeps.
       let dimensions = components.map { channel -> ColorDimension in
@@ -451,14 +451,14 @@ extension SVGAttributeScanner {
         hue: components[0].value, saturation: max(components[1].value, 0), lightness: components[2].value)
       return Self.color(
         red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative,
-        interpolatesInSRGB: !isRelative)
+        interpolatesInSRGB: !isRelative, space: isRelative ? .sRGB : nil)
     case .hwb:
       guard !isLegacy else { return nil }
       let (red, green, blue) = ColorConversion.sRGB(
         hue: components[0].value, whiteness: components[1].value, blackness: components[2].value)
       return Self.color(
         red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, clampsToSRGB: !isRelative,
-        interpolatesInSRGB: !isRelative)
+        interpolatesInSRGB: !isRelative, space: isRelative ? .sRGB : nil)
     case .lab, .lch, .oklab, .oklch:
       // These functions have only the modern syntax. The lightness and the chroma have the ranges of CSS Color 4,
       // which their percentages are of, and the other values can make colors outside sRGB.
@@ -480,14 +480,18 @@ extension SVGAttributeScanner {
         isOK
         ? ColorConversion.sRGB(oklabLightness: lightness, a: a, b: b)
         : ColorConversion.sRGB(lightness: lightness, a: a, b: b)
-      return Self.color(red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1)
+      let space: ColorMixSpace = isPolar ? (isOK ? .oklch : .lch) : (isOK ? .oklab : .lab)
+      return Self.color(red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1, space: space)
     case .color(let space):
       // The three components of the color space, where 100% is 1.
       guard !isLegacy else { return nil }
       let (red, green, blue) = ColorConversion.sRGB(
         (components[0].value(percentOf: 1), components[1].value(percentOf: 1), components[2].value(percentOf: 1)),
         in: space)
-      return Self.color(red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1)
+      // `xyz` is written as `xyz-d65`, which it's another name of.
+      return Self.color(
+        red: red, green: green, blue: blue, alpha: alpha?.alpha ?? 1,
+        space: space == .xyz ? .xyzD65 : ColorMixSpace(rawValue: space.rawValue))
     }
   }
 
@@ -643,7 +647,7 @@ extension SVGAttributeScanner {
   ///     colors are interpolated in Oklab.
   static func color(
     red: Double, green: Double, blue: Double, alpha: Double, clampsToSRGB: Bool = false,
-    interpolatesInSRGB: Bool = false
+    interpolatesInSRGB: Bool = false, space: ColorMixSpace? = nil
   ) -> SVGColor {
     func channel(_ value: Double) -> ColorDimension {
       let limit = SVGColor.sRGBTolerance
@@ -652,7 +656,8 @@ extension SVGAttributeScanner {
     }
     return .rgba(
       SVGRGBAColor(
-        r: channel(red), g: channel(green), b: channel(blue), a: alpha, interpolatesInSRGB: interpolatesInSRGB))
+        r: channel(red), g: channel(green), b: channel(blue), a: alpha, interpolatesInSRGB: interpolatesInSRGB,
+        space: space))
   }
 
   /// The names of the components of the functions, which a math function in a relative color can use. The function

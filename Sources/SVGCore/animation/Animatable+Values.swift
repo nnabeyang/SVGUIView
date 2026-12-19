@@ -189,7 +189,7 @@ extension SVGColor: Animatable {
     to: (red: Double, green: Double, blue: Double, alpha: Double), alpha: Double, progress: Double
   ) -> SVGColor {
     guard alpha > 0 else {
-      return SVGAttributeScanner.color(red: 0, green: 0, blue: 0, alpha: 0)
+      return SVGAttributeScanner.color(red: 0, green: 0, blue: 0, alpha: 0, space: .oklab)
     }
     let fromLab = ColorConversion.oklab(ofSRGB: (from.red, from.green, from.blue))
     let toLab = ColorConversion.oklab(ofSRGB: (to.red, to.green, to.blue))
@@ -201,7 +201,7 @@ extension SVGColor: Animatable {
     let rgb = ColorConversion.sRGB(
       oklabLightness: min(max(component(fromLab.0, toLab.0, from.alpha, to.alpha), 0), 1),
       a: component(fromLab.1, toLab.1, from.alpha, to.alpha), b: component(fromLab.2, toLab.2, from.alpha, to.alpha))
-    return SVGAttributeScanner.color(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha)
+    return SVGAttributeScanner.color(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha, space: .oklab)
   }
 
   private static func color(red: Double, green: Double, blue: Double, alpha: Double) -> SVGColor {

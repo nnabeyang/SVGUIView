@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 
 // The computed values as text, in the forms that `getComputedStyle()` of CSSOM gives them in browsers: colors as
-// `rgb()` with `currentcolor` resolved, lengths in pixels where they're absolute, and numbers with at most six
-// significant digits.
+// `rgb()`, or in the forms of their functions or spaces, with `currentcolor` resolved, lengths in pixels where they're
+// absolute, and numbers with at most six significant digits.
 
 extension SVGBaseContext {
   /// The computed value of a property of an element of the document as text, as ``ComputedStyle/serializedValue(of:)``
@@ -80,7 +80,7 @@ extension ComputedStyle {
     case .whiteSpace: whiteSpace.rawValue
     case .textDecorationLine: CSSText.textDecorationLine(textDecorationLine)
     case .textDecorationStyle: textDecorationStyle.rawValue
-    case .textDecorationColor: CSSText.color(resolved(textDecorationColor))
+    case .textDecorationColor: colorText(textDecorationColor)
     case .textDecorationThickness: CSSText.textDecorationThickness(textDecorationThickness)
     case .textUnderlineOffset:
       switch textUnderlineOffset {
@@ -116,11 +116,11 @@ extension ComputedStyle {
     case .filter: filterText
     case .display: display.rawValue
     case .overflow: overflow.rawValue
-    case .stopColor: CSSText.color(resolved(stopColor))
+    case .stopColor: colorText(stopColor)
     case .stopOpacity: CSSText.opacity(stopOpacity)
-    case .floodColor: CSSText.color(resolved(floodColor))
+    case .floodColor: colorText(floodColor)
     case .floodOpacity: CSSText.opacity(floodOpacity)
-    case .lightingColor: CSSText.color(resolved(lightingColor))
+    case .lightingColor: colorText(lightingColor)
     // The initial value of the coordinates is 0, and of the sizes and the radii of an ellipse `auto`.
     case .x: CSSText.length(x ?? .number(0))
     case .y: CSSText.length(y ?? .number(0))
@@ -155,13 +155,24 @@ extension ComputedStyle {
     if !textDecorationLine.isEmpty { parts.append(CSSText.textDecorationLine(textDecorationLine)) }
     if textDecorationThickness != .auto { parts.append(CSSText.textDecorationThickness(textDecorationThickness)) }
     if textDecorationStyle != .solid { parts.append(textDecorationStyle.rawValue) }
-    if textDecorationColor != .currentColor { parts.append(CSSText.color(resolved(textDecorationColor))) }
+    if textDecorationColor != .currentColor { parts.append(colorText(textDecorationColor)) }
     return parts.isEmpty ? "none" : parts.joined(separator: " ")
+  }
+
+  /// A color with `currentcolor` resolved, and with its missing components, as browsers give it.
+  private func colorText(_ value: ColorValue) -> String {
+    if case .expression(let expression) = value, let missing = expression.missingColor(currentColor: color) {
+      return CSSText.color(missing)
+    }
+    return CSSText.color(resolved(value))
   }
 
   /// A paint with `currentcolor` resolved, as browsers give it.
   private func paintText(_ paint: Paint) -> String {
-    switch resolved(paint) {
+    if case .expression(let expression) = paint, let missing = expression.missingColor(currentColor: color) {
+      return CSSText.color(missing)
+    }
+    return switch resolved(paint) {
     case .none: "none"
     case .color(let color): CSSText.color(color)
     case .url(let id, let fallback): CSSText.url(id) + (fallback.map { " " + paintText($0) } ?? "")
@@ -187,7 +198,7 @@ extension ComputedStyle {
       case .url(let id): CSSText.url(id)
       case .blur(let deviation): "blur(\(CSSText.length(deviation)))"
       case .dropShadow(let shadow, let dx, let dy, let deviation):
-        "drop-shadow(\(CSSText.color(resolved(shadow))) \(CSSText.length(dx)) \(CSSText.length(dy)) \(CSSText.length(deviation)))"
+        "drop-shadow(\(colorText(shadow)) \(CSSText.length(dx)) \(CSSText.length(dy)) \(CSSText.length(deviation)))"
       case .colorAdjust(let adjust, let amount): "\(adjust.rawValue)(\(CSSText.number(amount)))"
       case .hueRotate(let angle): "hue-rotate(\(CSSText.number(angle))deg)"
       }
@@ -326,20 +337,103 @@ enum CSSText {
     }
   }
 
-  /// A color as `rgb()` or `rgba()`, or as `color(srgb …)` where its components aren't whole numbers, such as a
-  /// `color-mix()`, or are outside sRGB.
+  /// A color in the form of its space, such as `oklch()` or `color(display-p3 …)`, as CSS Color 4 writes a color of a
+  /// function other than `rgb()`, `hsl()` and `hwb()`, a `color-mix()`, and a relative color. Other colors are
+  /// written as `rgb()` or `rgba()` with channels of 8 bits, as browsers write them, or as `color(srgb …)` where
+  /// they're outside sRGB.
   static func color(_ color: SVGColor) -> String {
     if case .url(let id) = color { return url(id) }
+    if case .rgba(let value) = color, let space = value.space {
+      return self.color(value, in: space)
+    }
     let (red, green, blue, alpha) = color.rgba
     let components = [red, green, blue]
-    let isLegacy = components.allSatisfy { $0 >= 0 && $0 <= 255 && abs($0 - $0.rounded()) < 1e-6 }
+    let isInSRGB = components.allSatisfy { $0 > -0.5 && $0 < 255.5 }
     let opacity = alphaText(alpha / 255)
-    guard isLegacy else {
+    guard isInSRGB else {
       let text = components.map { number($0 / 255) }.joined(separator: " ")
       return opacity == "1" ? "color(srgb \(text))" : "color(srgb \(text) / \(opacity))"
     }
     let text = components.map { String(Int($0.rounded())) }.joined(separator: ", ")
     return opacity == "1" ? "rgb(\(text))" : "rgba(\(text), \(opacity))"
+  }
+
+  /// A color with missing components, which are `none` in its function, as browsers write it: in the form of its
+  /// function with `none` for them, or as `rgb()` for a color of `rgb()`, whose missing components are 0, as Firefox
+  /// and Safari write it.
+  static func color(_ missing: MissingColor) -> String {
+    guard case .rgba(let value) = missing.color else { return color(missing.color) }
+    switch missing.function {
+    case .rgb:
+      return color(missing.color)
+    case .hsl, .hwb:
+      // The components of these functions are written as their values, with percentages, after the hue.
+      let rgb = (Double(value.r.value) / 255, Double(value.g.value) / 255, Double(value.b.value) / 255)
+      let space: ColorMixSpace = missing.function == .hsl ? .hsl : .hwb
+      let values = space.components(ofSRGB: rgb).map { componentNumber($0 ?? 0) }
+      let components = values.enumerated().map { index, value in
+        missing.isMissing[index] ? "none" : index == 0 ? value : value + "%"
+      }
+      let name = missing.function == .hsl ? "hsl" : "hwb"
+      return "\(name)(\(components.joined(separator: " "))\(alphaSuffix(value.a, isMissing: missing.isAlphaMissing)))"
+    default:
+      guard let space = value.space else { return color(missing.color) }
+      return color(value, in: space, isMissing: missing.isMissing, isAlphaMissing: missing.isAlphaMissing)
+    }
+  }
+
+  /// A color in the form of a space, with its components converted back from its channels of sRGB.
+  ///
+  /// The conversions leave errors in the last digits, which the six significant digits drop, and in the components
+  /// that are 0, which are written as 0. The hue of a color without one, such as a gray, is 0, which is the hue that
+  /// it's drawn with.
+  private static func color(
+    _ value: SVGRGBAColor, in space: ColorMixSpace, isMissing: [Bool] = [false, false, false],
+    isAlphaMissing: Bool = false
+  ) -> String {
+    let rgb = (Double(value.r.value) / 255, Double(value.g.value) / 255, Double(value.b.value) / 255)
+    let scale: Double = space == .lab || space == .lch ? 100 : 1
+    let components: [Double]
+    switch space {
+    case .lch, .oklch:
+      let lab = space == .lch ? ColorConversion.lab(ofSRGB: rgb) : ColorConversion.oklab(ofSRGB: rgb)
+      let a = componentValue(lab.1, scale: scale)
+      let b = componentValue(lab.2, scale: scale)
+      let (chroma, hue) = ColorConversion.polar(a: a, b: b)
+      components = [lab.0, chroma, a == 0 && b == 0 ? 0 : hue]
+    default:
+      components = space.components(ofSRGB: rgb).map { $0 ?? 0 }
+    }
+    let text = components.enumerated().map { index, component in
+      isMissing[index] ? "none" : componentNumber(component, scale: scale)
+    }.joined(separator: " ")
+    let alpha = alphaSuffix(value.a, isMissing: isAlphaMissing)
+    switch space {
+    case .lab, .lch, .oklab, .oklch: return "\(space.rawValue)(\(text)\(alpha))"
+    // `xyz` is another name of `xyz-d65`, which browsers write.
+    case .xyz: return "color(xyz-d65 \(text)\(alpha))"
+    default: return "color(\(space.rawValue) \(text)\(alpha))"
+    }
+  }
+
+  /// A component as a number, where a value whose size is under the errors of the conversions is 0, as Safari writes
+  /// it.
+  ///
+  /// - Parameter scale: The range of the lightness of the space, 100 for Lab and LCH and 1 for the others, whose
+  ///   millionth, halved, the errors are under.
+  private static func componentNumber(_ value: Double, scale: Double = 1) -> String {
+    number(componentValue(value, scale: scale))
+  }
+
+  private static func componentValue(_ value: Double, scale: Double = 1) -> Double {
+    abs(value) < 5e-7 * scale ? 0 : value
+  }
+
+  /// The alpha of a color of a function other than `rgb()`, `hsl()` and `hwb()` after a slash, as a number with at
+  /// most six significant digits, as Chrome and Safari write it, or nothing for an opaque color.
+  private static func alphaSuffix(_ alpha: Double, isMissing: Bool) -> String {
+    if isMissing { return " / none" }
+    return alpha >= 1 ? "" : " / \(number(alpha))"
   }
 
   /// An alpha as browsers write it: the alpha of 8 bits, with two decimals if they give the same 8 bits, and three

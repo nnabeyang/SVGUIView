@@ -1318,10 +1318,11 @@ extension SVGDocument {
   /// of the document is visible at once.
   ///
   /// The values are written as browsers write them: colors as `rgb()` or
-  /// `rgba()`, with `currentcolor` resolved, absolute lengths and lengths in
-  /// `em` in pixels, and numbers with at most six significant digits, such as
-  /// `rgb(255, 0, 0)`, `2px` and `0.5`. A percentage stays a percentage,
-  /// since it's resolved where it's used.
+  /// `rgba()`, or in the form of their function or space, such as `oklch()`
+  /// or `color(display-p3 …)`, with `currentcolor` resolved, absolute lengths
+  /// and lengths in `em` in pixels, and numbers with at most six significant
+  /// digits, such as `rgb(255, 0, 0)`, `2px` and `0.5`. A percentage stays a
+  /// percentage, since it's resolved where it's used.
   ///
   /// Style sheets in other files apply once the view has read them, which it
   /// does when it renders the document. For a document that no view shows,

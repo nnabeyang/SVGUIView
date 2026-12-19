@@ -532,4 +532,10 @@ struct ColorParsingTests {
     let fill = base.at(time: 0.5).root?.elements.first { $0.base.id == "a" }?.style.fill
     #expect(isClose(rgba(of: fill), [127.5, 0, 127.5, 1]))
   }
+
+  @Test("the space that a color is written in fits in the space that a color already has, which styles copy many of")
+  func sizeOfColors() {
+    #expect(MemoryLayout<SVGRGBAColor>.stride == 56)
+    #expect(MemoryLayout<SVGColor>.stride == 56)
+  }
 }

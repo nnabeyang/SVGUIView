@@ -42,8 +42,11 @@ indirect enum ColorExpression: Sendable, Equatable {
           color1.components(in: space, currentColor: currentColor), percentage1,
           color2.components(in: space, currentColor: currentColor), percentage2, in: space, hue: method)
       else { return black }
-      // A mix is interpolated in Oklab, as a color of `color()` is.
-      return SVGAttributeScanner.color(red: mixed.rgb.0, green: mixed.rgb.1, blue: mixed.rgb.2, alpha: mixed.alpha)
+      // A mix is interpolated in Oklab, as a color of `color()` is, and is written in the form of its space, where
+      // HSL and HWB are in sRGB.
+      return SVGAttributeScanner.color(
+        red: mixed.rgb.0, green: mixed.rgb.1, blue: mixed.rgb.2, alpha: mixed.alpha,
+        space: space == .hsl || space == .hwb ? .sRGB : space)
     case .relative(let relative):
       return relative.color(origin: relative.origin.resolved(currentColor: currentColor))
         ?? .named(SVGColorName(name: "black"))
