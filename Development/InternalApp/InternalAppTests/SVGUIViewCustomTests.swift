@@ -1,3 +1,4 @@
+import SVGUIView
 import Testing
 
 extension SnapshotTests {
@@ -22,6 +23,11 @@ extension SnapshotTests {
 
     @Test(arguments: SVGFile.all(root: "custom", in: "masking"))
     func masking(_ file: SVGFile) async throws {
+      try await assertSVGSnapshot(of: file)
+    }
+
+    @Test(arguments: SVGFile.all(root: "custom", in: "painting"))
+    func painting(_ file: SVGFile) async throws {
       try await assertSVGSnapshot(of: file)
     }
 
@@ -70,6 +76,13 @@ extension SnapshotTests {
     @Test(arguments: SVGFile.all(root: "custom", in: "animation"), times)
     func animation(_ file: SVGFile, at time: Duration) async throws {
       try await assertSVGSnapshot(of: file, at: time)
+    }
+
+    /// Documents whose root element gets the class `changed`, which starts transitions, rendered at the times of the
+    /// transitions.
+    @Test(arguments: SVGFile.all(root: "custom", in: "transition"), times)
+    func transition(_ file: SVGFile, at time: Duration) async throws {
+      try await assertSVGSnapshot(of: file, at: time) { $0.rootElement?.classList.add("changed") }
     }
   }
 }
