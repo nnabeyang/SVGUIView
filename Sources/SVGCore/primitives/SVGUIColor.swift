@@ -492,8 +492,8 @@ extension SVGRGBColor: CustomStringConvertible {
 }
 
 struct SVGRGBAColor: SVGUIColor {
-  // The alpha comes first, so that the flag after the channels fits in the space that an `SVGColor` already has,
-  // which styles copy many of.
+  // The alpha comes first, so that the flag and the space after the channels fit in the space that an `SVGColor`
+  // already has, which styles copy many of.
   let a: Double
   let r: ColorDimension
   let g: ColorDimension
@@ -502,13 +502,25 @@ struct SVGRGBAColor: SVGUIColor {
   /// without missing components. A color of another function, such as `oklch()` or `color()`, a `color-mix()` and a
   /// relative color are interpolated in Oklab.
   var interpolatesInSRGB: Bool
+  /// The space whose form the computed value of the color is written in, such as `oklch()` or `color(display-p3 …)`,
+  /// as CSS Color 4 writes the color of a function other than `rgb()`, `hsl()` and `hwb()`, or `nil` for a color of
+  /// these functions, which is written as `rgb()`. A relative color of these functions and a `color-mix()` in HSL or
+  /// HWB are in sRGB.
+  ///
+  /// The color keeps the channels of sRGB that it's drawn with, and the components of the space are converted back
+  /// from them, so that the color doesn't grow.
+  let space: ColorMixSpace?
 
-  init(r: ColorDimension, g: ColorDimension, b: ColorDimension, a: Double, interpolatesInSRGB: Bool = true) {
+  init(
+    r: ColorDimension, g: ColorDimension, b: ColorDimension, a: Double, interpolatesInSRGB: Bool = true,
+    space: ColorMixSpace? = nil
+  ) {
     self.a = a
     self.r = r
     self.g = g
     self.b = b
     self.interpolatesInSRGB = interpolatesInSRGB
+    self.space = space
   }
   func toCGColor(opacity: Double) -> CGColor? {
     CGColor.extendedSRGB(

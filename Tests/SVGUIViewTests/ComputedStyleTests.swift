@@ -497,6 +497,81 @@ struct ComputedStyleTests {
     }
   }
 
+  /// Colors of functions other than `rgb()`, `hsl()` and `hwb()`, mixes and relative colors, with their values as at
+  /// least two of Chrome, Firefox and Safari 27 write them, which is the form of their function or space with the
+  /// components as numbers of at most six significant digits. A value under the errors of the conversions is 0, as
+  /// Safari writes it, and the hue of a color without one is 0, which differs from the browsers.
+  private static let modernColors: [(value: String, expected: String)] = [
+    ("oklab(54.0% -0.10 -0.02)", "oklab(0.54 -0.1 -0.02)"),
+    ("oklch(60% 0.2 30)", "oklch(0.6 0.2 30)"),
+    ("oklch(60% 0.2 390)", "oklch(0.6 0.2 30)"),
+    ("oklch(0.6 0.2 -30)", "oklch(0.6 0.2 330)"),
+    ("oklch(1.2 0.5 30)", "oklch(1 0.5 30)"),
+    ("oklab(120% 150% -150%)", "oklab(1 0.6 -0.6)"),
+    ("oklab(0.5 0.1 0.1 / 50%)", "oklab(0.5 0.1 0.1 / 0.5)"),
+    ("oklab(0.5 0.1 0.1 / 0.12345)", "oklab(0.5 0.1 0.1 / 0.12345)"),
+    ("lab(50% 20% 30%)", "lab(50 25 37.5)"),
+    ("lab(50.123456789 20.5 -30.25)", "lab(50.1235 20.5 -30.25)"),
+    ("lab(150 0 0)", "lab(100 0 0)"),
+    ("lch(50 30 120 / 0.25)", "lch(50 30 120 / 0.25)"),
+    ("color(display-p3 100% 0% 50%)", "color(display-p3 1 0 0.5)"),
+    ("color(display-p3 1.2 -0.1 0.5)", "color(display-p3 1.2 -0.1 0.5)"),
+    ("color(display-p3 1 0 0 / 0.1234567)", "color(display-p3 1 0 0 / 0.123457)"),
+    ("color(srgb 1 0 0)", "color(srgb 1 0 0)"),
+    ("color(srgb 0.0000001 0.5 1)", "color(srgb 0 0.5 1)"),
+    ("color(srgb-linear 0.5 0.2 0.1)", "color(srgb-linear 0.5 0.2 0.1)"),
+    ("color(xyz 0.2 0.3 0.4)", "color(xyz-d65 0.2 0.3 0.4)"),
+    ("color(xyz-d50 0.2 0.3 0.4)", "color(xyz-d50 0.2 0.3 0.4)"),
+    ("color(a98-rgb 1 0 0)", "color(a98-rgb 1 0 0)"),
+    ("color(prophoto-rgb 1 0 0)", "color(prophoto-rgb 1 0 0)"),
+    ("color(rec2020 1 0 0)", "color(rec2020 1 0 0)"),
+    ("color-mix(in srgb, red, blue)", "color(srgb 0.5 0 0.5)"),
+    ("color-mix(in srgb, red 30%, blue)", "color(srgb 0.3 0 0.7)"),
+    ("color-mix(in hsl, red, blue)", "color(srgb 1 0 1)"),
+    ("color-mix(in srgb-linear, red, blue)", "color(srgb-linear 0.5 0 0.5)"),
+    // Firefox writes these, and Chrome and Safari differ from it in the last digits, which come from the constants of
+    // the conversions.
+    ("color-mix(in oklab, red, blue)", "oklab(0.539985 0.096203 -0.0928409)"),
+    ("color-mix(in oklab, red 20%, blue 20%)", "oklab(0.539985 0.096203 -0.0928409 / 0.4)"),
+    ("color-mix(in lch, red, blue)", "lch(41.9294 119.019 351.111)"),
+    ("color-mix(in xyz, red, blue)", "color(xyz-d65 0.296436 0.142416 0.484931)"),
+    ("oklch(from red l c h)", "oklch(0.627955 0.257683 29.2339)"),
+    ("hsl(from red h s l)", "color(srgb 1 0 0)"),
+    ("rgb(from red r g b)", "color(srgb 1 0 0)"),
+    // Missing components are `none` in the functions other than `rgb()`, and 0 in the components of an origin.
+    ("oklch(0.5 0.1 none)", "oklch(0.5 0.1 none)"),
+    ("oklch(none 0.1 30)", "oklch(none 0.1 30)"),
+    ("oklab(0.5 0.1 0.1 / none)", "oklab(0.5 0.1 0.1 / none)"),
+    ("color(display-p3 none 0 0)", "color(display-p3 none 0 0)"),
+    ("hsl(none 50% 50%)", "hsl(none 50% 50%)"),
+    ("hsl(none 50% 50% / 0.5)", "hsl(none 50% 50% / 0.5)"),
+    ("hwb(none 10% 20%)", "hwb(none 10% 20%)"),
+    ("color(xyz none 0.3 0.4)", "color(xyz-d65 none 0.3 0.4)"),
+    ("oklch(from oklch(0.5 0.1 none) l c h)", "oklch(0.5 0.1 0)"),
+    ("rgb(none 0 0)", "rgb(0, 0, 0)"),
+    ("rgb(255 0 0 / none)", "rgba(255, 0, 0, 0)"),
+    // The browsers write the hue of a gray as it's specified.
+    ("oklch(0.5 0 30)", "oklch(0.5 0 0)"),
+    ("hsl(120 none 50%)", "hsl(0 none 50%)"),
+    // Colors of the other functions are still `rgb()`.
+    ("hsl(120 50% 50%)", "rgb(64, 191, 64)"),
+    ("rgb(10 20 30 / 0.333)", "rgba(10, 20, 30, 0.333)"),
+  ]
+
+  @Test("a color of a function other than rgb(), hsl() and hwb() is written in the form of its function or space")
+  func modernColors() throws {
+    let svg = Self.modernColors.enumerated().map { index, color in
+      #"<rect id="c\#(index)" style="fill: \#(color.value)"/><stop id="s\#(index)" style="stop-color: \#(color.value)"/>"#
+    }.joined()
+    let document = SVGUIView(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg">\#(svg)</svg>"#.utf8)).document
+    for (index, color) in Self.modernColors.enumerated() {
+      let fill = try #require(document.element(id: "c\(index)")).computedStyle.property("fill")
+      #expect(fill == color.expected, "\(color.value)")
+      let stopColor = try #require(document.element(id: "s\(index)")).computedStyle.property("stop-color")
+      #expect(stopColor == color.expected, "stop-color: \(color.value)")
+    }
+  }
+
   @Test("rules of style sheets, inheritance and custom properties apply, and names of properties aren't case-sensitive")
   func cascade() throws {
     let document = SVGUIView(
@@ -615,6 +690,62 @@ struct ComputedStyleTests {
     #expect(circle.computedStyle.property("fill") == nil)
     rect.remove()
     #expect(rect.computedStyle.property("fill") == nil)
+  }
+
+  @Test("a color that an animation interpolates in Oklab is written as oklab(), and one in sRGB as rgb()")
+  func animatedColors() throws {
+    let window = TestWindow(width: 20, height: 20)
+    let view = SVGUIView(
+      frame: CGRect(x: 0, y: 0, width: 20, height: 20),
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><style>
+        @keyframes a { from { fill: oklch(60% 0.2 30) } to { fill: oklch(60% 0.2 250) } }
+        @keyframes b { from { fill: red } to { fill: oklch(60% 0.2 250) } }
+        @keyframes c { from { fill: lab(50 20 30) } to { fill: lab(70 -20 10) } }
+        @keyframes d { from { fill: red } to { fill: blue } }
+        #a { animation: a 2s linear } #b { animation: b 2s linear } #c { animation: c 2s linear }
+        #d { animation: d 2s linear }
+        </style><rect id="a"/><rect id="b"/><rect id="c"/><rect id="d"/></svg>
+        """#.utf8))
+    view.clock = ManualClock()
+    view.isReduceMotionEnabled = { false }
+    view.configuration = SVGUIViewConfiguration(animation: .play)
+    window.addSubview(view)
+    view.seek(to: .seconds(1))
+    // Chrome writes the first, and Safari the others with six decimals, as their constants of the conversions give
+    // them. All three write the last.
+    let expected = [
+      "a": "oklab(0.6 0.0524005 -0.0439693)", "b": "oklab(0.613978 0.0782295 -0.0310461)",
+      "c": "oklab(0.653316 -0.00289791 0.0485243)", "d": "rgb(128, 0, 128)",
+    ]
+    for (id, value) in expected {
+      #expect(try #require(view.document.element(id: id)).computedStyle.property("fill") == value, "\(id)")
+    }
+  }
+
+  @Test("a change of a color to another form of the same color is visible, such as rgb() to color(srgb …)")
+  func changeOfColorForm() throws {
+    // A view that a window shows restyles only the elements that a change can affect.
+    let window = TestWindow(width: 20, height: 20)
+    let view = SVGUIView(
+      frame: CGRect(x: 0, y: 0, width: 20, height: 20),
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><g id="g" color="rgb(255 0 0)">
+        <rect id="r" fill="currentColor"/><rect id="s" fill="rgb(255 0 0)"/></g></svg>
+        """#.utf8))
+    window.addSubview(view)
+    let document = view.document
+    let group = try #require(document.element(id: "g"))
+    let rect = try #require(document.element(id: "r"))
+    let other = try #require(document.element(id: "s"))
+    #expect(rect.computedStyle.property("fill") == "rgb(255, 0, 0)")
+    group.setAttribute("color", to: "color(srgb 1 0 0)")
+    #expect(group.computedStyle.property("color") == "color(srgb 1 0 0)")
+    #expect(rect.computedStyle.property("fill") == "color(srgb 1 0 0)")
+    other.setAttribute("fill", to: "color(srgb 1 0 0)")
+    #expect(other.computedStyle.property("fill") == "color(srgb 1 0 0)")
   }
 
   @Test("a view gives the values at the time that it displays, with its animations")

@@ -152,8 +152,13 @@ let width = rect.computedStyle.property("stroke-width")  // "2px"
 The values are written as browsers write them, so an app can show them as it
 shows the values of a browser:
 
-- Colors are `rgb()` or `rgba()`, with `currentcolor` resolved to the color
-  that it is.
+- Colors of hex digits, names, `rgb()`, `hsl()` and `hwb()` are `rgb()` or
+  `rgba()`, with `currentcolor` resolved to the color that it is. Colors of
+  other functions are in the forms of their functions, such as
+  `oklch(0.6 0.2 30)` and `color(display-p3 1 0 0)`, as CSS Color 4 says. A
+  `color-mix()` is in the form of its space, a relative color in the form of
+  its function, and a color that an animation interpolates in Oklab is
+  `oklab()`.
 - Absolute lengths and lengths in `em` are in pixels. A percentage stays a
   percentage, since it's resolved where it's used, such as against the
   viewport of a `width`.

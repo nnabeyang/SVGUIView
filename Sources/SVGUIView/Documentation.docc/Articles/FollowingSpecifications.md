@@ -209,6 +209,14 @@ browsers don't:
 - A `path()` of `clip-path` whose path data draws nothing, such as
   `path("M 0 0")`, is invalid, as CSS Shapes 1 says, so the element isn't
   clipped. Browsers clip the element to the empty path, which hides it.
+- A computed value of a color keeps the channels of sRGB that the color is
+  drawn with, and converts its components back from them, so a component
+  whose size is under the errors of the conversions is 0, as Safari writes
+  it, and the hue of a gray is 0, such as `oklch(0.5 0 0)` for
+  `oklch(0.5 0 30)`. A missing component of the `color` property is 0, such
+  as `oklch(0.5 0.1 0)` for `oklch(0.5 0.1 none)`, while it's `none` in other
+  properties. Browsers keep the hue and the missing component as they're
+  written.
 - CSS animations and transitions interpolate two colors in sRGB when both are
   hex colors, named colors, `currentcolor`, or colors of `rgb()`, `hsl()` or
   `hwb()` without missing components, and in Oklab otherwise, as CSS Color 4
