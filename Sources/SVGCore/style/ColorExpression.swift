@@ -327,10 +327,10 @@ struct MissingColor: Sendable, Equatable {
     isMissing.contains(true) || isAlphaMissing
   }
 
-  /// The hue that the color keeps, as the hue of another function, which a relative color in it takes, or `nil`
-  /// for a function with another hue.
+  /// The hue that the color keeps, which a relative color of the same function takes, or `nil` for another function,
+  /// whose hue of a gray is 0, as browsers take it even from `hsl()` to `hwb()`.
   func hue(in other: ColorFunction) -> Double? {
-    guard let hue, let index = function.hueIndex, !isMissing[index], function.hueSpace?.sharesHue(with: other.hueSpace) == true
+    guard let hue, let index = function.hueIndex, !isMissing[index], function.hueSpace == other.hueSpace
     else { return nil }
     return hue
   }
@@ -342,7 +342,7 @@ struct MissingColor: Sendable, Equatable {
     let black = SVGColor.named(SVGColorName(name: "black"))
     let c = color.components ?? black.components!
     var components = space.components(ofSRGB: (c.red, c.green, c.blue))
-    if let hue, let index = space.hueIndex, function.hueSpace?.sharesHue(with: space) == true {
+    if let hue, let index = space.hueIndex, function.hueSpace == space {
       components[index] = hue
     }
     let missingKinds = Set(zip(function.componentKinds, isMissing).compactMap { $1 ? $0 : nil })

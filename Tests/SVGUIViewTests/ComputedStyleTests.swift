@@ -569,6 +569,13 @@ struct ComputedStyleTests {
     ("hsl(from hsl(30 0% 50%) h s l)", "color(srgb 0.5 0.5 0.5)"),
     ("hsl(from hsl(30 0% 50%) h 50% l)", "color(srgb 0.75 0.5 0.25)"),
     ("hwb(from hsl(30 0% 50%) h w b)", "color(srgb 0.5 0.5 0.5)"),
+    ("hwb(from hwb(120 50% 50%) h 0% 0%)", "color(srgb 0 1 0)"),
+    // HSL and HWB don't share the hue of a gray, as browsers don't.
+    ("hsl(from hwb(240 50% 50%) h 100% 50%)", "color(srgb 1 0 0)"),
+    ("hwb(from hsl(240 0% 50%) h 0% 0%)", "color(srgb 1 0 0)"),
+    ("color-mix(in hsl, hwb(30 50% 50%), hsl(150 100% 50%))", "color(srgb 0.25 0.75 0.5)"),
+    ("color-mix(in hwb, hsl(30 0% 50%), hwb(150 0% 0%))", "color(srgb 0.25 0.75 0.5)"),
+    ("color-mix(in hwb, hwb(30 50% 50%), hwb(150 0% 0%))", "color(srgb 0.5 0.75 0.25)"),
     ("lch(from oklch(0.5 0 30) l c h)", "lch(42 0 0)"),
     ("color-mix(in oklch, oklch(0.5 0 30), oklch(0.7 0.1 90))", "oklch(0.6 0.05 60)"),
     ("color-mix(in oklch, oklch(0.5 0 none), oklch(0.7 0.1 90))", "oklch(0.6 0.05 90)"),

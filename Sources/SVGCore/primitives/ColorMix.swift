@@ -48,14 +48,6 @@ enum ColorMixSpace: String, Sendable {
     }
   }
 
-  /// Whether the hue of the space is the hue of another space, as HSL and HWB share theirs.
-  func sharesHue(with other: ColorMixSpace?) -> Bool {
-    switch (self, other) {
-    case (.hsl, .hsl), (.hsl, .hwb), (.hwb, .hsl), (.hwb, .hwb), (.lch, .lch), (.oklch, .oklch): true
-    default: false
-    }
-  }
-
   /// The components of a color of sRGB in the space, where the hue is `nil` for a color without one, such as a gray.
   func components(ofSRGB rgb: ColorConversion.Vector) -> [Double?] {
     switch self {
