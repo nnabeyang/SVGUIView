@@ -408,6 +408,12 @@ fingers, is edited as it's shown:
   `editMenu(for:suggestedActions:)`, as for the menu of the text interaction.
   It doesn't have AutoFill and Search Web, which the text interaction adds
   itself.
+- A press on the caret a little longer than a tap begins the loupe of the text
+  interaction, which drags the caret. A text view shows the edit menu when the
+  person lets go without moving the caret, as for a tap on the caret, but the
+  text interaction doesn't. The view shows the same menu as for a handle, at
+  the caret then. The loupe is the long press among the gestures of the
+  interaction.
 - A tap is outside the text when it's outside the rectangle along the angle of
   the text around its caret and its lines, so that a tap away from a turned
   text ends the editing at any scale of the view. A tap near the caret or a

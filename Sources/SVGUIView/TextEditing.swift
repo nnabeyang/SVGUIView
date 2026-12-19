@@ -280,8 +280,11 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   /// The loupe that shows the dragged end.
   var handleLoupe: UITextLoupeSession?
   /// The edit menu that the view shows when a person lets go of a handle that it drags, as the text interaction shows
-  /// its menu when a person lets go of a handle that the interaction drags.
+  /// its menu when a person lets go of a handle that the interaction drags, and when a person lets go of the caret
+  /// without moving it.
   lazy var editMenu = UIEditMenuInteraction(delegate: self)
+  /// The selection when the loupe of the text interaction began, while a person presses the caret, or `nil`.
+  var pressedSelection: Range<Int>?
   /// The selection that the view shows the edit menu for, until it hides the menu, or `nil`.
   var editMenuSelection: Range<Int>?
   /// The identifier of the configuration of the edit menu that the view shows, which tells it from a menu that hides
@@ -461,6 +464,10 @@ extension SVGUIView {
     session.interaction.textInput = self
     session.interaction.delegate = session
     addInteraction(session.interaction)
+    // The loupe is the gesture of the interaction that a person holds, which is a long press.
+    for gesture in session.interaction.gesturesForFailureRequirements where gesture is UILongPressGestureRecognizer {
+      gesture.addTarget(session, action: #selector(TextEditingSession.pressCaret(_:)))
+    }
     session.handlePan.addTarget(session, action: #selector(TextEditingSession.dragHandle(_:)))
     session.handlePan.delegate = session
     addGestureRecognizer(session.handlePan)

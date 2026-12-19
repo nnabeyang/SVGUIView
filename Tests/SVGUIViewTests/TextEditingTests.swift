@@ -759,12 +759,33 @@ struct TextEditingTests {
     #expect(!view.interactions.contains { $0 === session.editMenu })
   }
 
-  @Test("letting go of a handle doesn't show the edit menu without a selection")
-  func noEditMenuForCaret() async throws {
+  @Test("letting go of the caret without moving it shows the edit menu at the caret, as a text view does")
+  func editMenuAfterPressingCaret() async throws {
     let view = view(##"<text id="t" x="60" y="60">abcdefgh</text>"##)
     let session = try #require(
       await view.beginTextEditing(of: try element("t", in: view), selecting: 3..<3) ? view.textEditing : nil)
-    session.presentEditMenu()
+    func press(_ state: UIGestureRecognizer.State) {
+      session.pressCaret(PanAt(state, at: .zero))
+    }
+
+    press(.began)
+    press(.ended)
+    #expect(session.editMenuSelection == 3..<3)
+    let target = try #require(
+      session.editMenuInteraction(
+        session.editMenu, targetRectFor: UIEditMenuConfiguration(identifier: nil, sourcePoint: .zero)) as CGRect?)
+    let caret = view.caret(at: 3, in: session).rect
+    #expect(target.insetBy(dx: -1, dy: -1).contains(caret))
+    // Moving the caret with the loupe hides the menu, and letting go doesn't show it again.
+    press(.began)
+    view.selectedTextRange = TextEditingRange(5..<5)
+    #expect(session.editMenuSelection == nil)
+    press(.ended)
+    #expect(session.editMenuSelection == nil)
+    // A press that is cancelled doesn't show it.
+    press(.began)
+    press(.cancelled)
+    press(.ended)
     #expect(session.editMenuSelection == nil)
   }
 

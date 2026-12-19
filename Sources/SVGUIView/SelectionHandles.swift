@@ -129,6 +129,25 @@ extension TextEditingSession: UIGestureRecognizerDelegate {
     }
   }
 
+  /// The loupe of the text interaction begins when a person presses the caret a little longer than a tap, and the
+  /// person can drag the caret with it. A text view shows the edit menu when the person lets go without moving the
+  /// caret, as for a tap on the caret, but the text interaction doesn't, so the view shows it.
+  @objc func pressCaret(_ gesture: UIGestureRecognizer) {
+    switch gesture.state {
+    case .began:
+      pressedSelection = selection
+    case .ended:
+      if pressedSelection == selection, selection.isEmpty {
+        presentEditMenu()
+      }
+      pressedSelection = nil
+    case .cancelled, .failed:
+      pressedSelection = nil
+    default:
+      break
+    }
+  }
+
   private func endHandleDrag() {
     handleLoupe?.invalidate()
     handleLoupe = nil
@@ -136,9 +155,9 @@ extension TextEditingSession: UIGestureRecognizerDelegate {
     touchedHandle = nil
   }
 
-  /// Shows the edit menu around the selection, unless nothing is selected.
+  /// Shows the edit menu around the selection, or at the caret.
   func presentEditMenu() {
-    guard view != nil, !selection.isEmpty else { return }
+    guard view != nil else { return }
     let bounds = selectionBounds
     let identifier = NSUUID()
     editMenuSelection = selection
@@ -155,9 +174,15 @@ extension TextEditingSession: UIGestureRecognizerDelegate {
     editMenu.dismissMenu()
   }
 
-  /// The bounds of the rectangles of the selection along the angle of the text, in the coordinates of the view.
+  /// The bounds of the rectangles of the selection along the angle of the text, or of the caret, in the coordinates
+  /// of the view.
   var selectionBounds: CGRect {
     guard let view else { return .null }
+    if selection.isEmpty {
+      return view.caret(at: selection.lowerBound, in: self).corners.reduce(CGRect.null) {
+        $0.union(CGRect(origin: $1, size: .zero))
+      }
+    }
     return view.selectionRects(for: TextEditingRange(selection)).reduce(CGRect.null) { bounds, rect in
       TurnedRect(rect: rect.rect, transform: rect.transform).corners.reduce(bounds) {
         $0.union(CGRect(origin: $1, size: .zero))
