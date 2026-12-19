@@ -158,7 +158,9 @@ shows the values of a browser:
   `oklch(0.6 0.2 30)` and `color(display-p3 1 0 0)`, as CSS Color 4 says. A
   `color-mix()` is in the form of its space, a relative color in the form of
   its function, and a color that an animation interpolates in Oklab is
-  `oklab()`.
+  `oklab()`. Missing components are `none`, and the hue of a gray is the hue
+  that it's written with, such as `oklch(0.5 0 30)`, in `color` and in the
+  colors that take `currentcolor` from it too.
 - Absolute lengths and lengths in `em` are in pixels. A percentage stays a
   percentage, since it's resolved where it's used, such as against the
   viewport of a `width`.

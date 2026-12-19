@@ -31,12 +31,7 @@ extension RenderTreeBuilder {
       let deviation = max(length(deviation, .other), 0)
       let shadow = painted.offsetBy(dx: offset.width, dy: offset.height).insetBy(dx: -3 * deviation, dy: -3 * deviation)
       effectRect = painted.union(shadow)
-      let svgColor: SVGColor =
-        switch color {
-        case .color(let color): color
-        case .currentColor: element.style.color
-        case .expression(let expression): expression.resolved(currentColor: element.style.color)
-        }
+      let svgColor = element.style.resolved(color)
       // The shadow is computed in sRGB, so a color outside it is clamped to it.
       let (red, green, blue, alpha) = svgColor.sRGBClampedRGBA
       return FilterEffect(

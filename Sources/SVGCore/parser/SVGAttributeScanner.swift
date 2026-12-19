@@ -324,13 +324,12 @@ extension SVGAttributeScanner {
       guard let color = Self.color(of: function, components: components, alpha: alpha, isLegacy: isLegacy) else {
         return nil
       }
-      // `none` is a missing component, which interpolation takes from the other color.
-      let isMissing = components.map { $0 == .none }
-      let isAlphaMissing = alpha == ColorComponent.none
-      guard isMissing.contains(true) || isAlphaMissing else { return .color(color) }
-      return .missing(
-        MissingColor(
-          function: function, isMissing: isMissing, isAlphaMissing: isAlphaMissing, color: color.interpolatingInOklab))
+      // `none` is a missing component, which interpolation takes from the other color. The hue of a gray is kept
+      // too, as browsers keep it, which the channels of the color don't.
+      let missing = MissingColor.of(
+        function: function, isMissing: components.map { $0 == .none }, isAlphaMissing: alpha == ColorComponent.none,
+        hue: function.hueIndex.map { components[$0].value }, color: color)
+      return missing.map { .missing($0) } ?? .color(color)
     }
     // A relative color has only the modern syntax, and the names of the components of its function.
     let names = function.channelNames.union(["alpha"])

@@ -20,7 +20,8 @@ final class InternalAppUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["color-functions"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.segmentedControls.buttons["SVGView"].exists)
     XCTAssertTrue(app.segmentedControls.buttons["WebView"].exists)
-    XCTAssertTrue(app.staticTexts["1 / 4"].exists)
+    // The number of the files changes as files are added to the folder.
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1 / ")).firstMatch.exists)
     app.buttons["Next"].tap()
     XCTAssertTrue(app.navigationBars["color-mix-none"].waitForExistence(timeout: 10))
   }

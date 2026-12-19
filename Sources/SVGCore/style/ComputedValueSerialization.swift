@@ -53,7 +53,7 @@ extension ComputedStyle {
     case .fontWeight: CSSText.fontWeight(fontWeight)
     case .fontStyle: CSSText.fontStyle(fontStyle)
     case .writingMode: writingMode.rawValue
-    case .color: CSSText.color(color)
+    case .color: colorMissing.map(CSSText.color) ?? CSSText.color(color)
     case .fill: paintText(fill)
     case .fillOpacity: CSSText.opacity(fillOpacity)
     case .fillRule: fillRule.rawValue
@@ -161,16 +161,28 @@ extension ComputedStyle {
 
   /// A color with `currentcolor` resolved, and with its missing components, as browsers give it.
   private func colorText(_ value: ColorValue) -> String {
-    if case .expression(let expression) = value, let missing = expression.missingColor(currentColor: color) {
-      return CSSText.color(missing)
+    switch value {
+    case .color(let color): return CSSText.color(color)
+    case .currentColor: return colorMissing.map(CSSText.color) ?? CSSText.color(color)
+    case .expression(let expression):
+      if let missing = expression.missingColor(currentColor: color, currentMissing: colorMissing) {
+        return CSSText.color(missing)
+      }
+      return CSSText.color(resolved(value))
     }
-    return CSSText.color(resolved(value))
   }
 
   /// A paint with `currentcolor` resolved, as browsers give it.
   private func paintText(_ paint: Paint) -> String {
-    if case .expression(let expression) = paint, let missing = expression.missingColor(currentColor: color) {
-      return CSSText.color(missing)
+    switch paint {
+    case .currentColor:
+      if let colorMissing { return CSSText.color(colorMissing) }
+    case .expression(let expression):
+      if let missing = expression.missingColor(currentColor: color, currentMissing: colorMissing) {
+        return CSSText.color(missing)
+      }
+    default:
+      break
     }
     return switch resolved(paint) {
     case .none: "none"
@@ -360,17 +372,23 @@ enum CSSText {
 
   /// A color with missing components, which are `none` in its function, as browsers write it: in the form of its
   /// function with `none` for them, or as `rgb()` for a color of `rgb()`, whose missing components are 0, as Firefox
-  /// and Safari write it.
+  /// and Safari write it, except for a relative color of it. The hue of a gray is the hue that the function has, as
+  /// browsers keep it.
   static func color(_ missing: MissingColor) -> String {
     guard case .rgba(let value) = missing.color else { return color(missing.color) }
     switch missing.function {
-    case .rgb:
+    // A relative color of `rgb()` is written as `color(srgb …)`, with `none` for them.
+    case .rgb where value.space == nil:
       return color(missing.color)
     case .hsl, .hwb:
+      // A color of these functions without missing components is written as `rgb()`, whatever its hue is.
+      guard missing.hasMissingComponents else { return color(missing.color) }
       // The components of these functions are written as their values, with percentages, after the hue.
       let rgb = (Double(value.r.value) / 255, Double(value.g.value) / 255, Double(value.b.value) / 255)
       let space: ColorMixSpace = missing.function == .hsl ? .hsl : .hwb
-      let values = space.components(ofSRGB: rgb).map { componentNumber($0 ?? 0) }
+      var numbers = space.components(ofSRGB: rgb)
+      if let hue = missing.hue { numbers[0] = hue }
+      let values = numbers.map { componentNumber($0 ?? 0) }
       let components = values.enumerated().map { index, value in
         missing.isMissing[index] ? "none" : index == 0 ? value : value + "%"
       }
@@ -378,18 +396,19 @@ enum CSSText {
       return "\(name)(\(components.joined(separator: " "))\(alphaSuffix(value.a, isMissing: missing.isAlphaMissing)))"
     default:
       guard let space = value.space else { return color(missing.color) }
-      return color(value, in: space, isMissing: missing.isMissing, isAlphaMissing: missing.isAlphaMissing)
+      return color(
+        value, in: space, isMissing: missing.isMissing, isAlphaMissing: missing.isAlphaMissing, hue: missing.hue)
     }
   }
 
   /// A color in the form of a space, with its components converted back from its channels of sRGB.
   ///
   /// The conversions leave errors in the last digits, which the six significant digits drop, and in the components
-  /// that are 0, which are written as 0. The hue of a color without one, such as a gray, is 0, which is the hue that
-  /// it's drawn with.
+  /// that are 0, which are written as 0. The hue of a color without one, such as a gray, is the hue that the color
+  /// keeps, or 0 for one that keeps none.
   private static func color(
     _ value: SVGRGBAColor, in space: ColorMixSpace, isMissing: [Bool] = [false, false, false],
-    isAlphaMissing: Bool = false
+    isAlphaMissing: Bool = false, hue keptHue: Double? = nil
   ) -> String {
     let rgb = (Double(value.r.value) / 255, Double(value.g.value) / 255, Double(value.b.value) / 255)
     let scale: Double = space == .lab || space == .lch ? 100 : 1
@@ -400,7 +419,7 @@ enum CSSText {
       let a = componentValue(lab.1, scale: scale)
       let b = componentValue(lab.2, scale: scale)
       let (chroma, hue) = ColorConversion.polar(a: a, b: b)
-      components = [lab.0, chroma, a == 0 && b == 0 ? 0 : hue]
+      components = [lab.0, chroma, keptHue ?? (a == 0 && b == 0 ? 0 : hue)]
     default:
       components = space.components(ofSRGB: rgb).map { $0 ?? 0 }
     }

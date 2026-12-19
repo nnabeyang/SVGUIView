@@ -35,6 +35,19 @@ enum ColorMixSpace: String, Sendable {
     }
   }
 
+  /// The function that writes a color of the space, `color()` for a space of it.
+  var function: ColorFunction {
+    switch self {
+    case .hsl: .hsl
+    case .hwb: .hwb
+    case .lab: .lab
+    case .lch: .lch
+    case .oklab: .oklab
+    case .oklch: .oklch
+    default: .color(cssColorSpace!)
+    }
+  }
+
   /// The components of a color of sRGB in the space, where the hue is `nil` for a color without one, such as a gray.
   func components(ofSRGB rgb: ColorConversion.Vector) -> [Double?] {
     switch self {
@@ -106,13 +119,13 @@ enum HueInterpolationMethod: String, Sendable {
 }
 
 extension ColorConversion {
-  /// The red, green, blue and alpha of sRGB of two colors of sRGB mixed in a space, as `color-mix()` mixes them, or
-  /// `nil` for percentages that don't make a mix.
+  /// The red, green, blue and alpha of sRGB of two colors of sRGB mixed in a space, as `color-mix()` mixes them, with
+  /// the components of the mix in the space, or `nil` for percentages that don't make a mix.
   ///
   /// The components are interpolated with the alpha premultiplied, except for the hue, which goes around the circle
   /// of hues in the direction of the method. A component that's missing in one color, which is `nil`, such as the
-  /// hue of a gray or a component that's `none`, takes the value of the other, and is 0 if both miss it, as CSS
-  /// Color 4 specifies. So is the alpha.
+  /// hue of a gray or a component that's `none`, takes the value of the other, and is 0 if both miss it, where CSS
+  /// Color 4 keeps it missing, which the caller does. So is the alpha.
   ///
   /// - Parameters:
   ///   - color1: The components of the first color in the space, and its alpha.
@@ -123,7 +136,7 @@ extension ColorConversion {
     _ color1: (components: [Double?], alpha: Double?), _ percentage1: Double?,
     _ color2: (components: [Double?], alpha: Double?), _ percentage2: Double?, in space: ColorMixSpace,
     hue method: HueInterpolationMethod
-  ) -> (rgb: Vector, alpha: Double)? {
+  ) -> (rgb: Vector, alpha: Double, components: [Double])? {
     guard let (w1, w2, alphaMultiplier) = mixWeights(percentage1, percentage2) else { return nil }
 
     let c1 = color1.components
@@ -143,7 +156,7 @@ extension ColorConversion {
         mixed[index] = alpha == 0 ? v1 * w1 + v2 * w2 : (v1 * alpha1 * w1 + v2 * alpha2 * w2) / alpha
       }
     }
-    return (space.sRGB(ofComponents: mixed), alpha * alphaMultiplier)
+    return (space.sRGB(ofComponents: mixed), alpha * alphaMultiplier, mixed)
   }
 
   /// The weights of the two colors of `color-mix()`, which add up to 1, and the factor of its alpha, or `nil` for
