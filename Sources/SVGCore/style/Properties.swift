@@ -310,30 +310,40 @@ enum GlyphOrientationVerticalProperty: StyleProperty {
 enum ColorProperty: StyleProperty {
   static let id = PropertyID.color
   static let isInherited = true
-  static var initial: SVGColor { .named(SVGColorName(name: "black")) }
-  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.color }
+  static var initial: ElementColor { ElementColor(color: .named(SVGColorName(name: "black"))) }
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.elementColor }
 
   static func parse(_ text: String, origin _: DeclarationOrigin) -> ColorValue? {
     ColorValue(text)
   }
 
-  /// The color, where `currentColor` is the color of the parent.
-  static func compute(_ value: ColorValue, in resolver: StyleResolver) -> SVGColor {
-    resolver.parent.resolved(value)
+  /// The color, where `currentColor` is the color of the parent, with its missing components and its hue, which
+  /// `currentcolor` takes from the parent too.
+  static func compute(_ value: ColorValue, in resolver: StyleResolver) -> ElementColor {
+    let parent = resolver.parent
+    switch value {
+    case .color(let color):
+      return ElementColor(color: color)
+    case .currentColor:
+      return parent.elementColor
+    case .expression(let expression):
+      return ElementColor(
+        color: expression.resolved(currentColor: parent.color, currentMissing: parent.colorMissing),
+        missing: expression.missingColor(currentColor: parent.color, currentMissing: parent.colorMissing))
+    }
   }
 
-  /// The colors between two colors, which SMIL animations interpolate in sRGB.
-  static func interpolates(_ from: SVGColor, _ to: SVGColor, in resolver: StyleResolver) -> Bool {
-    colors(from, to, in: resolver).interpolates
+  /// The colors between two colors, where a missing component takes the value of the other, which SMIL animations
+  /// interpolate in sRGB.
+  static func interpolates(_ from: ElementColor, _ to: ElementColor, in resolver: StyleResolver) -> Bool {
+    from.interpolatedPair(to: to, inSRGB: resolver.interpolatesColorsInSRGB).interpolates
   }
 
-  static func interpolated(_ from: SVGColor, _ to: SVGColor, progress: Double, in resolver: StyleResolver) -> SVGColor {
-    colors(from, to, in: resolver).animated(progress: progress)
-  }
-
-  private static func colors(_ from: SVGColor, _ to: SVGColor, in resolver: StyleResolver) -> InterpolatedPair<SVGColor> {
-    guard resolver.interpolatesColorsInSRGB else { return InterpolatedPair(from: from, to: to) }
-    return InterpolatedPair(from: from.interpolatingInSRGB, to: to.interpolatingInSRGB)
+  static func interpolated(
+    _ from: ElementColor, _ to: ElementColor, progress: Double, in resolver: StyleResolver
+  ) -> ElementColor {
+    ElementColor(
+      color: from.interpolatedPair(to: to, inSRGB: resolver.interpolatesColorsInSRGB).animated(progress: progress))
   }
 }
 

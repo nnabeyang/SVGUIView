@@ -26,7 +26,10 @@ indirect enum ColorExpression: Sendable, Equatable {
   }
 
   /// The color, where `currentcolor` is the given color.
-  func resolved(currentColor: SVGColor) -> SVGColor {
+  ///
+  /// - Parameter currentMissing: The missing components and the hue of the color that `currentcolor` is, as its
+  ///   function has them, which a mix takes, or `nil` for a color without them.
+  func resolved(currentColor: SVGColor, currentMissing: MissingColor? = nil) -> SVGColor {
     switch self {
     case .color(let color):
       return color
@@ -35,39 +38,79 @@ indirect enum ColorExpression: Sendable, Equatable {
     case .missing(let color):
       return color.color
     case .mix(let space, let method, let color1, let percentage1, let color2, let percentage2):
-      let black = SVGColor.named(SVGColorName(name: "black"))
       // The percentages are checked when the expression is read, so the mix is a color.
-      guard
-        let mixed = ColorConversion.mix(
-          color1.components(in: space, currentColor: currentColor), percentage1,
-          color2.components(in: space, currentColor: currentColor), percentage2, in: space, hue: method)
-      else { return black }
-      // A mix is interpolated in Oklab, as a color of `color()` is, and is written in the form of its space, where
-      // HSL and HWB are in sRGB.
-      return SVGAttributeScanner.color(
-        red: mixed.rgb.0, green: mixed.rgb.1, blue: mixed.rgb.2, alpha: mixed.alpha,
-        space: space == .hsl || space == .hwb ? .sRGB : space)
+      return mixed(
+        space, method, color1, percentage1, color2, percentage2, currentColor: currentColor,
+        currentMissing: currentMissing)?.color ?? .named(SVGColorName(name: "black"))
     case .relative(let relative):
-      return relative.color(origin: relative.origin.resolved(currentColor: currentColor))
-        ?? .named(SVGColorName(name: "black"))
+      let origin = relative.origin
+      return relative.color(
+        origin: origin.resolved(currentColor: currentColor, currentMissing: currentMissing),
+        originHue: origin.missingColor(currentColor: currentColor, currentMissing: currentMissing)?.hue(
+          in: relative.function)) ?? .named(SVGColorName(name: "black"))
     }
   }
 
-  /// The color with its missing components, or `nil` for a color without any.
-  func missingColor(currentColor: SVGColor) -> MissingColor? {
+  /// The color with its missing components or with a hue that its channels don't keep, or `nil` for a color
+  /// without them.
+  ///
+  /// - Parameter currentMissing: The missing components and the hue of the color that `currentcolor` is, or `nil`
+  ///   for a color without them.
+  func missingColor(currentColor: SVGColor, currentMissing: MissingColor? = nil) -> MissingColor? {
     switch self {
-    case .missing(let color): color
-    case .relative(let relative): relative.missingColor(origin: relative.origin.resolved(currentColor: currentColor))
-    default: nil
+    case .color: return nil
+    case .currentColor: return currentMissing
+    case .missing(let color): return color
+    case .mix(let space, let method, let color1, let percentage1, let color2, let percentage2):
+      return mixed(
+        space, method, color1, percentage1, color2, percentage2, currentColor: currentColor,
+        currentMissing: currentMissing)?.missing
+    case .relative(let relative):
+      let origin = relative.origin
+      return relative.missingColor(
+        origin: origin.resolved(currentColor: currentColor, currentMissing: currentMissing),
+        originHue: origin.missingColor(currentColor: currentColor, currentMissing: currentMissing)?.hue(
+          in: relative.function))
     }
+  }
+
+  /// A mix and its missing components and hue, as `missing`, or `nil` for percentages that don't make a mix.
+  ///
+  /// A component is missing where it's missing in both colors, and the hue is kept for a gray, as CSS Color 4
+  /// interpolates them. A mix in HSL or HWB is written as `color(srgb …)`, which keeps neither.
+  private func mixed(
+    _ space: ColorMixSpace, _ method: HueInterpolationMethod, _ color1: ColorExpression, _ percentage1: Double?,
+    _ color2: ColorExpression, _ percentage2: Double?, currentColor: SVGColor, currentMissing: MissingColor?
+  ) -> (color: SVGColor, missing: MissingColor?)? {
+    let components1 = color1.components(in: space, currentColor: currentColor, currentMissing: currentMissing)
+    let components2 = color2.components(in: space, currentColor: currentColor, currentMissing: currentMissing)
+    guard
+      let mixed = ColorConversion.mix(components1, percentage1, components2, percentage2, in: space, hue: method)
+    else { return nil }
+    // A mix is interpolated in Oklab, as a color of `color()` is, and is written in the form of its space, where
+    // HSL and HWB are in sRGB.
+    let isLegacy = space == .hsl || space == .hwb
+    let color = SVGAttributeScanner.color(
+      red: mixed.rgb.0, green: mixed.rgb.1, blue: mixed.rgb.2, alpha: mixed.alpha, space: isLegacy ? .sRGB : space)
+    guard !isLegacy else { return (color, nil) }
+    let isMissing = (0..<3).map { components1.components[$0] == nil && components2.components[$0] == nil }
+    let missing = MissingColor.of(
+      function: space.function, isMissing: isMissing,
+      isAlphaMissing: components1.alpha == nil && components2.alpha == nil,
+      hue: space.hueIndex.map { mixed.components[$0] }, color: color)
+    return (color, missing)
   }
 
   /// The components of the color in a space that `color-mix()` interpolates in, with `nil` for the components that
   /// are missing, and for the hue of a color without one, and its alpha, `nil` if it's missing.
-  func components(in space: ColorMixSpace, currentColor: SVGColor) -> (components: [Double?], alpha: Double?) {
-    if let missing = missingColor(currentColor: currentColor) { return missing.components(in: space) }
+  func components(
+    in space: ColorMixSpace, currentColor: SVGColor, currentMissing: MissingColor? = nil
+  ) -> (components: [Double?], alpha: Double?) {
+    if let missing = missingColor(currentColor: currentColor, currentMissing: currentMissing) {
+      return missing.components(in: space)
+    }
     let black = SVGColor.named(SVGColorName(name: "black"))
-    let c = resolved(currentColor: currentColor).components ?? black.components!
+    let c = resolved(currentColor: currentColor, currentMissing: currentMissing).components ?? black.components!
     return (space.components(ofSRGB: (c.red, c.green, c.blue)), c.alpha)
   }
 
@@ -114,6 +157,17 @@ enum ColorFunction: Sendable, Equatable {
     switch self {
     case .hsl, .hwb: 0
     case .lch, .oklch: 2
+    default: nil
+    }
+  }
+
+  /// The space whose hue is the hue of the function, or `nil` for a function without one.
+  var hueSpace: ColorMixSpace? {
+    switch self {
+    case .hsl: .hsl
+    case .hwb: .hwb
+    case .lch: .lch
+    case .oklch: .oklch
     default: nil
     }
   }
@@ -167,20 +221,45 @@ struct RelativeColor: Sendable, Equatable {
   /// The alpha, which is the alpha of the origin where it's omitted.
   let alpha: SVGAttributeScanner.ColorComponent?
 
-  /// The color with the components of an origin and the components that are `none` missing, or `nil` for a color
-  /// without missing components or with components that the function doesn't take.
-  func missingColor(origin: SVGColor) -> MissingColor? {
-    let isMissing = components.map { $0 == .none }
-    let isAlphaMissing = alpha == SVGAttributeScanner.ColorComponent.none
-    guard isMissing.contains(true) || isAlphaMissing, let color = color(origin: origin) else { return nil }
-    return MissingColor(function: function, isMissing: isMissing, isAlphaMissing: isAlphaMissing, color: color)
+  /// The color with the components of an origin and the components that are `none` missing, or with a hue that its
+  /// channels don't keep, or `nil` for a color without them or with components that the function doesn't take.
+  ///
+  /// - Parameter originHue: The hue of the origin in the function, which its channels don't keep, such as the hue of
+  ///   a gray, or `nil` for the hue of its channels.
+  func missingColor(origin: SVGColor, originHue: Double? = nil) -> MissingColor? {
+    guard let (components, alpha) = resolvedComponents(origin: origin, originHue: originHue),
+      let color = color(components: components, alpha: alpha)
+    else { return nil }
+    return MissingColor.of(
+      function: function, isMissing: self.components.map { $0 == .none },
+      isAlphaMissing: self.alpha == SVGAttributeScanner.ColorComponent.none,
+      hue: function.hueIndex.map { components[$0].value }, color: color)
   }
 
   /// The color with the components of an origin, or `nil` for components that the function doesn't take.
-  func color(origin: SVGColor) -> SVGColor? {
+  ///
+  /// - Parameter originHue: The hue of the origin in the function, which its channels don't keep, such as the hue of
+  ///   a gray, or `nil` for the hue of its channels.
+  func color(origin: SVGColor, originHue: Double? = nil) -> SVGColor? {
+    guard let (components, alpha) = resolvedComponents(origin: origin, originHue: originHue) else { return nil }
+    return color(components: components, alpha: alpha)
+  }
+
+  private func color(
+    components: [SVGAttributeScanner.ColorComponent], alpha: SVGAttributeScanner.ColorComponent
+  ) -> SVGColor? {
+    SVGAttributeScanner.color(of: function, components: components, alpha: alpha, isLegacy: false, isRelative: true)
+  }
+
+  /// The components and the alpha with the names of the components of an origin replaced by their values, or `nil`
+  /// for an origin without them.
+  private func resolvedComponents(
+    origin: SVGColor, originHue: Double?
+  ) -> (components: [SVGAttributeScanner.ColorComponent], alpha: SVGAttributeScanner.ColorComponent)? {
     guard let c = origin.components else { return nil }
     var channels = function.channels(ofSRGB: (c.red, c.green, c.blue))
     channels["alpha"] = c.alpha
+    if let originHue { channels["h"] = originHue }
     func value(_ component: SVGAttributeScanner.ColorComponent) -> SVGAttributeScanner.ColorComponent {
       switch component {
       case .channel(let name):
@@ -192,13 +271,15 @@ struct RelativeColor: Sendable, Equatable {
         return component
       }
     }
-    return SVGAttributeScanner.color(
-      of: function, components: components.map(value), alpha: value(alpha ?? .channel("alpha")), isLegacy: false,
-      isRelative: true)
+    return (components.map(value), value(alpha ?? .channel("alpha")))
   }
 }
 
-/// A color whose function has missing components, which are `none`, with the color that it is where they're 0.
+/// A color whose function has missing components, which are `none`, with the color that it is where they're 0, or
+/// a hue that the channels of the color don't keep, such as the hue of a gray.
+///
+/// CSS Color 4 keeps both in computed values, and interpolates with them. A color keeps only its channels of sRGB,
+/// so that it doesn't grow, and the colors with them are expressions, which are rare.
 struct MissingColor: Sendable, Equatable {
   let function: ColorFunction
   /// Whether each of the three components of the function is missing.
@@ -206,6 +287,53 @@ struct MissingColor: Sendable, Equatable {
   let isAlphaMissing: Bool
   /// The color with the missing components as 0.
   let color: SVGColor
+  /// The hue of the function, from 0 to 360, for a color whose channels have no hue in it, such as a gray, or `nil`
+  /// for the hue of the channels.
+  let hue: Double?
+
+  init(function: ColorFunction, isMissing: [Bool], isAlphaMissing: Bool, color: SVGColor, hue: Double? = nil) {
+    self.function = function
+    self.isMissing = isMissing
+    self.isAlphaMissing = isAlphaMissing
+    self.color = color
+    self.hue = hue
+  }
+
+  /// A color of a function with its missing components and its hue, or `nil` for a color without missing
+  /// components whose channels keep its hue.
+  ///
+  /// - Parameter hue: The hue of the function, which the color keeps where its channels have no hue in the function
+  ///   and it isn't 0, or `nil` for a function without one.
+  static func of(
+    function: ColorFunction, isMissing: [Bool], isAlphaMissing: Bool, hue: Double?, color: SVGColor
+  ) -> MissingColor? {
+    var keptHue: Double?
+    if let index = function.hueIndex, let hue, !isMissing[index], let space = function.hueSpace,
+      let c = color.components, space.components(ofSRGB: (c.red, c.green, c.blue))[index] == nil
+    {
+      let degrees = hue.truncatingRemainder(dividingBy: 360)
+      let normalized = degrees < 0 ? degrees + 360 : degrees
+      keptHue = normalized == 0 || !normalized.isFinite ? nil : normalized
+    }
+    let hasMissing = isMissing.contains(true) || isAlphaMissing
+    guard hasMissing || keptHue != nil else { return nil }
+    return MissingColor(
+      function: function, isMissing: isMissing, isAlphaMissing: isAlphaMissing,
+      color: hasMissing ? color.interpolatingInOklab : color, hue: keptHue)
+  }
+
+  /// Whether a component or the alpha is missing.
+  var hasMissingComponents: Bool {
+    isMissing.contains(true) || isAlphaMissing
+  }
+
+  /// The hue that the color keeps, as the hue of another function, which a relative color in it takes, or `nil`
+  /// for a function with another hue.
+  func hue(in other: ColorFunction) -> Double? {
+    guard let hue, let index = function.hueIndex, !isMissing[index], function.hueSpace?.sharesHue(with: other.hueSpace) == true
+    else { return nil }
+    return hue
+  }
 
   /// The components of the color in a space that `color-mix()` interpolates in, with `nil` for the components that
   /// are missing, which are the components of the space analogous to the missing ones of the function, as CSS Color
@@ -214,6 +342,9 @@ struct MissingColor: Sendable, Equatable {
     let black = SVGColor.named(SVGColorName(name: "black"))
     let c = color.components ?? black.components!
     var components = space.components(ofSRGB: (c.red, c.green, c.blue))
+    if let hue, let index = space.hueIndex, function.hueSpace?.sharesHue(with: space) == true {
+      components[index] = hue
+    }
     let missingKinds = Set(zip(function.componentKinds, isMissing).compactMap { $1 ? $0 : nil })
     for (index, kind) in space.componentKinds.enumerated() where kind.map(missingKinds.contains) == true {
       components[index] = nil
@@ -229,6 +360,8 @@ struct MissingColor: Sendable, Equatable {
   ///
   /// - Parameter inSRGB: Whether the colors are interpolated in sRGB, instead of Oklab.
   func filled(from other: SVGColor, inSRGB: Bool = false) -> SVGColor {
+    // A color that keeps only its hue is interpolated as its color, whose hue the interpolation doesn't use.
+    guard hasMissingComponents else { return inSRGB ? color.interpolatingInSRGB : color }
     let space: ColorMixSpace = inSRGB ? .sRGB : .oklab
     let (components, alpha) = components(in: space)
     guard let o = other.components else { return color }

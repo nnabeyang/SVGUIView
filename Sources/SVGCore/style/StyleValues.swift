@@ -65,6 +65,47 @@ enum ColorValue: Sendable, Equatable {
   }
 }
 
+/// The computed value of `color`: the color, with the missing components and the hue of its function where the
+/// channels of the color don't keep them, which CSS Color 4 keeps in computed values and `currentcolor` takes.
+struct ElementColor: Sendable, Equatable {
+  var color: SVGColor
+  /// The missing components and the hue that the channels of the color don't keep, as its function has them, or
+  /// `nil` for a color without them.
+  var missing: MissingColor?
+
+  init(color: SVGColor, missing: MissingColor? = nil) {
+    self.color = color
+    self.missing = missing
+  }
+
+  /// The colors between two colors in the space that CSS Color 4 chooses for them, where a missing component of a
+  /// color takes the value of the other.
+  ///
+  /// - Parameter inSRGB: Whether the colors are interpolated in sRGB, as SMIL animations interpolate them.
+  func interpolatedPair(to other: ElementColor, inSRGB: Bool = false) -> InterpolatedPair<SVGColor> {
+    func filled(_ value: ElementColor, other: SVGColor) -> SVGColor {
+      if let missing = value.missing { return missing.filled(from: other, inSRGB: inSRGB) }
+      return inSRGB ? value.color.interpolatingInSRGB : value.color
+    }
+    return InterpolatedPair(from: filled(self, other: other.color), to: filled(other, other: color))
+  }
+}
+
+extension ElementColor: Animatable {
+  func interpolated(to other: ElementColor, progress: Double) -> ElementColor? {
+    let pair = interpolatedPair(to: other)
+    return pair.from.interpolated(to: pair.to, progress: progress).map { ElementColor(color: $0) }
+  }
+
+  func adding(_ other: ElementColor) -> ElementColor? {
+    color.adding(other.color).map { ElementColor(color: $0) }
+  }
+
+  func pacedDistance(to other: ElementColor) -> Double? {
+    color.pacedDistance(to: other.color)
+  }
+}
+
 /// The value of `fill-rule` or `clip-rule`.
 enum FillRule: String, CaseIterable, Sendable {
   case nonzero

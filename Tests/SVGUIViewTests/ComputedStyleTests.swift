@@ -500,7 +500,7 @@ struct ComputedStyleTests {
   /// Colors of functions other than `rgb()`, `hsl()` and `hwb()`, mixes and relative colors, with their values as at
   /// least two of Chrome, Firefox and Safari 27 write them, which is the form of their function or space with the
   /// components as numbers of at most six significant digits. A value under the errors of the conversions is 0, as
-  /// Safari writes it, and the hue of a color without one is 0, which differs from the browsers.
+  /// Safari writes it. The value of `color` is the same.
   private static let modernColors: [(value: String, expected: String)] = [
     ("oklab(54.0% -0.10 -0.02)", "oklab(0.54 -0.1 -0.02)"),
     ("oklch(60% 0.2 30)", "oklch(0.6 0.2 30)"),
@@ -550,11 +550,41 @@ struct ComputedStyleTests {
     ("oklch(from oklch(0.5 0.1 none) l c h)", "oklch(0.5 0.1 0)"),
     ("rgb(none 0 0)", "rgb(0, 0, 0)"),
     ("rgb(255 0 0 / none)", "rgba(255, 0, 0, 0)"),
-    // The browsers write the hue of a gray as it's specified.
-    ("oklch(0.5 0 30)", "oklch(0.5 0 0)"),
-    ("hsl(120 none 50%)", "hsl(0 none 50%)"),
-    // Colors of the other functions are still `rgb()`.
+    ("lab(50 none 0)", "lab(50 none 0)"),
+    ("lch(50 0 none)", "lch(50 0 none)"),
+    ("rgb(from red r none b)", "color(srgb 1 none 0)"),
+    ("oklch(from red l c none)", "oklch(0.627955 0.257683 none)"),
+    // The hue of a gray is kept as it's specified, from 0 to 360, and colors of the same function and mixes in its
+    // space take it. The hue of a gray of another function is 0, as Firefox and Safari take it.
+    ("oklch(0.5 0 30)", "oklch(0.5 0 30)"),
+    ("oklch(0.5 -0.1 30)", "oklch(0.5 0 30)"),
+    ("oklch(0.5 0 390)", "oklch(0.5 0 30)"),
+    ("oklch(0.5 0 -30)", "oklch(0.5 0 330)"),
+    ("oklch(0.5 0 30 / 0.5)", "oklch(0.5 0 30 / 0.5)"),
+    ("oklch(0.5 0 30 / none)", "oklch(0.5 0 30 / none)"),
+    ("lch(50 0 30deg)", "lch(50 0 30)"),
+    ("hsl(120 none 50%)", "hsl(120 none 50%)"),
+    ("oklch(from oklch(0.5 0 30) l c h)", "oklch(0.5 0 30)"),
+    ("oklch(from oklch(0.5 0 30) l 0.1 h)", "oklch(0.5 0.1 30)"),
+    ("hsl(from hsl(30 0% 50%) h s l)", "color(srgb 0.5 0.5 0.5)"),
+    ("hsl(from hsl(30 0% 50%) h 50% l)", "color(srgb 0.75 0.5 0.25)"),
+    ("hwb(from hsl(30 0% 50%) h w b)", "color(srgb 0.5 0.5 0.5)"),
+    ("lch(from oklch(0.5 0 30) l c h)", "lch(42 0 0)"),
+    ("color-mix(in oklch, oklch(0.5 0 30), oklch(0.7 0.1 90))", "oklch(0.6 0.05 60)"),
+    ("color-mix(in oklch, oklch(0.5 0 none), oklch(0.7 0.1 90))", "oklch(0.6 0.05 90)"),
+    ("color-mix(in oklch, oklch(0.5 0 30), oklch(0.7 0 90))", "oklch(0.6 0 60)"),
+    ("color-mix(in lch, lch(50 0 30), lch(70 30 90))", "lch(60 15 60)"),
+    ("color-mix(in lch, oklch(0.5 0 30), lch(70 30 90))", "lch(56 15 90)"),
+    ("color-mix(in hsl, hsl(30 0% 50%), hsl(90 50% 50%))", "color(srgb 0.625 0.625 0.375)"),
+    ("color-mix(in hsl, hsl(30 0% 50%), hsl(90 0% 50%))", "color(srgb 0.5 0.5 0.5)"),
+    // A component that both colors of a mix miss is missing in the mix.
+    ("color-mix(in oklch, oklch(0.5 0 none), oklch(0.7 0 none))", "oklch(0.6 0 none)"),
+    ("color-mix(in oklch, oklch(0.5 0.1 none), oklch(0.7 0.1 none))", "oklch(0.6 0.1 none)"),
+    // Colors of the other functions are still `rgb()`, whatever the hue of a gray is.
     ("hsl(120 50% 50%)", "rgb(64, 191, 64)"),
+    ("hsl(120 0% 50%)", "rgb(128, 128, 128)"),
+    ("hsl(120 0% 50% / 0.5)", "rgba(128, 128, 128, 0.5)"),
+    ("hwb(120 50% 50%)", "rgb(128, 128, 128)"),
     ("rgb(10 20 30 / 0.333)", "rgba(10, 20, 30, 0.333)"),
   ]
 
@@ -562,6 +592,7 @@ struct ComputedStyleTests {
   func modernColors() throws {
     let svg = Self.modernColors.enumerated().map { index, color in
       #"<rect id="c\#(index)" style="fill: \#(color.value)"/><stop id="s\#(index)" style="stop-color: \#(color.value)"/>"#
+        + #"<g id="k\#(index)" style="color: \#(color.value)"/>"#
     }.joined()
     let document = SVGUIView(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg">\#(svg)</svg>"#.utf8)).document
     for (index, color) in Self.modernColors.enumerated() {
@@ -569,6 +600,43 @@ struct ComputedStyleTests {
       #expect(fill == color.expected, "\(color.value)")
       let stopColor = try #require(document.element(id: "s\(index)")).computedStyle.property("stop-color")
       #expect(stopColor == color.expected, "stop-color: \(color.value)")
+      let value = try #require(document.element(id: "k\(index)")).computedStyle.property("color")
+      #expect(value == color.expected, "color: \(color.value)")
+    }
+  }
+
+  @Test(
+    "the missing components and the hue of a gray of color are inherited, and currentcolor takes them, as browsers do",
+    arguments: [
+      ("a", "color", "oklch(0.5 0.1 none)"),
+      ("b", "color", "oklch(0.5 0.1 none)"),
+      ("b", "fill", "oklch(0.5 0.1 none)"),
+      ("c", "color", "oklch(0.5 0.1 none)"),
+      ("d", "color", "oklch(0.5 0.1 0)"),
+      // Firefox writes this, and Chrome and Safari differ from it in the last digits.
+      ("e", "fill", "oklch(0.563978 0.178842 29.2339)"),
+      ("f", "drop-shadow", "oklch(0.5 0.1 none)"),
+      ("h", "color", "oklch(0.5 0 30)"),
+      ("h", "fill", "oklch(0.5 0 30)"),
+      ("h", "stop-color", "oklch(0.5 0 30)"),
+    ])
+  func missingComponentsOfColor(id: String, property: String, expected: String) throws {
+    let document = SVGUIView(
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><g id="a" style="color: oklch(0.5 0.1 none)">
+        <rect id="b" fill="currentcolor"/><rect id="c" style="color: currentcolor"/>
+        <rect id="d" style="color: oklch(from currentcolor l c h)"/>
+        <rect id="e" style="fill: color-mix(in oklch, currentcolor, red)"/>
+        <rect id="f" style="filter: drop-shadow(1px 1px currentcolor)"/></g>
+        <g style="color: oklch(0.5 0 30)"><stop id="h" style="fill: currentcolor; stop-color: currentcolor"/></g></svg>
+        """#.utf8)
+    ).document
+    let style = try #require(document.element(id: id)).computedStyle
+    if property == "drop-shadow" {
+      #expect(style.property("filter") == "drop-shadow(\(expected) 1px 1px 0px)")
+    } else {
+      #expect(style.property(property) == expected)
     }
   }
 
@@ -704,9 +772,11 @@ struct ComputedStyleTests {
         @keyframes b { from { fill: red } to { fill: oklch(60% 0.2 250) } }
         @keyframes c { from { fill: lab(50 20 30) } to { fill: lab(70 -20 10) } }
         @keyframes d { from { fill: red } to { fill: blue } }
+        @keyframes e { from { color: oklch(0.5 0.1 none) } to { color: oklch(0.7 0.1 120) } }
+        @keyframes f { from { fill: oklch(0.5 0.1 none) } to { fill: oklch(0.7 0.1 120) } }
         #a { animation: a 2s linear } #b { animation: b 2s linear } #c { animation: c 2s linear }
-        #d { animation: d 2s linear }
-        </style><rect id="a"/><rect id="b"/><rect id="c"/><rect id="d"/></svg>
+        #d { animation: d 2s linear } #e { animation: e 2s linear } #f { animation: f 2s linear }
+        </style><rect id="a"/><rect id="b"/><rect id="c"/><rect id="d"/><rect id="e"/><rect id="f"/></svg>
         """#.utf8))
     view.clock = ManualClock()
     view.isReduceMotionEnabled = { false }
@@ -714,13 +784,16 @@ struct ComputedStyleTests {
     window.addSubview(view)
     view.seek(to: .seconds(1))
     // Chrome writes the first, and Safari the others with six decimals, as their constants of the conversions give
-    // them. All three write the last.
+    // them. All three write `d`. Chrome and Firefox write the last two, whose missing hue isn't a component of Oklab,
+    // and is 0, both in `color` and in `fill`.
     let expected = [
       "a": "oklab(0.6 0.0524005 -0.0439693)", "b": "oklab(0.613978 0.0782295 -0.0310461)",
-      "c": "oklab(0.653316 -0.00289791 0.0485243)", "d": "rgb(128, 0, 128)",
+      "c": "oklab(0.653316 -0.00289791 0.0485243)", "d": "rgb(128, 0, 128)", "e": "oklab(0.6 0.025 0.0433013)",
+      "f": "oklab(0.6 0.025 0.0433013)",
     ]
     for (id, value) in expected {
-      #expect(try #require(view.document.element(id: id)).computedStyle.property("fill") == value, "\(id)")
+      let property = id == "e" ? "color" : "fill"
+      #expect(try #require(view.document.element(id: id)).computedStyle.property(property) == value, "\(id)")
     }
   }
 

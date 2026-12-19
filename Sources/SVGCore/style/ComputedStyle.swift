@@ -347,6 +347,23 @@ struct ComputedStyle: Sendable, Equatable {
       updateRareValues { $0.textDecorationThickness = newValue }
     }
   }
+  /// The missing components of `color` and the hue that its channels don't keep, as its function has them, which
+  /// its computed value and `currentcolor` keep, or `nil` for a color without them, as most colors are.
+  var colorMissing: MissingColor? {
+    get { rareValues?.values.colorMissing }
+    set {
+      guard newValue != colorMissing else { return }
+      updateRareValues { $0.colorMissing = newValue }
+    }
+  }
+  /// The computed value of `color`, which is `color` and `colorMissing`.
+  var elementColor: ElementColor {
+    get { ElementColor(color: color, missing: colorMissing) }
+    set {
+      color = newValue.color
+      colorMissing = newValue.missing
+    }
+  }
   /// How far the underline is from the alphabetic baseline, which SVGUIView reads but doesn't draw, as Chrome and
   /// Safari don't move the underline of the text of SVG by it.
   var textUnderlineOffset: TextUnderlineOffset {
@@ -369,11 +386,13 @@ struct ComputedStyle: Sendable, Equatable {
     var textDecorationColor = TextDecorationColorProperty.initial
     var textDecorationThickness = TextDecorationThicknessProperty.initial
     var textUnderlineOffset = TextUnderlineOffsetProperty.initial
+    var colorMissing: MissingColor?
 
     /// Whether every value is its initial value.
     var isInitial: Bool {
       motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
         && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
+        && colorMissing == nil
     }
   }
 
@@ -401,7 +420,7 @@ struct ComputedStyle: Sendable, Equatable {
   /// The initial value of every property, which is the style of the parent of the root element.
   static let initial = ComputedStyle(
     fontFamily: FontFamilyProperty.initial, fontSize: FontSizeProperty.initial,
-    fontWeight: FontWeightProperty.initial, writingMode: WritingModeProperty.initial, color: ColorProperty.initial,
+    fontWeight: FontWeightProperty.initial, writingMode: WritingModeProperty.initial, color: ColorProperty.initial.color,
     fill: FillProperty.initial, fillOpacity: FillOpacityProperty.initial, fillRule: FillRuleProperty.initial,
     stroke: StrokeProperty.initial, strokeOpacity: StrokeOpacityProperty.initial,
     strokeWidth: StrokeWidthProperty.initial, strokeLinecap: StrokeLinecapProperty.initial,
@@ -675,7 +694,7 @@ struct ComputedStyle: Sendable, Equatable {
   func resolved(_ paint: Paint) -> Paint {
     switch paint {
     case .currentColor: .color(color)
-    case .expression(let expression): .color(expression.resolved(currentColor: color))
+    case .expression(let expression): .color(expression.resolved(currentColor: color, currentMissing: colorMissing))
     case .url(let id, let fallback?): .url(id, fallback: resolved(fallback))
     default: paint
     }
@@ -692,7 +711,7 @@ struct ComputedStyle: Sendable, Equatable {
     let resolvedTo = to == .currentColor ? .color(color.interpolatingInSRGB) : resolved(to)
     func filled(_ paint: Paint, _ resolved: Paint, other: Paint) -> Paint {
       guard case .expression(let expression) = paint, case .color(let otherColor) = other,
-        let missing = expression.missingColor(currentColor: color)
+        let missing = expression.missingColor(currentColor: color, currentMissing: colorMissing)
       else {
         guard inSRGB, case .color(let color) = resolved else { return resolved }
         return .color(color.interpolatingInSRGB)
@@ -714,7 +733,8 @@ struct ComputedStyle: Sendable, Equatable {
     let resolvedFrom = from == .currentColor ? color.interpolatingInSRGB : resolved(from)
     let resolvedTo = to == .currentColor ? color.interpolatingInSRGB : resolved(to)
     func filled(_ value: ColorValue, _ resolved: SVGColor, other: SVGColor) -> SVGColor {
-      guard case .expression(let expression) = value, let missing = expression.missingColor(currentColor: color)
+      guard case .expression(let expression) = value,
+        let missing = expression.missingColor(currentColor: color, currentMissing: colorMissing)
       else { return inSRGB ? resolved.interpolatingInSRGB : resolved }
       return missing.filled(from: other, inSRGB: inSRGB)
     }
@@ -726,7 +746,7 @@ struct ComputedStyle: Sendable, Equatable {
     switch value {
     case .color(let color): color
     case .currentColor: color
-    case .expression(let expression): expression.resolved(currentColor: color)
+    case .expression(let expression): expression.resolved(currentColor: color, currentMissing: colorMissing)
     }
   }
 }
