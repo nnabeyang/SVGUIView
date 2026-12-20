@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import SVGTestSuite
 import SVGUIView
@@ -281,6 +282,20 @@ private func description(of fuzziness: Reftest.Fuzziness) -> String {
     + "totalPixels=\(fuzziness.totalPixels.lowerBound)-\(fuzziness.totalPixels.upperBound)"
 }
 
+/// Why the Ahem font of WPT couldn't be registered in the process, or `nil` once it is.
+///
+/// The tests read Ahem by the style sheet `/fonts/ahem.css` of WPT, which SVGUIView doesn't read, as it doesn't read
+/// the style sheets of `<link>`. So the font, which is in the test suite at its path in WPT, is registered before the
+/// first test renders, and SVGUIView finds it by its family, as it finds the fonts that an app registers.
+private let fontRegistrationFailure: String? = {
+  let url = TestSuite.bundle.bundleURL.appending(components: "wpt", "fonts", "Ahem.ttf")
+  var error: Unmanaged<CFError>?
+  if CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) { return nil }
+  let failure = error?.takeRetainedValue()
+  if let failure, CFErrorGetCode(failure) == CTFontManagerError.alreadyRegistered.rawValue { return nil }
+  return "Couldn't register \(url.lastPathComponent): \(failure.map { String(describing: $0) } ?? "no error")"
+}()
+
 /// The rendering of a file in a view of 800 × 600 points at a scale of 1, which shows the document at its size as
 /// a page does, or `nil` after recording why it couldn't be rendered.
 ///
@@ -288,6 +303,10 @@ private func description(of fuzziness: Reftest.Fuzziness) -> String {
 /// first, and is rendered at the time of its animations that they leave. Its animations don't advance by themselves.
 @MainActor
 private func screenshot(of url: URL, sourceLocation: SourceLocation) async -> Screenshot? {
+  if let fontRegistrationFailure {
+    Issue.record(Comment(rawValue: fontRegistrationFailure), sourceLocation: sourceLocation)
+    return nil
+  }
   guard let view = SVGUIView(contentsOf: url) else {
     Issue.record("Couldn't read \(url.lastPathComponent)", sourceLocation: sourceLocation)
     return nil
