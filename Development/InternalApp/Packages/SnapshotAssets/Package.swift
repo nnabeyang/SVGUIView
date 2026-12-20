@@ -20,7 +20,7 @@ let package = Package(
       checksum: "14d7c625f6bbd80b4f40b992534cc261503f6910e4063dc36c0696ece9acaf36"),
     .binaryTarget(
       name: "SVGSnapshotReferences",
-      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/910372610.zip",
-      checksum: "f305a99369bd446a4f4ce1d8a883796c9749fb24cd79b2950d40150b5f7b5f08"),
+      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/912739796.zip",
+      checksum: "8726e0362308752e37f0c20b203cc3a94329c2fe6c3a9e16044af53cc8418abe"),
   ]
 )
