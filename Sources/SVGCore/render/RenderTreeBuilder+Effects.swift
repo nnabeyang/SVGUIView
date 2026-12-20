@@ -233,7 +233,7 @@ extension RenderTreeBuilder {
         frame: frame, context: context, mode: .height, unitType: units))
     return MaskEffect(
       frame: frame, region: region, contentUnits: contentUnits, maskType: element.maskType,
-      colorInterpolation: element.colorInterpolation ?? .sRGB, contents: contents)
+      colorInterpolation: (element.colorInterpolation ?? .sRGB).used, contents: contents)
   }
 
   /// The elements that declare lines of `text-decoration` around a clip path, a mask, a pattern or a marker, which
@@ -335,6 +335,6 @@ extension RenderTreeBuilder {
       }
     return PatternPaint(
       opacity: opacity, tileSize: tileSize, transform: transform, origin: origin, frame: frame,
-      viewBoxTransform: viewBoxTransform, colorInterpolation: pattern.colorInterpolation ?? .sRGB, content: content)
+      viewBoxTransform: viewBoxTransform, content: content)
   }
 }

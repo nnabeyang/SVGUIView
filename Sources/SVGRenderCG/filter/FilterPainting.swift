@@ -100,19 +100,20 @@ extension CGPainter {
     filtered.bitmapRect(scale: scale)
   }
 
-  /// The element without its filter, painted into a bitmap of the filter region in the color space of
-  /// `color-interpolation`, or `nil` if the bitmap can't be made or the task is cancelled.
+  /// The element without its filter, painted into a bitmap of the filter region in sRGB, or `nil` if the bitmap can't
+  /// be made or the task is cancelled. `color-interpolation` doesn't apply to `<filter>`, and no browser composites
+  /// the source in another space.
   package func sourceImage(of filtered: FilteredNode) async -> CGImage? {
     guard
       let graphics = CGContext.bitmap(
-        size: bitmapRect(of: filtered).size, scale: scale, space: filtered.colorInterpolation.colorSpace),
+        size: bitmapRect(of: filtered).size, scale: scale, space: SVGColorInterpolation.sRGB.colorSpace),
       await paintSource(of: filtered, into: graphics)
     else { return nil }
     return graphics.makeImage()
   }
 
-  /// Paints the element without its filter into a cleared bitmap of the filter region at the scale, in the color
-  /// space of `color-interpolation`, and returns `false` if the task is cancelled.
+  /// Paints the element without its filter into a cleared bitmap of the filter region at the scale, which is in sRGB,
+  /// and returns `false` if the task is cancelled.
   package func paintSource(of filtered: FilteredNode, into graphics: CGContext) async -> Bool {
     let rect = bitmapRect(of: filtered)
     let transform = CGAffineTransform(scaleX: scale, y: scale)

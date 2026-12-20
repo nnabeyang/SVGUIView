@@ -143,8 +143,8 @@ extension RenderTreeBuilder {
       if case .url(let filterID) = function, let filter = filters[filterID] {
         let region = effectRect(of: filter, frame: frame, context: filterContext)
         effect = FilterEffect(
-          effectRect: region, colorInterpolation: filter.colorInterpolation ?? .sRGB,
-          colorInterpolationFilters: filter.colorInterpolationFilters ?? .linearRGB,
+          effectRect: region,
+          colorInterpolationFilters: (filter.colorInterpolationFilters ?? .linearRGB).used,
           primitives: await primitives(
             of: filter, region: region, frame: frame, context: filterContext, guard: imageReferences,
             instance: instance))
@@ -160,7 +160,7 @@ extension RenderTreeBuilder {
       source = .filtered(
         FilteredNode(
           id: partID(id, part: functions.count - 1 - i), transform: isLast ? transform : .identity, frame: frame,
-          effectRect: effect.effectRect, colorInterpolation: effect.colorInterpolation,
+          effectRect: effect.effectRect,
           colorInterpolationFilters: effect.colorInterpolationFilters, opacity: isLast ? element.opacity : 1,
           primitives: effect.primitives, source: source,
           blendMode: isLast ? element.style.mixBlendMode.cgBlendMode : .normal, clip: isLast ? clip : nil,
@@ -172,7 +172,6 @@ extension RenderTreeBuilder {
   /// What a filter element or a filter function does to its source.
   struct FilterEffect {
     let effectRect: CGRect
-    let colorInterpolation: SVGColorInterpolation
     let colorInterpolationFilters: SVGColorInterpolation
     let primitives: [FilterStep]
   }
@@ -216,7 +215,7 @@ extension RenderTreeBuilder {
         of: child, filter: filter, frame: frame, context: context, defaultSubregion: defaultSubregion)
       // The property is inherited, so the primitive has the value of the filter element where it declares none, and
       // the initial value is linearRGB.
-      let colorSpace = child.base.style.colorInterpolationFilters ?? .linearRGB
+      let colorSpace = (child.base.style.colorInterpolationFilters ?? .linearRGB).used
       if let shadow = child as? SVGFeDropShadowElement {
         let input = shadow.input ?? previousResult(of: &steps)
         steps += dropShadowSteps(

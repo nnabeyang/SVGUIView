@@ -151,7 +151,7 @@ final class SVGLinearGradientServer: SVGGradientServer {
       LinearGradientPaint(
         units: gradientUnits, transform: transform(context: context), x1: x1, y1: y1, x2: x2, y2: y2,
         spreadMethod: spreadMethod ?? .pad, colors: colors, locations: locations,
-        colorInterpolation: base.style.colorInterpolation ?? .sRGB))
+        colorInterpolation: (base.style.colorInterpolation ?? .sRGB).used))
   }
 }
 
@@ -264,6 +264,6 @@ final class SVGRadialGradientServer: SVGGradientServer {
       RadialGradientPaint(
         units: gradientUnits, transform: transform(context: context), cx: cx, cy: cy, r: r, fx: fx, fy: fy, fr: fr,
         spreadMethod: spreadMethod ?? .pad, colors: colors, locations: locations,
-        colorInterpolation: base.style.colorInterpolation ?? .sRGB))
+        colorInterpolation: (base.style.colorInterpolation ?? .sRGB).used))
   }
 }

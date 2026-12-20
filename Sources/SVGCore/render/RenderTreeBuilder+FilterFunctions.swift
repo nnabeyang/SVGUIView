@@ -35,7 +35,7 @@ extension RenderTreeBuilder {
       // The shadow is computed in sRGB, so a color outside it is clamped to it.
       let (red, green, blue, alpha) = svgColor.sRGBClampedRGBA
       return FilterEffect(
-        effectRect: effectRect, colorInterpolation: .sRGB, colorInterpolationFilters: .sRGB,
+        effectRect: effectRect, colorInterpolationFilters: .sRGB,
         primitives: Self.shadowSteps(
           of: .sourceGraphic, offset: offset, deviation: .iso(deviation),
           color: [Float(red / 255), Float(green / 255), Float(blue / 255), Float(alpha / 255)], region: effectRect,
@@ -48,7 +48,7 @@ extension RenderTreeBuilder {
       primitives = [.colorMatrix(input: nil, matrix: Self.hueRotateMatrix(degrees: degrees).map(Float.init))]
     }
     return FilterEffect(
-      effectRect: effectRect, colorInterpolation: .sRGB, colorInterpolationFilters: .sRGB,
+      effectRect: effectRect, colorInterpolationFilters: .sRGB,
       primitives: primitives.map {
         FilterStep(primitive: $0, subregion: effectRect, result: nil, colorSpace: .sRGB)
       })

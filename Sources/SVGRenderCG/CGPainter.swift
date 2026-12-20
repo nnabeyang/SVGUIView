@@ -529,7 +529,9 @@ package struct CGPainter {
   private func paint(_ pattern: PatternPaint, path: CGPath, fillRule: CGPathFillRule, into graphics: CGContext) async {
     let tileScale = tileScale(of: pattern, path: path, in: graphics)
     guard
-      let tile = CGContext.bitmap(size: pattern.tileSize, scale: tileScale, space: pattern.colorInterpolation.colorSpace)
+      // The content is composited in sRGB: `color-interpolation` chooses no space for compositing, as no browser
+      // composites in another one.
+      let tile = CGContext.bitmap(size: pattern.tileSize, scale: tileScale, space: SVGColorInterpolation.sRGB.colorSpace)
     else { return }
     // The content fills the pixels of the tile, which are rounded up, so that no row or column at its edges is only
     // partly painted, as the cells show the whole image at the size of the tile.

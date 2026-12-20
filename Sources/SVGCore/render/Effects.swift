@@ -96,12 +96,11 @@ package final class PatternPaint: Sendable {
   package let frame: CGRect
   /// The transform of the `viewBox` of the `<pattern>` element into the tile.
   package let viewBoxTransform: CGAffineTransform?
-  package let colorInterpolation: SVGColorInterpolation
   package let content: [RenderNode]
 
   init(
     opacity: CGFloat, tileSize: CGSize, transform: CGAffineTransform, origin: CGPoint, frame: CGRect,
-    viewBoxTransform: CGAffineTransform?, colorInterpolation: SVGColorInterpolation, content: [RenderNode]
+    viewBoxTransform: CGAffineTransform?, content: [RenderNode]
   ) {
     self.opacity = opacity
     self.tileSize = tileSize
@@ -109,7 +108,6 @@ package final class PatternPaint: Sendable {
     self.origin = origin
     self.frame = frame
     self.viewBoxTransform = viewBoxTransform
-    self.colorInterpolation = colorInterpolation
     self.content = content
   }
 }

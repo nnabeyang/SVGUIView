@@ -13,8 +13,6 @@ package struct FilteredNode: Sendable {
   package let frame: CGRect
   /// The filter region.
   package let effectRect: CGRect
-  /// The color space of the source image.
-  package let colorInterpolation: SVGColorInterpolation
   /// The color space that the primitives draw into.
   package let colorInterpolationFilters: SVGColorInterpolation
   /// The opacity of the element, which the result of the filter is drawn with after the clip path and the mask.
@@ -136,7 +134,7 @@ extension FilteredNode {
   /// The node with another filter region.
   private func with(effectRect: CGRect) -> FilteredNode {
     FilteredNode(
-      id: id, transform: transform, frame: frame, effectRect: effectRect, colorInterpolation: colorInterpolation,
+      id: id, transform: transform, frame: frame, effectRect: effectRect,
       colorInterpolationFilters: colorInterpolationFilters, opacity: opacity, primitives: primitives, source: source,
       blendMode: blendMode, clip: clip, mask: mask)
   }

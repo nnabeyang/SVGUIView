@@ -133,7 +133,7 @@ extension RadialGradientPaint {
 private func gradientSpace(colors: [CGColor], interpolation: SVGColorInterpolation) -> CGColorSpace {
   let isOutside = colors.contains(where: \.isOutsideSRGB)
   return switch interpolation {
-  case .sRGB: isOutside ? extendedSRGB : CGColorSpaceCreateDeviceRGB()
+  case .auto, .sRGB: isOutside ? extendedSRGB : CGColorSpaceCreateDeviceRGB()
   case .linearRGB: isOutside ? extendedLinearSRGB : linearSRGB
   }
 }
