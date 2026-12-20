@@ -228,6 +228,11 @@ browsers don't:
   for the lightness of Oklab. Safari and Firefox interpolate `rgb(none 0 0)`
   in sRGB, Safari interpolates `currentcolor` in the space of its color, and
   Chrome doesn't carry missing components forward to another space.
+- A `<feTile>` places each tile where Filter Effects 1 places it, at the pixel
+  nearest to its corner, so that tiles whose size is a fraction of pixels stay
+  in their places, and are a pixel wider or narrower than one another. Browsers
+  repeat such tiles every whole number of pixels, which moves the tiles further
+  from their places one after another.
 
 A view pauses its animations while it isn't on the screen, and resumes them
 where they stopped. To keep them in step with the clock, seek to the time with
