@@ -576,3 +576,95 @@ extension PathData: Animatable {
       })
   }
 }
+
+/// Filters are interpolated function by function, as Filter Effects 1 specifies. A list that is shorter than the
+/// other, or `none`, gets the functions that it lacks at their initial values for interpolation, as long as its
+/// functions are of the kinds of the first ones of the other. Lists with functions of other kinds, or with `url()`,
+/// change discretely.
+extension SVGFilter {
+  /// The filter at `progress` between `self` and `other`, or `nil` when the two filters change discretely.
+  ///
+  /// - Parameter colors: The color at a progress between the colors of two drop shadows, or `nil` when they can't be
+  ///   interpolated, which resolves `currentColor`.
+  func interpolated(
+    to other: SVGFilter, progress: Double, colors: (ColorValue, ColorValue, Double) -> ColorValue?
+  ) -> SVGFilter? {
+    let from = functions
+    let to = other.functions
+    guard !from.contains(where: \.isReference), !to.contains(where: \.isReference) else { return nil }
+    // The functions of the shorter list are the first ones of the longer list.
+    guard zip(from, to).allSatisfy({ $0.hasSameKind(as: $1) }) else { return nil }
+    let paddedFrom = from + to.dropFirst(from.count).map(\.initialForInterpolation)
+    let paddedTo = to + from.dropFirst(to.count).map(\.initialForInterpolation)
+    var result = [SVGFilterFunction]()
+    for (from, to) in zip(paddedFrom, paddedTo) {
+      guard let function = from.interpolated(to: to, progress: progress, colors: colors) else { return nil }
+      result.append(function)
+    }
+    return result.isEmpty ? SVGFilter.none : .list(result)
+  }
+
+  /// The functions of the filter, which are none for `none`.
+  private var functions: [SVGFilterFunction] {
+    if case .list(let functions) = self { functions } else { [] }
+  }
+}
+
+extension SVGFilterFunction {
+  /// Whether the function references a `<filter>` element.
+  fileprivate var isReference: Bool {
+    if case .url = self { true } else { false }
+  }
+
+  /// Whether the function is of the same kind as another one, such as two blurs.
+  fileprivate func hasSameKind(as other: SVGFilterFunction) -> Bool {
+    switch (self, other) {
+    case (.blur, .blur), (.dropShadow, .dropShadow), (.hueRotate, .hueRotate): true
+    case (.colorAdjust(let adjust, _), .colorAdjust(let otherAdjust, _)): adjust == otherAdjust
+    default: false
+    }
+  }
+
+  /// The function of the same kind at its initial value for interpolation, which Filter Effects 1 gives each
+  /// function, and which is 0 for `grayscale()`, `invert()` and `sepia()`, unlike their default amount.
+  fileprivate var initialForInterpolation: SVGFilterFunction {
+    switch self {
+    case .url: self
+    case .blur: .blur(.number(0))
+    case .dropShadow:
+      .dropShadow(
+        color: .color(.named(SVGColorName(name: "transparent"))), dx: .number(0), dy: .number(0),
+        deviation: .number(0))
+    case .colorAdjust(let adjust, _):
+      switch adjust {
+      case .brightness, .contrast, .opacity, .saturate: .colorAdjust(adjust, 1)
+      case .grayscale, .invert, .sepia: .colorAdjust(adjust, 0)
+      }
+    case .hueRotate: .hueRotate(0)
+    }
+  }
+
+  /// The function between two functions of the same kind, or `nil` if they can't be interpolated. A blur and an
+  /// amount that go past their ranges, as an easing function can make them, are clamped to them.
+  fileprivate func interpolated(
+    to other: SVGFilterFunction, progress: Double, colors: (ColorValue, ColorValue, Double) -> ColorValue?
+  ) -> SVGFilterFunction? {
+    switch (self, other) {
+    case (.blur(let deviation), .blur(let toDeviation)):
+      return deviation.interpolated(to: toDeviation, progress: progress).map { .blur($0.nonNegative) }
+    case (.dropShadow(let color, let dx, let dy, let deviation), .dropShadow(let toColor, let toDX, let toDY, let toDeviation)):
+      guard let color = colors(color, toColor, progress), let dx = dx.interpolated(to: toDX, progress: progress),
+        let dy = dy.interpolated(to: toDY, progress: progress),
+        let deviation = deviation.interpolated(to: toDeviation, progress: progress)
+      else { return nil }
+      return .dropShadow(color: color, dx: dx, dy: dy, deviation: deviation.nonNegative)
+    case (.colorAdjust(let adjust, let amount), .colorAdjust(let toAdjust, let toAmount)) where adjust == toAdjust:
+      let value = max(amount + (toAmount - amount) * progress, 0)
+      return .colorAdjust(adjust, adjust.isClamped ? min(value, 1) : value)
+    case (.hueRotate(let angle), .hueRotate(let toAngle)):
+      return .hueRotate(angle + (toAngle - angle) * progress)
+    default:
+      return nil
+    }
+  }
+}

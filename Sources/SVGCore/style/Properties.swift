@@ -1280,8 +1280,30 @@ enum FilterProperty: StyleProperty {
   static let initial = SVGFilter.none
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.filter }
 
+  /// SMIL animations change filters discretely, as Chrome and Safari do. CSS animations interpolate the filter
+  /// functions with the rules of Filter Effects 1.
+  static let isInterpolable = false
+
   static func parse(_ text: String, origin _: DeclarationOrigin) -> SVGFilter? {
     SVGFilter(description: text.trimmingCharacters(in: .whitespacesAndNewlines))
+  }
+
+  static func interpolates(_ from: SVGFilter, _ to: SVGFilter, in resolver: StyleResolver) -> Bool {
+    from.interpolated(to: to, progress: 0.5, colors: colors(in: resolver)) != nil
+  }
+
+  /// The filter between two filters, where the colors of drop shadows are interpolated as the colors of other
+  /// properties, with `currentColor` as the color of the element.
+  static func interpolated(_ from: SVGFilter, _ to: SVGFilter, progress: Double, in resolver: StyleResolver) -> SVGFilter {
+    from.interpolated(to: to, progress: progress, colors: colors(in: resolver)) ?? discrete(from, to, progress: progress)
+  }
+
+  /// The color between the colors of two drop shadows, or `nil` if they can't be interpolated.
+  private static func colors(in resolver: StyleResolver) -> (ColorValue, ColorValue, Double) -> ColorValue? {
+    { from, to, progress in
+      let colors = resolver.style.resolvedForInterpolation(from, to, inSRGB: resolver.interpolatesColorsInSRGB)
+      return colors.interpolates ? .color(colors.animated(progress: progress)) : nil
+    }
   }
 }
 
