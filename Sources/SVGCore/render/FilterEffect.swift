@@ -28,9 +28,39 @@ package struct FilteredNode: Sendable {
   package var clip: ClipPathEffect?
   /// The mask of the element, which masks the result after the clip path.
   package var mask = MaskApplication.none
+  /// The rectangle that the bitmaps of the filter cover, with whole pixels that cover the filter region, or `nil` if
+  /// they start at the origin of the filter region.
+  ///
+  /// `aligned(on:scale:)` sets it, so that the pixels of the bitmaps are those of the device.
+  package private(set) var pixelBounds: CGRect?
 }
 
 extension FilteredNode {
+  /// The rectangle that the bitmaps of the filter cover at a scale: `pixelBounds`, or the filter region with its width
+  /// and height rounded up to whole pixels, or the filter region if it has no pixel.
+  ///
+  /// The images of the filter are drawn into this rectangle, so that they're copied pixel for pixel rather than
+  /// scaled a little.
+  package func bitmapRect(scale: CGFloat) -> CGRect {
+    pixelBounds ?? CGContext.bitmapRect(of: effectRect, scale: scale)
+  }
+
+  /// The node with the bitmaps of its filter on the pixels of the device at a scale, if the pixels of the bitmaps are
+  /// those of the device, which `pixels` gives for the filter region, so that the source image and the result are
+  /// copied pixel for pixel, and an element whose filter changes nothing has the pixels that it has without it.
+  ///
+  /// Otherwise the bitmaps start at the origin of the filter region.
+  ///
+  /// - Parameter pixels: The origin in the user space of the element and the numbers of the whole pixels of the device
+  ///   that cover the filter region, or `nil` if the pixels of the device aren't on the axes of the user space.
+  package func aligned(on pixels: (origin: CGPoint, width: Int, height: Int)?, scale: CGFloat) -> FilteredNode {
+    guard let pixels, pixels.width > 0, pixels.height > 0 else { return self }
+    var aligned = self
+    aligned.pixelBounds = CGContext.bitmapRect(
+      at: pixels.origin, width: pixels.width, height: pixels.height, scale: scale)
+    return aligned
+  }
+
   /// The node with its filter region limited to what's visible with its width and its height added on each side, and
   /// the distance that the primitives reach, so that the bitmaps of a huge region, or of one far away that a
   /// transform brings into view, can be made, and the visible pixels are the ones of the whole region.
