@@ -10,7 +10,6 @@ final class SVGFilterElement: SVGDrawableElement {
   let filterUnits: SVGUnitType?
   let primitiveUnits: SVGUnitType?
 
-  let colorInterpolation: SVGColorInterpolation?
   let colorInterpolationFilters: SVGColorInterpolation?
 
   static var type: SVGElementName {
@@ -31,7 +30,6 @@ final class SVGFilterElement: SVGDrawableElement {
     self.base = base
     self.children = children
     let attributes = base.attributes
-    colorInterpolation = base.style.colorInterpolation
     colorInterpolationFilters = base.style.colorInterpolationFilters
     x = .init(attributes["x"])
     y = .init(attributes["y"])

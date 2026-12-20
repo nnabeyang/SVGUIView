@@ -120,6 +120,13 @@ without them:
   painted with the fill and the stroke of the element that declares them, as
   SVG 2 defines, where the font puts them. Their computed values are read, as
   ``SVGDocument/ComputedStyle/property(_:)`` gives them.
+- Compositing in the color space of `color-interpolation`. SVG 2 says that
+  the property also chooses the space that graphics elements are composited
+  in, but no browser composites in another space than sRGB, so SVGUIView
+  composites in sRGB too. The property chooses the space that gradients are
+  interpolated in, and the space of the luminance of masks. Its values of
+  `<color-interpolation-method>`, such as `in oklab`, which a later draft of
+  SVG 2 adds and no browser reads, are invalid.
 - The network, unless ``ExternalResources/allowingNetwork()`` allows it. By
   default, only `data:` URLs, references within the document, and the files
   that ``ExternalResources`` allows are loaded. `http` URLs are never read.

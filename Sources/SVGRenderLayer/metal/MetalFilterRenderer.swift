@@ -81,8 +81,8 @@ package final class MetalFilterRenderer: Sendable {
   /// color space of `color-interpolation-filters`, or `nil` if the filter can't be run on the GPU.
   ///
   /// - Parameters:
-  ///   - source: The image of the element without its filter, in the color space of `color-interpolation`, of the
-  ///     size of the filter region at the scale.
+  ///   - source: The image of the element without its filter, in sRGB, of the size of the filter region at the
+  ///     scale.
   ///   - scale: The scale of the screen.
   package func render(_ filtered: FilteredNode, source: MTLTexture, scale: CGFloat) async -> MTLTexture? {
     guard let buffer = queue.makeCommandBuffer() else { return nil }
@@ -111,7 +111,7 @@ package final class MetalFilterRenderer: Sendable {
       let resultBuffer = device.makeBuffer(length: length, options: .storageModeShared),
       let graphics = CGContext(
         data: sourceBuffer.contents(), width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
-        space: filtered.colorInterpolation.colorSpace, bitmapInfo: bitmapInfo)
+        space: SVGColorInterpolation.sRGB.colorSpace, bitmapInfo: bitmapInfo)
     else { return nil }
     graphics.clear(CGRect(x: 0, y: 0, width: width, height: height))
     guard await painter.paintSource(of: filtered, into: graphics), !Task.isCancelled else { return nil }
@@ -318,7 +318,7 @@ private struct FilterRun {
   /// on the GPU.
   mutating func encode(source: MTLTexture) -> MTLTexture? {
     guard geometry.isSupported, source.width == width, source.height == height else { return nil }
-    let sourceImage = FilterImage(texture: source, space: filtered.colorInterpolation)
+    let sourceImage = FilterImage(texture: source, space: .sRGB)
     var input = sourceImage
     for step in filtered.primitives {
       guard let result = apply(step, source: sourceImage, input: input) else { return nil }

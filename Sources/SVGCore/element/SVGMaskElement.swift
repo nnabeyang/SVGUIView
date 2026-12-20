@@ -1,14 +1,22 @@
 import CoreGraphics
 import Foundation
 
+/// A value of `color-interpolation` or `color-interpolation-filters`. With `auto`, the user agent chooses the color
+/// space, and SVGUIView chooses sRGB, as Chrome and Safari do.
 package enum SVGColorInterpolation: String, CaseIterable, Sendable {
+  case auto
   case sRGB
   case linearRGB
+
+  /// The value that's used, which is sRGB for `auto`, so that the render tree has only sRGB and linearRGB.
+  package var used: SVGColorInterpolation {
+    self == .auto ? .sRGB : self
+  }
 
   /// The color space that colors are interpolated in.
   package var colorSpace: CGColorSpace {
     switch self {
-    case .sRGB:
+    case .auto, .sRGB:
       CGColorSpace(name: CGColorSpace.sRGB)!
     case .linearRGB:
       CGColorSpace(name: CGColorSpace.linearSRGB)!

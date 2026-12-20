@@ -8,7 +8,6 @@ package enum SVGUnitType: String, Sendable {
 
 final class SVGPatternElement: SVGDrawableElement {
   let base: SVGBaseElement
-  let colorInterpolation: SVGColorInterpolation?
   let x: SVGLength?
   let y: SVGLength?
   let width: SVGLength?
@@ -42,7 +41,6 @@ final class SVGPatternElement: SVGDrawableElement {
     self.children = children
     childrenOwner = base.elementID
     let attributes = base.attributes
-    colorInterpolation = base.style.colorInterpolation
     x = SVGLength(attributes["x"])
     y = SVGLength(attributes["y"])
     width = SVGLength(attributes["width"])
@@ -60,7 +58,6 @@ final class SVGPatternElement: SVGDrawableElement {
   /// none of its own.
   init(lhs: SVGPatternElement, rhs: SVGPatternElement) {
     base = lhs.base
-    colorInterpolation = lhs.colorInterpolation ?? rhs.colorInterpolation
     x = lhs.x ?? rhs.x
     y = lhs.y ?? rhs.y
     width = lhs.width ?? rhs.width

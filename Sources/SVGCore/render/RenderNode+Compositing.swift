@@ -74,7 +74,7 @@ extension RenderNode {
       .filtered(
         FilteredNode(
           id: filtered.id, transform: .identity, frame: filtered.frame, effectRect: filtered.effectRect,
-          colorInterpolation: filtered.colorInterpolation, colorInterpolationFilters: filtered.colorInterpolationFilters,
+          colorInterpolationFilters: filtered.colorInterpolationFilters,
           opacity: 1, primitives: filtered.primitives, source: filtered.source, clip: filtered.clip,
           mask: filtered.mask))
     }
