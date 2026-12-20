@@ -219,9 +219,11 @@ private struct FilterGeometry {
   let filtered: FilteredNode
   let scale: CGFloat
 
+  /// The rectangle of the filter bitmap of the CPU, from `FilteredNode.bitmapRect(scale:)`.
+  var bitmapRect: CGRect { filtered.bitmapRect(scale: scale) }
   /// The pixels of the filter bitmap of the CPU, whose width and height are rounded up to whole pixels.
-  var width: Int { CGContext.bitmapLayout(size: filtered.effectRect.size, scale: scale)?.width ?? 0 }
-  var height: Int { CGContext.bitmapLayout(size: filtered.effectRect.size, scale: scale)?.height ?? 0 }
+  var width: Int { CGContext.bitmapLayout(size: bitmapRect.size, scale: scale)?.width ?? 0 }
+  var height: Int { CGContext.bitmapLayout(size: bitmapRect.size, scale: scale)?.height ?? 0 }
 
   func isOnPixels(_ value: CGFloat) -> Bool {
     abs(value - value.rounded()) < 1e-6
@@ -229,12 +231,12 @@ private struct FilterGeometry {
 
   /// The pixels of a rectangle of the filter region, from the top left, or `nil` if its edges aren't on the pixels.
   func area(of rect: CGRect) -> DrawArea? {
-    let effectRect = filtered.effectRect
-    let left = (rect.minX - effectRect.minX) * scale
-    let right = (rect.maxX - effectRect.minX) * scale
+    let origin = bitmapRect.origin
+    let left = (rect.minX - origin.x) * scale
+    let right = (rect.maxX - origin.x) * scale
     // The bitmaps of the CPU have their origin at the bottom left.
-    let bottom = (rect.minY - effectRect.minY) * scale
-    let top = (rect.maxY - effectRect.minY) * scale
+    let bottom = (rect.minY - origin.y) * scale
+    let top = (rect.maxY - origin.y) * scale
     guard [left, right, bottom, top].allSatisfy(isOnPixels) else { return nil }
     func clamped(_ value: CGFloat) -> Int32 {
       Int32(max(-1, min(CGFloat(Int32.max / 2), value.rounded())))

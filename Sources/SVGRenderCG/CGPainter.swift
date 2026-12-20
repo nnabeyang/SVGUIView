@@ -434,8 +434,6 @@ package struct CGPainter {
     )
   }
 
-  /// The origin in the user space and the numbers of the whole pixels of a transform that cover a rectangle, or `nil`
-  /// if the transform turns or stretches the user space, whose pixels aren't on its axes.
   /// The pixels of the device in a unit of a space whose transform to the device is `ctm`, along the axis that it
   /// enlarges more, or `nil` if it has none.
   static func pixelScale(of ctm: CGAffineTransform) -> CGFloat? {
@@ -457,13 +455,16 @@ package struct CGPainter {
   /// transform, so that what it draws is as sharp as it is without the enlargement. Elsewhere it has the scale of the
   /// painter, but no more than `maximumBitmapOversampling` times as fine as the pixels of the device, so that a much
   /// reduced space doesn't make a bitmap much larger than what it draws. Unlike the bitmap of a clip path or a mask,
-  /// its pixels aren't a whole number of times as fine as the pixels of the device, as its origin isn't on them.
+  /// its pixels aren't a whole number of times as fine as the pixels of the device. A bitmap of a filter with the
+  /// pixels of the device has its origin on them, from `FilteredNode.aligned(on:scale:)`, and a tile doesn't.
   package func bitmapScale(for ctm: CGAffineTransform) -> CGFloat {
     guard let pixelScale = Self.pixelScale(of: ctm) else { return scale }
     return isEnlargement(pixelScale) ? pixelScale : min(scale, pixelScale * Self.maximumBitmapOversampling)
   }
 
-  private static func pixels(of rect: CGRect, on ctm: CGAffineTransform, scale: CGFloat) -> (CGPoint, Int, Int)? {
+  /// The origin in the user space and the numbers of the whole pixels of a transform that cover a rectangle, or `nil`
+  /// if the transform turns or stretches the user space, whose pixels aren't on its axes.
+  static func pixels(of rect: CGRect, on ctm: CGAffineTransform, scale: CGFloat) -> (CGPoint, Int, Int)? {
     let tolerance = 1e-6
     guard abs(ctm.b) <= tolerance * scale, abs(ctm.c) <= tolerance * scale,
       abs(abs(ctm.a) - abs(ctm.d)) <= tolerance * scale

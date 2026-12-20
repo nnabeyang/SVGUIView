@@ -48,9 +48,17 @@ extension CGPainter {
     guard width > 0, height > 0, width.isFinite, height.isFinite else { return (painter, limited) }
     let reduction = min(
       (Self.maximumFilterArea / (width * height)).squareRoot(), Self.maximumFilterSide / max(width, height), 1)
-    guard reduction < 1 else { return (painter, limited) }
+    guard reduction < 1 else { return (painter, painter.aligned(limited, ctm: ctm)) }
     let reduced = CGPainter(scale: painter.scale * reduction)
     return (reduced, reduced.visiblePart(of: filtered, showing: visible))
+  }
+
+  /// The element with the bitmaps of its filter on the pixels of a context whose transform is `ctm`, if the bitmaps
+  /// have the pixels of the context, which they don't where a blur or the size of the region makes them coarser.
+  private func aligned(_ filtered: FilteredNode, ctm: CGAffineTransform) -> FilteredNode {
+    let device = filtered.transform.concatenating(ctm)
+    guard let pixelScale = Self.pixelScale(of: device), abs(pixelScale - scale) <= scale * 1e-6 else { return filtered }
+    return filtered.aligned(on: Self.pixels(of: filtered.effectRect, on: device, scale: scale), scale: scale)
   }
 
   /// The element with its filter region limited to a rectangle that shows of a context that its result is drawn
@@ -87,13 +95,9 @@ extension CGPainter {
     cgContext.restoreGState()
   }
 
-  /// The rectangle that the bitmaps of a filter cover: the filter region, with its width and height rounded up to
-  /// whole pixels at the scale, or the filter region if it has no pixel.
-  ///
-  /// The images of the filter are drawn into this rectangle, so that they're copied pixel for pixel rather than
-  /// scaled a little.
+  /// The rectangle that the bitmaps of a filter cover at the scale, from `FilteredNode.bitmapRect(scale:)`.
   package func bitmapRect(of filtered: FilteredNode) -> CGRect {
-    CGContext.bitmapRect(of: filtered.effectRect, scale: scale)
+    filtered.bitmapRect(scale: scale)
   }
 
   /// The element without its filter, painted into a bitmap of the filter region in the color space of
@@ -101,7 +105,7 @@ extension CGPainter {
   package func sourceImage(of filtered: FilteredNode) async -> CGImage? {
     guard
       let graphics = CGContext.bitmap(
-        size: filtered.effectRect.size, scale: scale, space: filtered.colorInterpolation.colorSpace),
+        size: bitmapRect(of: filtered).size, scale: scale, space: filtered.colorInterpolation.colorSpace),
       await paintSource(of: filtered, into: graphics)
     else { return nil }
     return graphics.makeImage()
@@ -110,7 +114,7 @@ extension CGPainter {
   /// Paints the element without its filter into a cleared bitmap of the filter region at the scale, in the color
   /// space of `color-interpolation`, and returns `false` if the task is cancelled.
   package func paintSource(of filtered: FilteredNode, into graphics: CGContext) async -> Bool {
-    let rect = filtered.effectRect
+    let rect = bitmapRect(of: filtered)
     let transform = CGAffineTransform(scaleX: scale, y: scale)
       .translatedBy(x: -rect.minX, y: -rect.minY)
     graphics.saveGState()
@@ -129,14 +133,13 @@ extension CGPainter {
   /// A primitive whose result can't be made, or a cancelled task, ends the filter with the result of the primitives
   /// before it.
   package func filterResult(of filtered: FilteredNode, source srcImage: CGImage) async -> CGImage? {
-    let effectRect = filtered.effectRect
     let bitmapRect = bitmapRect(of: filtered)
     guard
       let filterCgContext = CGContext.bitmap(
-        size: effectRect.size, scale: scale, space: filtered.colorInterpolationFilters.colorSpace)
+        size: bitmapRect.size, scale: scale, space: filtered.colorInterpolationFilters.colorSpace)
     else { return nil }
     let transform = CGAffineTransform(scaleX: scale, y: scale)
-      .translatedBy(x: -effectRect.minX, y: -effectRect.minY)
+      .translatedBy(x: -bitmapRect.minX, y: -bitmapRect.minY)
     filterCgContext.concatenate(transform)
     filterCgContext.saveGState()
     var results = [String: CGImage]()
