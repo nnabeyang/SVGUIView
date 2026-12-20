@@ -73,6 +73,35 @@ struct SMILAttributeTests {
     #expect(discrete.points.points == [CGPoint(x: 0, y: 0), CGPoint(x: 20, y: 0)])
   }
 
+  /// Animations of the `path` of a `<textPath>`, times, and the path data then.
+  private static let textPaths: [(String, Double, String)] = [
+    (#"path="M0 0 L10 0"><animate attributeName="path" to="M0 10 L20 10" dur="2s"/>"#, 1, "M0 5 L15 5"),
+    // A command in its relative form is interpolated with the same command in its absolute form.
+    (#"path="M0 0 l10 0"><animate attributeName="path" to="M0 10 L20 10" dur="2s"/>"#, 1, "M0 5 L15 5"),
+    // Path data with different commands changes discretely.
+    (#"path="M0 0 L10 0"><animate attributeName="path" to="M0 0 L10 0 L10 10" dur="2s"/>"#, 0.5, "M0 0 L10 0"),
+    (#"path="M0 0 L10 0"><animate attributeName="path" to="M0 0 L10 0 L10 10" dur="2s"/>"#, 1.5, "M0 0 L10 0 L10 10"),
+    // Without the attribute, a to-animation goes from no path data, which has no commands, so it changes discretely.
+    (#"><animate attributeName="path" to="M0 10 L20 10" dur="2s"/>"#, 0.5, ""),
+    (#"><animate attributeName="path" to="M0 10 L20 10" dur="2s"/>"#, 1.5, "M0 10 L20 10"),
+    // Path data with the same commands adds number by number.
+    (
+      #"path="M0 0 L10 0"><animate attributeName="path" from="M0 0 L0 0" to="M0 10 L10 10" dur="2s" additive="sum"/>"#,
+      1, "M0 5 L15 5"
+    ),
+    (#"path="M0 0 L10 0"><animate attributeName="path" by="M0 10 L10 0" dur="2s"/>"#, 1, "M0 5 L15 0"),
+    // A by-animation of other commands has no effect, and neither has an invalid value.
+    (#"path="M0 0 L10 0"><animate attributeName="path" by="M0 10" dur="2s"/>"#, 1, "M0 0 L10 0"),
+    (#"path="M0 0 L10 0"><animate attributeName="path" values="x;M0 10 L20 10" dur="2s"/>"#, 1, "M0 0 L10 0"),
+  ]
+
+  @Test("the path of a textPath is interpolated as d is", arguments: textPaths)
+  func textPathPath(content: String, time: Double, path: String) throws {
+    let textPath = try element(
+      #"<text><textPath id="e" "# + content + "ab</textPath></text>", at: time, as: SVGTSpanElement.self)
+    #expect(textPath.pathData == PathData(path))
+  }
+
   @Test("other attributes change discretely, and classes change the rules that match")
   func discreteAttributes() throws {
     let use = try element(

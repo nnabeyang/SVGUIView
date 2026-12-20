@@ -76,6 +76,12 @@ extension PathData {
     ])
   }
 
+  /// The path data as the text of an attribute that isn't a presentation attribute, such as the `path` of a
+  /// `<textPath>`, which ``init(_:)`` reads back as the same path data.
+  var attributeText: String {
+    commands.map { ([$0.type.name] + $0.values.map { "\($0)" }).joined(separator: " ") }.joined(separator: " ")
+  }
+
   /// The path data with every command in its absolute form, which draws the same path. Commands before the first
   /// moveto draw nothing, and stay as they are.
   func absolute() -> PathData {

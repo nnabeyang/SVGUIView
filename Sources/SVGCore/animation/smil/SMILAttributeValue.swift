@@ -1,17 +1,19 @@
 import Foundation
 
 /// The values of an attribute that isn't a property, which SMIL animations change before the cascade: lengths, lists
-/// of numbers, or other values, which change discretely.
+/// of numbers, path data, or other values, which change discretely.
 struct SMILAttributeValues: SMILValueType {
   enum Kind: Equatable {
     case length
     case numbers
+    case path
     case other
   }
 
   enum Value: Equatable {
     case length(SVGLength)
     case numbers([Double])
+    case path(PathData)
     case text(String)
 
     /// The value as the text of an attribute.
@@ -19,6 +21,7 @@ struct SMILAttributeValues: SMILValueType {
       switch self {
       case .length(let length): length.description
       case .numbers(let numbers): numbers.map { "\($0)" }.joined(separator: " ")
+      case .path(let data): data.attributeText
       case .text(let text): text
       }
     }
@@ -39,9 +42,16 @@ struct SMILAttributeValues: SMILValueType {
     "intercept", "slope", "seed", "numOctaves", "pathLength",
   ]
 
+  /// The attributes whose values are path data: the `path` of a `<textPath>`, which SVG 2 animates as the `d`
+  /// property. The `path` of an `<animateMotion>` has the same name, but SMIL doesn't animate the attributes of
+  /// animations.
+  private static let paths: Set<String> = ["path"]
+
   /// The values of an attribute.
   init(attribute name: String) {
-    kind = Self.lengths.contains(name) ? .length : Self.numbers.contains(name) ? .numbers : .other
+    kind =
+      Self.lengths.contains(name)
+      ? .length : Self.numbers.contains(name) ? .numbers : Self.paths.contains(name) ? .path : .other
   }
 
   /// The value of an attribute that the document doesn't have, or that is invalid, under the animations.
@@ -49,6 +59,7 @@ struct SMILAttributeValues: SMILValueType {
     switch kind {
     case .length: .length(.number(0))
     case .numbers: .numbers([])
+    case .path: .path(.none)
     case .other: .text("")
     }
   }
@@ -63,6 +74,10 @@ struct SMILAttributeValues: SMILValueType {
       let items = text.split { $0 == "," || $0.isWhitespace }
       let numbers = items.compactMap { Double($0) }
       return numbers.count == items.count && !numbers.isEmpty ? .numbers(numbers) : nil
+    case .path:
+      // Path data is used up to its first error, and data without a command is invalid.
+      let data = PathData(text)
+      return data.commands.isEmpty ? nil : .path(data)
     case .other:
       return .text(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -74,6 +89,12 @@ struct SMILAttributeValues: SMILValueType {
       return .length(from.animated(to: to, progress: progress))
     case (.numbers(let from), .numbers(let to)) where from.count == to.count:
       return .numbers(zip(from, to).map { $0.interpolated(to: $1, progress: progress) ?? $0 })
+    case (.path(let fromData), .path(let toData)):
+      // Path data with different commands changes discretely, as `d` does.
+      guard let data = fromData.interpolated(to: toData, progress: progress) else {
+        return discrete(from, to, progress: progress)
+      }
+      return .path(data)
     default:
       return discrete(from, to, progress: progress)
     }
@@ -85,6 +106,8 @@ struct SMILAttributeValues: SMILValueType {
       return underlying.adding(value).map(Value.length)
     case (.numbers(let underlying), .numbers(let value)) where underlying.count == value.count:
       return .numbers(zip(underlying, value).map(+))
+    case (.path(let underlying), .path(let value)):
+      return underlying.adding(value).map(Value.path)
     default:
       return nil
     }
