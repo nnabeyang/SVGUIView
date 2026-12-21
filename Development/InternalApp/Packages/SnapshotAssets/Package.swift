@@ -16,11 +16,11 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "SVGTestSuite",
-      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/910370364.zip",
-      checksum: "14d7c625f6bbd80b4f40b992534cc261503f6910e4063dc36c0696ece9acaf36"),
+      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/914274474.zip",
+      checksum: "8e7b0aa3e60f8db671f938bd49a8ccf3642f5cfc3452c08c9623a008a763e318"),
     .binaryTarget(
       name: "SVGSnapshotReferences",
-      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/912739796.zip",
-      checksum: "8726e0362308752e37f0c20b203cc3a94329c2fe6c3a9e16044af53cc8418abe"),
+      url: "https://api.github.com/repos/nnabeyang/SnapshotAssets/releases/assets/914276085.zip",
+      checksum: "524d1196266b5cab73224ba443471a0476b376c93f28622cc9a26b60d711a524"),
   ]
 )
