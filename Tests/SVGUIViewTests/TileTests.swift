@@ -65,4 +65,29 @@ struct TileTests {
         + #"<feFlood flood-color="lime" x="0" y="0" width="20" height="20"/><feTile in="a"/>"#)
     #expect(try await pixel(content, x: 13, y: 17) == blue)
   }
+
+  @Test(
+    "a tile of a fraction of pixels starts each tile at the pixel nearest to its place, in x and y",
+    arguments: [false, true])
+  func fractionalPeriod(vertical: Bool) async throws {
+    // Tiles of 2.5 and 2.25 pixels with a blue pixel at their top left.
+    for size in [2.5, 2.25] {
+      let flood = #"<feFlood flood-color="blue" x="0" y="0" width="1" height="1"/>"#
+      let offset = #"<feOffset x="0" y="0" width="\#(size)" height="\#(size)"/>"#
+      let view = SVGUIView(
+        frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: Data(document(square(flood + offset + "<feTile/>")).utf8))
+      view.configuration = SVGUIViewConfiguration(timeoutDuration: patience)
+      let image = try #require(try await view.takeSnapshot(scale: 1).cgImage)
+      let components = try pixels(of: image)
+      // The pixels of the row or the column at the top or the left that are blue.
+      let blues = (0..<20).filter { index in
+        let (x, y) = vertical ? (0, index) : (index, 0)
+        let offset = (y * image.width + x) * 4
+        return Array(components[offset..<(offset + 4)]) == blue
+      }
+      // The tiles start at the pixels nearest to their places, and not a whole number of pixels apart all along.
+      let expected = (0..<10).map { Int((size * Double($0)).rounded()) }.filter { $0 < 20 }
+      #expect(blues == expected, "size \(size)")
+    }
+  }
 }
