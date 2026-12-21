@@ -90,8 +90,19 @@ struct SMILAttributeTests {
       1, "M0 5 L15 5"
     ),
     (#"path="M0 0 L10 0"><animate attributeName="path" by="M0 10 L10 0" dur="2s"/>"#, 1, "M0 5 L15 0"),
-    // A by-animation of other commands has no effect, and neither has an invalid value.
+    // A by-animation or an additive animation of other commands has no effect, as SVG 2 says, and neither has an
+    // invalid value.
     (#"path="M0 0 L10 0"><animate attributeName="path" by="M0 10" dur="2s"/>"#, 1, "M0 0 L10 0"),
+    (
+      #"path="M0 0 L10 0"><animate attributeName="path" from="M0 10" to="M0 10" dur="2s" additive="sum"/>"#,
+      1, "M0 0 L10 0"
+    ),
+    // An accumulating animation doesn't add a last value of other commands, as SMIL ignores `accumulate` for values
+    // that can't be added.
+    (
+      #"path="M5 5 L5 5"><animate attributeName="path" values="M0 0 L10 0;M0 10" calcMode="discrete" dur="1s" repeatCount="2" accumulate="sum"/>"#,
+      1.25, "M0 0 L10 0"
+    ),
     (#"path="M0 0 L10 0"><animate attributeName="path" values="x;M0 10 L20 10" dur="2s"/>"#, 1, "M0 0 L10 0"),
   ]
 

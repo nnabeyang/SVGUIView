@@ -57,6 +57,8 @@ protocol StyleProperty {
   /// The sum of a computed value and the value under it, which additive and accumulating animations use, or `nil`
   /// if the values can't be added.
   static func added(_ value: Computed, to underlying: Computed, in resolver: StyleResolver) -> Computed?
+  /// What a SMIL animation does with a computed value that ``added(_:to:in:)`` can't add to the value under it.
+  static var unaddedValue: SMILUnaddedValue { get }
   /// The distance between two computed values, which paced animations use, or `nil` if it isn't defined.
   static func distance(_ from: Computed, _ to: Computed, in resolver: StyleResolver) -> Double?
 }
@@ -97,6 +99,8 @@ extension StyleProperty {
   static func interpolated(_ from: Computed, _ to: Computed, progress: Double, in _: StyleResolver) -> Computed {
     discrete(from, to, progress: progress)
   }
+
+  static var unaddedValue: SMILUnaddedValue { .notAdditive }
 
   /// No sum, for a property whose values can't be added.
   static func added(_: Computed, to _: Computed, in _: StyleResolver) -> Computed? {
