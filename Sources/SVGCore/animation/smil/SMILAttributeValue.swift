@@ -113,6 +113,12 @@ struct SMILAttributeValues: SMILValueType {
     }
   }
 
+  /// Path data whose commands don't have the same structure as the path data under it has no effect, as SVG 2 says.
+  func unadded(_ value: Value, to underlying: Value) -> SMILUnaddedValue {
+    if case .path = value, case .path = underlying { return .noEffect }
+    return .notAdditive
+  }
+
   func distance(_ from: Value, _ to: Value) -> Double? {
     switch (from, to) {
     case (.length(let from), .length(let to)):

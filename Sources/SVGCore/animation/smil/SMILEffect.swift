@@ -67,7 +67,8 @@ struct SMILEffect: Sendable {
   }
 
   /// The value that the animation gives at its time, or `nil` if a value of the animation is invalid for what it
-  /// changes, which makes the animation have no effect.
+  /// changes, or can't be added to the value under it as ``SMILUnaddedValue/noEffect`` says, which makes the
+  /// animation have no effect.
   ///
   /// - Parameter underlying: The value under the animation, which a to-animation starts from, and which additive
   ///   animations add to.
@@ -90,14 +91,14 @@ struct SMILEffect: Sendable {
       guard let by = type.value(by) else { return nil }
       guard let from else {
         // A by-animation adds to the value under it.
-        guard let end = type.added(by, to: underlying) else { return nil }
+        guard let end = Self.sum(of: by, and: underlying, of: type, isBy: true) else { return nil }
         var value = interpolated([underlying, end], of: type)
         if animation.isAccumulative {
           value = Self.accumulating(by, to: value, times: state.iteration, of: type)
         }
         return value
       }
-      guard let from = type.value(from), let end = type.added(by, to: from) else { return nil }
+      guard let from = type.value(from), let end = Self.sum(of: by, and: from, of: type, isBy: true) else { return nil }
       values = [from, end]
       accumulated = end
     case .list(let texts):
@@ -115,10 +116,23 @@ struct SMILEffect: Sendable {
     if animation.isAccumulative, let accumulated {
       value = Self.accumulating(accumulated, to: value, times: state.iteration, of: type)
     }
-    if animation.isAdditive, let sum = type.added(value, to: underlying) {
+    if animation.isAdditive {
+      guard let sum = Self.sum(of: value, and: underlying, of: type, isBy: false) else { return nil }
       value = sum
     }
     return value
+  }
+
+  /// The value that an animation adds to the value under it gives, or `nil` if the animation has no effect.
+  ///
+  /// - Parameter isBy: Whether the value is the value of `by`, which SMIL defines only for values that can be added.
+  private static func sum<T: SMILValueType>(of value: T.Value, and underlying: T.Value, of type: T, isBy: Bool) -> T.Value? {
+    if let sum = type.added(value, to: underlying) { return sum }
+    switch type.unadded(value, to: underlying) {
+    case .notAdditive: return isBy ? nil : value
+    case .replacing: return value
+    case .noEffect: return nil
+    }
   }
 
   /// The value with another value added to it once for each repeat before the current one.
@@ -185,10 +199,31 @@ protocol SMILValueType {
   /// The value of a text of an animation, or `nil` if it's invalid.
   func value(_ text: String) -> Value?
   func interpolated(_ from: Value, _ to: Value, progress: Double) -> Value
-  /// The sum of a value and the value under it, or `nil` if the values can't be added.
+  /// The sum of a value and the value under it, or `nil` if the values can't be added, which ``unadded(_:to:)``
+  /// says what animations do with.
   func added(_ value: Value, to underlying: Value) -> Value?
+  /// What an animation does with a value that can't be added to the value under it.
+  func unadded(_ value: Value, to underlying: Value) -> SMILUnaddedValue
   /// The distance between two values, or `nil` if it isn't defined.
   func distance(_ from: Value, _ to: Value) -> Double?
+}
+
+extension SMILValueType {
+  func unadded(_: Value, to _: Value) -> SMILUnaddedValue {
+    .notAdditive
+  }
+}
+
+/// What a SMIL animation does with a value that can't be added to the value under it.
+enum SMILUnaddedValue {
+  /// The values aren't additive: an additive animation replaces the value under it with its value, as SMIL ignores
+  /// `additive` for them, and a by-animation has no effect, as SMIL defines `by` only for values that can be added.
+  case notAdditive
+  /// The value replaces the value under it, also as the end of a by-animation, as for a paint that isn't a color,
+  /// which browsers draw so.
+  case replacing
+  /// The animation has no effect, as SVG 2 says for path data whose commands don't have the same structure.
+  case noEffect
 }
 
 /// The computed values of a property of an element, which the texts of animations are read as presentation
@@ -208,6 +243,10 @@ struct PropertyValues<P: StyleProperty>: SMILValueType {
 
   func added(_ value: P.Computed, to underlying: P.Computed) -> P.Computed? {
     P.added(value, to: underlying, in: resolver)
+  }
+
+  func unadded(_: P.Computed, to _: P.Computed) -> SMILUnaddedValue {
+    P.unaddedValue
   }
 
   func distance(_ from: P.Computed, _ to: P.Computed) -> Double? {

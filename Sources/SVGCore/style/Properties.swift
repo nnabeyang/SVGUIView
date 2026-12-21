@@ -370,6 +370,9 @@ enum FillProperty: StyleProperty {
     resolver.style.resolved(underlying).adding(resolver.style.resolved(value))
   }
 
+  /// A paint that isn't a color replaces the paint under it, as only colors are added.
+  static let unaddedValue = SMILUnaddedValue.replacing
+
   static func distance(_ from: Paint, _ to: Paint, in resolver: StyleResolver) -> Double? {
     resolver.style.resolved(from).pacedDistance(to: resolver.style.resolved(to))
   }
@@ -427,6 +430,9 @@ enum StrokeProperty: StyleProperty {
   static func added(_ value: Paint, to underlying: Paint, in resolver: StyleResolver) -> Paint? {
     resolver.style.resolved(underlying).adding(resolver.style.resolved(value))
   }
+
+  /// A paint that isn't a color replaces the paint under it, as only colors are added.
+  static let unaddedValue = SMILUnaddedValue.replacing
 
   static func distance(_ from: Paint, _ to: Paint, in resolver: StyleResolver) -> Double? {
     resolver.style.resolved(from).pacedDistance(to: resolver.style.resolved(to))
@@ -1825,6 +1831,9 @@ enum DProperty: StyleProperty {
       return PathData.parse(&input)
     }
   }
+
+  /// Path data whose commands don't have the same structure as the path data under it has no effect, as SVG 2 says.
+  static let unaddedValue = SMILUnaddedValue.noEffect
 
   static func parse(css input: inout _CSSParser.Parser) -> PathData? {
     PathData.parse(&input)

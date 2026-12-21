@@ -233,6 +233,11 @@ browsers don't:
   in their places, and are a pixel wider or narrower than one another. Browsers
   repeat such tiles every whole number of pixels, which moves the tiles further
   from their places one after another.
+- An additive or by SMIL animation of path data, in `d` or the `path` of a
+  `<textPath>`, whose commands don't have the same structure as the path data
+  under it has no effect, as SVG 2 says, so the element keeps the path data
+  under the animation, as Chrome draws it. Firefox draws the path data of an
+  additive animation, and Safari draws no path.
 
 A view pauses its animations while it isn't on the screen, and resumes them
 where they stopped. To keep them in step with the clock, seek to the time with

@@ -111,6 +111,39 @@ struct SMILAnimationTests {
     #expect(isClose(style.opacity, EasingFunction.cubicBezier(x1: 0.42, y1: 0, x2: 1, y2: 1)(0.5)))
   }
 
+  @Test("an additive animation of path data with other commands has no effect, as SVG 2 says")
+  func additivePathData() throws {
+    func d(_ animation: String, at time: Double) throws -> PathData {
+      try style(#"<path id="r" d="M0 0 L10 0">"# + animation + "</path>", at: time).d
+    }
+    #expect(try d(#"<animate attributeName="d" from="M0 10" to="M0 10" dur="2s" additive="sum"/>"#, at: 1) == PathData("M0 0 L10 0"))
+    #expect(try d(#"<animate attributeName="d" by="M0 10" dur="2s"/>"#, at: 1) == PathData("M0 0 L10 0"))
+    #expect(
+      try d(#"<animate attributeName="d" from="M0 10 L0 0" to="M0 10 L0 0" dur="2s" additive="sum"/>"#, at: 1)
+        == PathData("M0 10 L10 0"))
+  }
+
+  @Test("a paint that isn't a color replaces the paint under it, also as the end of a by-animation")
+  func additivePaints() throws {
+    func fill(_ attributes: String, _ animation: String, at time: Double) throws -> Paint {
+      try style(rect(attributes, animation), at: time).fill
+    }
+    let blue = try #require(Paint("blue"))
+    #expect(try fill(#"fill="none""#, #"<animate attributeName="fill" from="blue" to="blue" dur="2s" additive="sum"/>"#, at: 1) == blue)
+    #expect(try fill(#"fill="none""#, #"<animate attributeName="fill" by="blue" dur="2s" fill="freeze"/>"#, at: 3) == blue)
+    // The paint under the animation isn't interpolated with a color, so it changes discretely halfway.
+    #expect(try fill(#"fill="none""#, #"<animate attributeName="fill" by="blue" dur="2s"/>"#, at: 0.5) == .none)
+    #expect(try fill(#"fill="none""#, #"<animate attributeName="fill" by="blue" dur="2s"/>"#, at: 1.5) == blue)
+  }
+
+  @Test("keywords that can't be added replace the value under an additive animation, and by-animations of them have no effect")
+  func additiveKeywords() throws {
+    let additive = #"<animate attributeName="visibility" from="visible" to="visible" dur="2s" additive="sum"/>"#
+    #expect(try style(rect(#"visibility="hidden""#, additive), at: 1).visibility == .visible)
+    let by = #"<animate attributeName="visibility" by="visible" dur="2s" fill="freeze"/>"#
+    #expect(try style(rect(#"visibility="hidden""#, by), at: 3).visibility == .hidden)
+  }
+
   @Test("keywords change discretely, even with a linear calculation mode")
   func keywords() throws {
     let content = rect(#"<animate attributeName="visibility" values="visible;hidden;visible" dur="3s"/>"#)
