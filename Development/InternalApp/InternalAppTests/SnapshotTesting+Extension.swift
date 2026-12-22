@@ -54,11 +54,13 @@ func assertSVGSnapshot(
   view.layoutIfNeeded()
   change?(view.document)
   // The resources of the network are read from their copies in the test suite.
-  let rendered: Result<UIImage, SVGRenderingError> = await SVGUIView.$resourceFetch.withValue(NetworkCopies.fetch) {
-    do throws(SVGRenderingError) {
-      return .success(try await view.takeSnapshot(at: time ?? .zero))
-    } catch {
-      return .failure(error)
+  let rendered: Result<UIImage, SVGRenderingError> = await RenderingLimiter.shared.run {
+    await SVGUIView.$resourceFetch.withValue(NetworkCopies.fetch) {
+      do throws(SVGRenderingError) {
+        return .success(try await view.takeSnapshot(at: time ?? .zero))
+      } catch {
+        return .failure(error)
+      }
     }
   }
   let image: UIImage

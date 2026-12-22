@@ -239,13 +239,16 @@ struct Screenshot {
 @MainActor
 func assertSVGReftest(_ test: Reftest, sourceLocation: SourceLocation = #_sourceLocation) async throws {
   try SnapshotEnvironment.requireExpected(sourceLocation: sourceLocation)
-  guard let rendering = await screenshot(of: test.url, sourceLocation: sourceLocation) else { return }
+  let limiter = RenderingLimiter.shared
+  guard let rendering = await limiter.run({ await screenshot(of: test.url, sourceLocation: sourceLocation) })
+  else { return }
   var failures = [String]()
   var compared = [(name: String, screenshot: Screenshot)]()
   if !test.matches.isEmpty {
     var matched = false
     for reference in test.matches {
-      guard let expected = await screenshot(of: reference, sourceLocation: sourceLocation) else { return }
+      guard let expected = await limiter.run({ await screenshot(of: reference, sourceLocation: sourceLocation) })
+      else { return }
       let difference = rendering.difference(from: expected)
       if difference.isWithin(test.fuzziness(for: reference)) {
         matched = true
@@ -262,7 +265,8 @@ func assertSVGReftest(_ test: Reftest, sourceLocation: SourceLocation = #_source
     }
   }
   for reference in test.mismatches {
-    guard let unexpected = await screenshot(of: reference, sourceLocation: sourceLocation) else { return }
+    guard let unexpected = await limiter.run({ await screenshot(of: reference, sourceLocation: sourceLocation) })
+    else { return }
     if rendering.difference(from: unexpected).isWithin(test.fuzziness(for: reference)) {
       failures.append("\(reference.lastPathComponent) is a mismatch reference, but renders the same")
       compared.append((reference.lastPathComponent, unexpected))

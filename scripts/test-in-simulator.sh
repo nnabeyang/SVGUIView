@@ -30,7 +30,13 @@
 #
 # The tests are those of the package by default. To run the UI tests of typing text in the demo app, set
 # TEST_PROJECT to its project, TEST_SCHEME to its scheme, and TEST_DEVICE_NAME to the name of the simulator that
-# --create makes, and pass -testPlan to the runs.
+# --create makes, and pass -testPlan to the runs. To run the snapshot tests of the app, set TEST_WORKSPACE to its
+# workspace and TEST_SCHEME to its scheme.
+#
+# With TEST_OUTPUT=hidden, the runs write the output of the tests only to <results>/<name>.log and
+# <results>/<name>-errors.log, and print how many tests passed and failed, and the names of the test functions that
+# failed. The snapshot tests need it, because the names of the private assets are in their output, and anyone can read
+# the logs of this public repository.
 #
 # The simulator sometimes fails to start the test runner, and xcodebuild reports "The test runner hung before
 # establishing connection." instead of running a test target, or loses the connection to the runner before it runs
@@ -48,7 +54,9 @@ runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 destination="platform=iOS Simulator,name=${device_name},OS=27.2"
 scheme="${TEST_SCHEME:-SVGUIView-Package}"
 container=()
-if [[ -n "${TEST_PROJECT:-}" ]]; then
+if [[ -n "${TEST_WORKSPACE:-}" ]]; then
+  container=(-workspace "${TEST_WORKSPACE}")
+elif [[ -n "${TEST_PROJECT:-}" ]]; then
   container=(-project "${TEST_PROJECT}")
 fi
 
@@ -105,17 +113,45 @@ fi
 name="$1"
 shift
 
+# Prints the output of a run of the tests, or nothing of it when it's hidden.
+show_output() {
+  if [[ "${TEST_OUTPUT:-}" == "hidden" ]]; then
+    cat > /dev/null
+  else
+    xcpretty
+  fi
+}
+
+# Prints the counts of a result bundle, and the test functions that failed, without their arguments and messages.
+print_counts() {
+  xcrun xcresulttool get test-results summary --path "$1" \
+    | jq -r '"Passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)",
+      (.testFailures | group_by(.testIdentifierString)[]
+        | "Failed: \(.[0].testIdentifierString)",
+          "::error title=\(.[0].testIdentifierString)::\(length) failures")'
+}
+
 run_tests() {
   local run="$1"
   shift
   rm -rf "${results}/${run}.xcresult"
+  local errors=/dev/stderr
+  if [[ "${TEST_OUTPUT:-}" == "hidden" ]]; then
+    errors="${results}/${run}-errors.log"
+  fi
   xcodebuild "$@" test-without-building \
     ${container[@]+"${container[@]}"} -scheme "${scheme}" \
     -destination "${destination}" \
     -resultBundlePath "${results}/${run}.xcresult" \
     -collect-test-diagnostics never \
+    2> "${errors}" \
     | tee "${results}/${run}.log" \
-    | xcpretty
+    | show_output
+  local status=$?
+  if [[ "${TEST_OUTPUT:-}" == "hidden" ]]; then
+    print_counts "${results}/${run}.xcresult"
+  fi
+  return "${status}"
 }
 
 # Succeeds when every failure in the result bundle is a test runner that didn't start or lost its connection
