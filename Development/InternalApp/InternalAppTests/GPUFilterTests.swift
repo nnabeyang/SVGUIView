@@ -57,8 +57,8 @@ struct GPUFilterTests {
 
   @Test("the layers show with the filters on the GPU what they show with the filters on the CPU", arguments: filterFiles)
   func sameLayers(_ file: SVGFile) async throws {
-    let gpu = try await layers(of: file, onGPU: true)
-    let cpu = try await layers(of: file, onGPU: false)
+    let gpu = try await RenderingLimiter.shared.run { try await layers(of: file, onGPU: true) }
+    let cpu = try await RenderingLimiter.shared.run { try await layers(of: file, onGPU: false) }
     #expect(cpu.filteredOnGPU == 0)
     // The boxes of `MPSImageBox` round a few components one more than vImage.
     let largest = zip(gpu.pixels, cpu.pixels).map { abs(Int($0) - Int($1)) }.max() ?? 0

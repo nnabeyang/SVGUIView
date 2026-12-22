@@ -127,7 +127,8 @@ print_counts() {
   xcrun xcresulttool get test-results summary --path "$1" \
     | jq -r '"Passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)",
       (.testFailures | group_by(.testIdentifierString)[]
-        | "::error title=\(.[0].testIdentifierString)::\(length) failures")'
+        | "Failed: \(.[0].testIdentifierString)",
+          "::error title=\(.[0].testIdentifierString)::\(length) failures")'
 }
 
 run_tests() {

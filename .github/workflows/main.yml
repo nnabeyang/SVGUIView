@@ -152,10 +152,6 @@ jobs:
         with:
           xcode-version: '27.2'
 
-      # The simulator boots while the tests build. Its first boot on a new machine takes minutes.
-      - name: Boot the simulator
-        run: scripts/test-in-simulator.sh --boot
-
       - name: Create a token for the private assets
         id: assets-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -180,11 +176,17 @@ jobs:
           )
           xcodebuild -resolvePackageDependencies -workspace "$TEST_WORKSPACE" -scheme "$TEST_SCHEME"
 
-      # A build for any simulator builds every architecture, so it builds only the one of the machine.
+      # The simulator boots while the tests build. Its first boot on a new machine takes minutes, and slows down the
+      # download of the assets, so it starts after it.
+      - name: Boot the simulator
+        run: scripts/test-in-simulator.sh --boot
+
+      # The tests render thousands of files, which takes about ten times as long in the Debug configuration. A build
+      # for any simulator builds every architecture, so it builds only the one of the machine.
       - name: Build the snapshot tests
         env:
           TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
-        run: scripts/test-in-simulator.sh --build ARCHS=arm64
+        run: scripts/test-in-simulator.sh --build -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64
 
       - name: Wait for the simulator
         run: scripts/test-in-simulator.sh --wait
@@ -193,7 +195,7 @@ jobs:
         id: tests
         env:
           TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
-        run: scripts/test-in-simulator.sh snapshot-tests
+        run: scripts/test-in-simulator.sh snapshot-tests -configuration Release
 
       - name: Encrypt the results
         id: encrypt
