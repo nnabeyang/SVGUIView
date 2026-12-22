@@ -116,6 +116,99 @@ jobs:
           name: test-results
           path: ${{ runner.temp }}/test-results
 
+  # Compares the renderings of the test suite with their reference images, in the app of the snapshot tests. The test
+  # suite and the images are assets of releases of a private repository, which a GitHub App reads. Pull requests from
+  # forks and of Dependabot can't use its key, so they skip the job.
+  #
+  # Anyone can read the logs and download the artifacts of this repository, so the logs have only the counts and the
+  # test functions that fail, and the results are encrypted for the owner. scripts/encrypt-test-results.sh tells how to
+  # decrypt them.
+  #
+  # `ci-required` doesn't check the job yet, until its results are known to be stable.
+  snapshot-test:
+    name: Snapshot tests (Xcode 27.2)
+    needs: changes
+    if: >-
+      needs.changes.outputs.test == 'true'
+      && (github.event_name != 'pull_request'
+        || (github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.user.login != 'dependabot[bot]'))
+    # Xcode 27 is only available on the xcode-27 image for now.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      TEST_WORKSPACE: Development/InternalApp.xcworkspace
+      TEST_SCHEME: SVGUIViewCI
+      TEST_OUTPUT: hidden
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '27.2'
+
+      # The simulator boots while the tests build. Its first boot on a new machine takes minutes.
+      - name: Boot the simulator
+        run: scripts/test-in-simulator.sh --boot
+
+      - name: Create a token for the private assets
+        id: assets-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.SNAPSHOT_ASSETS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SNAPSHOT_ASSETS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: SnapshotAssets
+          permission-contents: read
+
+      # Xcode downloads the assets with the token in ~/.netrc, which is only there for this step.
+      - name: Download the private assets
+        env:
+          ASSETS_TOKEN: ${{ steps.assets-token.outputs.token }}
+        run: |
+          trap 'rm -f "$HOME/.netrc"' EXIT
+          (
+            umask 077
+            for machine in github.com api.github.com; do
+              echo "machine $machine login x-access-token password $ASSETS_TOKEN"
+            done > "$HOME/.netrc"
+          )
+          xcodebuild -resolvePackageDependencies -workspace "$TEST_WORKSPACE" -scheme "$TEST_SCHEME"
+
+      # A build for any simulator builds every architecture, so it builds only the one of the machine.
+      - name: Build the snapshot tests
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
+        run: scripts/test-in-simulator.sh --build ARCHS=arm64
+
+      - name: Wait for the simulator
+        run: scripts/test-in-simulator.sh --wait
+
+      - name: Run the snapshot tests
+        id: tests
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
+        run: scripts/test-in-simulator.sh snapshot-tests
+
+      - name: Encrypt the results
+        id: encrypt
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/encrypt-test-results.sh "$RUNNER_TEMP/snapshot-test-results" "$RUNNER_TEMP/snapshot-test-results.tar.gpg"
+
+      - name: Upload the encrypted results
+        if: ${{ failure() && steps.encrypt.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-test-results
+          path: ${{ runner.temp }}/snapshot-test-results.tar.gpg
+
   # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
   # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
   # change. The test plan runs a failing test again, up to three times, since the keyboard of a new simulator
