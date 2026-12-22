@@ -30,6 +30,11 @@ protocol StyleProperty {
 
   static var id: PropertyID { get }
   static var isInherited: Bool { get }
+  /// Whether interpolating the values of the property reads ``StyleResolver/interpolatesColorsInSRGB``, which SMIL
+  /// animations set only for the properties that do, since setting it copies the styles of the resolver.
+  static var interpolatesColors: Bool { get }
+  /// Sets the computed value to the one of the parent, for an element that nothing sets the property of.
+  static func inherit(in resolver: inout StyleResolver)
   static var initial: Computed { get }
   /// The key path of the computed value in the style.
   ///
@@ -71,6 +76,12 @@ protocol StylePropertyVisitor {
 }
 
 extension StyleProperty {
+  static var interpolatesColors: Bool { false }
+
+  static func inherit(in resolver: inout StyleResolver) {
+    resolver.style[keyPath: computed] = resolver.parent[keyPath: computed]
+  }
+
   static func accepts(attributeOn _: SVGElementName) -> Bool {
     true
   }

@@ -61,6 +61,8 @@ struct SMILEffect: Sendable {
       return transformed(list) as? P.Computed
     }
     // SMIL animations interpolate colors in sRGB, as browsers do, since SVG doesn't choose a space for them.
+    // The other properties don't read it, and copying the resolver copies its styles.
+    guard P.interpolatesColors else { return value(of: PropertyValues<P>(resolver: resolver), over: underlying) }
     var resolver = resolver
     resolver.interpolatesColorsInSRGB = true
     return value(of: PropertyValues<P>(resolver: resolver), over: underlying)
