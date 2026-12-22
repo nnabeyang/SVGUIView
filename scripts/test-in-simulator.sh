@@ -3,24 +3,23 @@
 # Builds and runs the package tests in the iOS simulator for CI, and keeps their output and result bundle.
 #
 #   scripts/test-in-simulator.sh --create
-#   scripts/test-in-simulator.sh --boot
 #   scripts/test-in-simulator.sh --build [xcodebuild arguments...]
 #   scripts/test-in-simulator.sh --wait
 #   scripts/test-in-simulator.sh <name> [xcodebuild arguments...]
 #
-# xcodebuild waits for a simulator that is still booting before it builds, and right after it boots, the simulator
-# takes minutes to launch the first test runner. So the simulator is booted first, and the tests build while it
-# boots:
+# The first boot of a simulator on a new machine keeps its few processors busy for minutes, which slows down everything
+# that runs with it. So the tests build first, and they run once the simulator has booted and the machine is idle
+# again:
 #
 # With --create, the script creates the simulator of the tests if it doesn't exist, and prepares it with
 # prepare-ui-test-simulator.sh for the UI tests of typing text, which boots it and shuts it down.
 #
-# With --boot, the script starts booting the simulator of the tests and returns without waiting for it.
-#
 # With --build, the script builds the tests for any simulator, which doesn't wait for one. The arguments are passed
 # to xcodebuild before the action, such as `clean` or build settings. The output goes to <results>/build.log.
 #
-# With --wait, the script waits until the simulator has booted, and boots it if it isn't booting.
+# With --wait, the script boots the simulator of the tests if it isn't booted, and waits until it has booted. Then it
+# waits until half of the processors' time is idle, for five minutes at most, so that the tests that wait for a time
+# don't fail because the machine is busy.
 #
 # With a name, the script runs the tests that --build built. The output goes to <results>/<name>.log and the result
 # bundle to <results>/<name>.xcresult. The arguments are passed to xcodebuild before the action, such as
@@ -72,6 +71,27 @@ simulator() {
   echo "${udid}"
 }
 
+# Waits until half of the processors' time is idle twice in a row, for five minutes at most, and prints how idle the
+# machine is, so that the log tells whether the tests started on a busy one.
+wait_until_idle() {
+  local deadline=$((SECONDS + 300)) idle_samples=0 idle
+  while true; do
+    # The first sample of top is since the machine started.
+    idle=$(top -l 2 -s 5 -n 0 | sed -nE 's/^CPU usage:.* ([0-9]+)(\.[0-9]+)?% idle.*/\1/p' | tail -1)
+    echo "$(date +%T) idle: ${idle:-unknown}%, load: $(sysctl -n vm.loadavg)"
+    if [[ "${idle:-0}" -ge 50 ]]; then
+      idle_samples=$((idle_samples + 1))
+      [[ ${idle_samples} -ge 2 ]] && return
+    else
+      idle_samples=0
+    fi
+    if [[ ${SECONDS} -ge ${deadline} ]]; then
+      echo "::warning title=Busy machine::The machine is still busy after five minutes, so the tests run on a busy machine."
+      return
+    fi
+  done
+}
+
 case "${1:-}" in
   --create)
     udid=$(simulator 2>/dev/null)
@@ -80,18 +100,12 @@ case "${1:-}" in
     fi
     exec "$(dirname "$0")/prepare-ui-test-simulator.sh" "${udid}"
     ;;
-  --boot)
-    udid=$(simulator)
-    [[ -z "${udid}" ]] && exit 0
-    # A simulator that is already booted fails to boot again, which doesn't matter.
-    xcrun simctl boot "${udid}" || true
-    exit 0
-    ;;
   --wait)
     udid=$(simulator)
     [[ -z "${udid}" ]] && exit 0
-    xcrun simctl bootstatus "${udid}" -b
-    exit
+    xcrun simctl bootstatus "${udid}" -b || exit
+    wait_until_idle
+    exit 0
     ;;
 esac
 

@@ -68,10 +68,6 @@ jobs:
         with:
           xcode-version: '27.2'
 
-      # The simulator boots while the tests build. Its first boot on a new machine takes minutes.
-      - name: Boot the simulator
-        run: scripts/test-in-simulator.sh --boot
-
       - name: Build the tests (iOS)
         id: build
         env:
@@ -80,7 +76,9 @@ jobs:
         # for any simulator builds every architecture, so it builds only the one of the machine.
         run: scripts/test-in-simulator.sh --build clean SWIFT_TREAT_WARNINGS_AS_ERRORS=YES ARCHS=arm64
 
-      - name: Wait for the simulator
+      # The first boot of the simulator on a new machine keeps the machine busy for minutes, so it doesn't boot while
+      # the tests build, and the tests wait until the machine is idle again.
+      - name: Boot the simulator
         run: scripts/test-in-simulator.sh --wait
 
       - name: Run xcodebuild tests (iOS)
@@ -176,11 +174,6 @@ jobs:
           )
           xcodebuild -resolvePackageDependencies -workspace "$TEST_WORKSPACE" -scheme "$TEST_SCHEME"
 
-      # The simulator boots while the tests build. Its first boot on a new machine takes minutes, and slows down the
-      # download of the assets, so it starts after it.
-      - name: Boot the simulator
-        run: scripts/test-in-simulator.sh --boot
-
       # The tests render thousands of files, which takes about ten times as long in the Debug configuration. A build
       # for any simulator builds every architecture, so it builds only the one of the machine.
       - name: Build the snapshot tests
@@ -188,7 +181,9 @@ jobs:
           TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
         run: scripts/test-in-simulator.sh --build -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64
 
-      - name: Wait for the simulator
+      # The first boot of the simulator on a new machine keeps the machine busy for minutes, so it doesn't boot while
+      # the tests build, and the tests wait until the machine is idle again.
+      - name: Boot the simulator
         run: scripts/test-in-simulator.sh --wait
 
       - name: Run the snapshot tests
