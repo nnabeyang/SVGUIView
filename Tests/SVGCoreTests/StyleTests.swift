@@ -232,6 +232,26 @@ struct StyleTests {
     }
   }
 
+  @Test("an element takes the color of its parent with its missing components, and without them if it has none")
+  func inheritedColor() throws {
+    func declaration<P: StyleProperty>(_ property: P.Type, _ text: String) throws -> PropertyDeclaration {
+      PropertyDeclaration(property, try #require(declared(property, css: text)))
+    }
+    let missing = style([try declaration(ColorProperty.self, "oklch(60% 0.1 none)")])
+    #expect(missing.colorMissing != nil)
+    let plain = style([try declaration(ColorProperty.self, "red")])
+    #expect(plain.colorMissing == nil)
+    // A value that few elements have, which the style keeps apart as it keeps the missing components.
+    let children = [[], [try declaration(TextUnderlineOffsetProperty.self, "3px")]]
+    for parent in [missing, plain] {
+      for declarations in children {
+        let child = style(declarations, parent: parent)
+        #expect(child.color == parent.color)
+        #expect(child.colorMissing == parent.colorMissing)
+      }
+    }
+  }
+
   @Test("the language is xml:lang, then lang, or the language of the parent, in the canonical case")
   func language() {
     var parent = ComputedStyle.initial

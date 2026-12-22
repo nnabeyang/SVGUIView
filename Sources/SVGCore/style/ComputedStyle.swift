@@ -364,6 +364,13 @@ struct ComputedStyle: Sendable, Equatable {
       colorMissing = newValue.missing
     }
   }
+  /// Takes the color of the parent, as setting `elementColor` does.
+  ///
+  /// Every element does it, and most have no rare values, whose styles take only `color`.
+  mutating func inheritColor(from parent: ComputedStyle) {
+    color = parent.color
+    if rareValues != nil || parent.rareValues != nil { colorMissing = parent.colorMissing }
+  }
   /// How far the underline is from the alphabetic baseline, which SVGUIView reads but doesn't draw, as Chrome and
   /// Safari don't move the underline of the text of SVG by it.
   var textUnderlineOffset: TextUnderlineOffset {
@@ -558,9 +565,7 @@ struct ComputedStyle: Sendable, Equatable {
     mutating func visit<P: StyleProperty>(_: P.Type) {
       if isUnset {
         // The style starts with the initial values.
-        if P.isInherited {
-          resolver.style[keyPath: P.computed] = resolver.parent[keyPath: P.computed]
-        }
+        if P.isInherited { P.inherit(in: &resolver) }
         return
       }
       // Most elements have no `var()`, whose values need no substitution.

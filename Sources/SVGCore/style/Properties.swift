@@ -310,11 +310,16 @@ enum GlyphOrientationVerticalProperty: StyleProperty {
 enum ColorProperty: StyleProperty {
   static let id = PropertyID.color
   static let isInherited = true
+  static var interpolatesColors: Bool { true }
   static var initial: ElementColor { ElementColor(color: .named(SVGColorName(name: "black"))) }
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.elementColor }
 
   static func parse(_ text: String, origin _: DeclarationOrigin) -> ColorValue? {
     ColorValue(text)
+  }
+
+  static func inherit(in resolver: inout StyleResolver) {
+    resolver.style.inheritColor(from: resolver.parent)
   }
 
   /// The color, where `currentColor` is the color of the parent, with its missing components and its hue, which
@@ -350,6 +355,7 @@ enum ColorProperty: StyleProperty {
 enum FillProperty: StyleProperty {
   static let id = PropertyID.fill
   static let isInherited = true
+  static var interpolatesColors: Bool { true }
   static var initial: Paint { .color(.named(SVGColorName(name: "black"))) }
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.fill }
 
@@ -411,6 +417,7 @@ enum FillRuleProperty: StyleProperty {
 enum StrokeProperty: StyleProperty {
   static let id = PropertyID.stroke
   static let isInherited = true
+  static var interpolatesColors: Bool { true }
   static let initial = Paint.none
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.stroke }
 
@@ -869,6 +876,7 @@ enum TextDecorationStyleProperty: StyleProperty {
 enum TextDecorationColorProperty: StyleProperty {
   static let id = PropertyID.textDecorationColor
   static let isInherited = false
+  static var interpolatesColors: Bool { true }
   static let initial = ColorValue.currentColor
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.textDecorationColor }
 
@@ -1283,6 +1291,7 @@ enum MaskProperty: StyleProperty {
 enum FilterProperty: StyleProperty {
   static let id = PropertyID.filter
   static let isInherited = false
+  static var interpolatesColors: Bool { true }
   static let initial = SVGFilter.none
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.filter }
 
@@ -1562,6 +1571,7 @@ enum OverflowProperty: StyleProperty {
 enum StopColorProperty: StyleProperty {
   static let id = PropertyID.stopColor
   static let isInherited = false
+  static var interpolatesColors: Bool { true }
   static var initial: ColorValue { .color(.named(SVGColorName(name: "black"))) }
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.stopColor }
 
@@ -1611,6 +1621,7 @@ enum StopOpacityProperty: StyleProperty {
 enum FloodColorProperty: StyleProperty {
   static let id = PropertyID.floodColor
   static let isInherited = false
+  static var interpolatesColors: Bool { true }
   static var initial: ColorValue { .color(.named(SVGColorName(name: "black"))) }
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.floodColor }
 
@@ -1660,6 +1671,7 @@ enum FloodOpacityProperty: StyleProperty {
 enum LightingColorProperty: StyleProperty {
   static let id = PropertyID.lightingColor
   static let isInherited = false
+  static var interpolatesColors: Bool { true }
   static var initial: ColorValue { .color(.named(SVGColorName(name: "white"))) }
   static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.lightingColor }
 

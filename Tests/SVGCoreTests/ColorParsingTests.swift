@@ -524,6 +524,29 @@ struct ColorParsingTests {
     #expect(isClose(rgba(of: smilFillHalfway("oklch(60% 0.2 30)", "oklch(60% 0.2 250)")), halfway))
   }
 
+  @Test(
+    "SMIL animations interpolate the colors of every property in sRGB",
+    arguments: ["color", "fill", "stroke", "stop-color", "flood-color", "lighting-color"])
+  func smilSpace(property: String) throws {
+    let from = try #require(SVGAttributeScanner.parseColor(description: "oklch(60% 0.2 30)")?.components)
+    let to = try #require(SVGAttributeScanner.parseColor(description: "oklch(60% 0.2 250)")?.components)
+    let halfway = [(from.red + to.red) / 2 * 255, (from.green + to.green) / 2 * 255, (from.blue + to.blue) / 2 * 255, 1]
+    let base = parse(
+      #"<rect id="a" width="10" height="10"><animate attributeName="\#(property)" from="oklch(60% 0.2 30)" "#
+        + #"to="oklch(60% 0.2 250)" dur="1s"/></rect>"#)
+    let style = try #require(base.at(time: 0.5).root?.elements.first { $0.base.id == "a" }?.style)
+    let color: SVGColor? =
+      switch property {
+      case "color": style.color
+      case "stop-color": style.resolved(style.stopColor)
+      case "flood-color": style.resolved(style.floodColor)
+      case "lighting-color": style.resolved(style.lightingColor)
+      default: nil
+      }
+    let paint = color.map { Paint.color($0) } ?? (property == "stroke" ? style.stroke : style.fill)
+    #expect(isClose(rgba(of: paint), halfway))
+  }
+
   @Test("CSS animations interpolate hsl() colors as other colors")
   func interpolation() {
     let base = parse(
