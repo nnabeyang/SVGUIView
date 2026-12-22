@@ -8,7 +8,7 @@ import UIKit
 /// Tests that an app reads the length of a shape and the points along it, as the DOM's `getTotalLength()` and
 /// `getPointAtLength()` find them.
 @MainActor
-@Suite("Path length", .serialized, .timeLimit(.minutes(2)))
+@Suite("Path length", .serialized, .endsAfterPatience)
 struct PathLengthTests {
   private static let shapes = #"""
     <svg xmlns="http://www.w3.org/2000/svg">

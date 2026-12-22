@@ -8,8 +8,7 @@
 #   scripts/test-in-simulator.sh <name> [xcodebuild arguments...]
 #
 # The first boot of a simulator on a new machine keeps its few processors busy for minutes, which slows down everything
-# that runs with it. So the tests build first, and they run once the simulator has booted and the machine is idle
-# again:
+# that runs with it. So the tests build first, and they run once the simulator has booted:
 #
 # With --create, the script creates the simulator of the tests if it doesn't exist, and prepares it with
 # prepare-ui-test-simulator.sh for the UI tests of typing text, which boots it and shuts it down.
@@ -18,8 +17,7 @@
 # to xcodebuild before the action, such as `clean` or build settings. The output goes to <results>/build.log.
 #
 # With --wait, the script boots the simulator of the tests if it isn't booted, and waits until it has booted. Then it
-# waits until half of the processors' time is idle, for five minutes at most, so that the tests that wait for a time
-# don't fail because the machine is busy.
+# prints the load of the machine, which tells how busy the machine is when the tests start.
 #
 # With a name, the script runs the tests that --build built. The output goes to <results>/<name>.log and the result
 # bundle to <results>/<name>.xcresult. The arguments are passed to xcodebuild before the action, such as
@@ -71,27 +69,6 @@ simulator() {
   echo "${udid}"
 }
 
-# Waits until half of the processors' time is idle twice in a row, for five minutes at most, and prints how idle the
-# machine is, so that the log tells whether the tests started on a busy one.
-wait_until_idle() {
-  local deadline=$((SECONDS + 300)) idle_samples=0 idle
-  while true; do
-    # The first sample of top is since the machine started.
-    idle=$(top -l 2 -s 5 -n 0 | sed -nE 's/^CPU usage:.* ([0-9]+)(\.[0-9]+)?% idle.*/\1/p' | tail -1)
-    echo "$(date +%T) idle: ${idle:-unknown}%, load: $(sysctl -n vm.loadavg)"
-    if [[ "${idle:-0}" -ge 50 ]]; then
-      idle_samples=$((idle_samples + 1))
-      [[ ${idle_samples} -ge 2 ]] && return
-    else
-      idle_samples=0
-    fi
-    if [[ ${SECONDS} -ge ${deadline} ]]; then
-      echo "::warning title=Busy machine::The machine is still busy after five minutes, so the tests run on a busy machine."
-      return
-    fi
-  done
-}
-
 case "${1:-}" in
   --create)
     udid=$(simulator 2>/dev/null)
@@ -104,7 +81,7 @@ case "${1:-}" in
     udid=$(simulator)
     [[ -z "${udid}" ]] && exit 0
     xcrun simctl bootstatus "${udid}" -b || exit
-    wait_until_idle
+    echo "Load: $(sysctl -n vm.loadavg)"
     exit 0
     ;;
 esac

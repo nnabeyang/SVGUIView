@@ -7,7 +7,7 @@ import UIKit
 
 /// Tests that a person types into a `text` element of the document that a view shows, as into a text field.
 @MainActor
-@Suite("Text editing", .serialized, .timeLimit(.minutes(2)))
+@Suite("Text editing", .serialized, .endsAfterPatience)
 struct TextEditingTests {
   private let window = TestWindow(width: 400, height: 300)
 

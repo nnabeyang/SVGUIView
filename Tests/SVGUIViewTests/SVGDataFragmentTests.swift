@@ -8,7 +8,7 @@ import UIKit
 /// Tests that an app copies an element as SVG data, with the elements that it references, and pastes SVG data into
 /// a document.
 @MainActor
-@Suite("Copying and pasting SVG data", .timeLimit(.minutes(2)))
+@Suite("Copying and pasting SVG data", .endsAfterPatience)
 struct SVGDataFragmentTests {
   private static let header = ##"<?xml version="1.0" encoding="UTF-8"?>"## + "\n"
 

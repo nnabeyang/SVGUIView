@@ -44,7 +44,7 @@ struct StructureChange: Sendable, CustomTestStringConvertible {
 /// Tests that an app inserts, removes and moves the elements of a view's document, and that the view shows the
 /// document as it shows the document written with the changes.
 @MainActor
-@Suite("Document structure API", .serialized, .timeLimit(.minutes(2)))
+@Suite("Document structure API", .serialized, .endsAfterPatience)
 struct DocumentStructureTests {
   nonisolated private static let content = """
     <g id="a" fill="red"><rect id="a1" width="10" height="10"/><rect id="a2" x="5" width="10" height="10"/></g>\

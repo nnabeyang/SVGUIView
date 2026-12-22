@@ -8,7 +8,7 @@ import UIKit
 /// Tests that a playing view doesn't render the frames whose animated values are the same as those of the frame that
 /// it shows.
 @MainActor
-@Suite("Skipping unchanged frames", .serialized, .timeLimit(.minutes(2)))
+@Suite("Skipping unchanged frames", .serialized, .endsAfterPatience)
 struct UnchangedFrameTests {
   /// A document whose square turns from black to green in steps, or continuously.
   private static func document(easing: String) -> String {

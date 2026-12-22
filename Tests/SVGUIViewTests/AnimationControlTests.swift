@@ -8,7 +8,7 @@ import UIKit
 /// Tests that an app controls the CSS animations of a view's document, and that the animations that a change starts
 /// start at the time of the change.
 @MainActor
-@Suite("Controlling animations", .serialized, .timeLimit(.minutes(2)))
+@Suite("Controlling animations", .serialized, .endsAfterPatience)
 struct AnimationControlTests {
   /// A document whose square turns from black to lime in one second when it runs `a`, and whose circle, outside the
   /// center, runs `a` for two seconds as the document is loaded.
