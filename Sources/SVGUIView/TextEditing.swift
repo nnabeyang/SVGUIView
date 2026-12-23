@@ -190,24 +190,36 @@ struct TurnedRect {
 ///
 /// The caret of a turned text is an upright rectangle at its center, without a transform. UIKit places this view
 /// there, and also places a copy of it, of the same class, while a person drags the caret with the loupe, so both turn
-/// the bar about their centers. The view finds the angle in the `SVGUIView` that it's in.
+/// the bar about their centers. The view finds the angle in the `SVGUIView` that it's in, which is the one of the caret
+/// in a text on a path, and turns again where the caret moves.
 final class TextCursorView: UIStandardTextCursorView {
   override func didMoveToSuperview() {
     super.didMoveToSuperview()
+    session?.cursorViews.add(self)
     setNeedsLayout()
+  }
+
+  /// The editing of the view that the caret is in.
+  private var session: TextEditingSession? {
+    var ancestor = superview
+    while let view = ancestor {
+      if let view = view as? SVGUIView { return view.textEditing }
+      ancestor = view.superview
+    }
+    return nil
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    var ancestor = superview
-    while let view = ancestor, !(view is SVGUIView) {
-      ancestor = view.superview
-    }
-    let angle = (ancestor as? SVGUIView)?.textEditing?.angle ?? 0
+    let angle = session?.caretAngle ?? 0
     layer.sublayerTransform =
       angle == 0 ? CATransform3DIdentity : CATransform3DMakeAffineTransform(CGAffineTransform(rotationAngle: angle))
   }
 }
+
+/// Where a caret stands: the point on the baseline, and the vectors from it to the top and the bottom of the line, in
+/// the user space of the text.
+typealias CaretGeometry = (point: CGPoint, ascent: CGPoint, descent: CGPoint)
 
 /// The `text` element that a person types into, its text, and the selection.
 @MainActor
@@ -223,7 +235,11 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var typingAttributes: [String: String]?
   var selection: Range<Int> {
     // The edit menu that the view shows is for the selection that a dragged handle made.
-    didSet { if selection != oldValue { dismissEditMenu() } }
+    didSet {
+      guard selection != oldValue else { return }
+      dismissEditMenu()
+      turnCursorViews()
+    }
   }
   /// The characters that the keyboard marks while they're composed, or `nil`.
   var marked: Range<Int>?
@@ -243,7 +259,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var transform: CGAffineTransform = .identity {
     didSet {
       // The caret turns its bar by the angle of the text.
-      display?.cursorView.setNeedsLayout()
+      turnCursorViews()
     }
   }
 
@@ -252,6 +268,34 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var angle: CGFloat {
     transform.b == 0 && transform.a >= 0 ? 0 : atan2(transform.b, transform.a)
   }
+
+  /// The angle of the caret, which is the one of the path at the caret for a text on a path.
+  var caretAngle: CGFloat {
+    guard isOnPath, let view else { return angle }
+    return view.angle(at: selection.lowerBound, in: self)
+  }
+
+  /// The views that draw the caret: the one of the display interaction, and its copy while a person drags the caret.
+  let cursorViews = NSHashTable<TextCursorView>.weakObjects()
+
+  /// Turns the carets again, where the text, its place or the selection changed. A view that only moves doesn't lay
+  /// itself out.
+  private func turnCursorViews() {
+    for view in cursorViews.allObjects { view.setNeedsLayout() }
+  }
+
+  /// Whether the text is on a path, in a `textPath` element, so that each character has an angle of its own.
+  var isOnPath: Bool {
+    if let cachedIsOnPath { return cachedIsOnPath }
+    let isOnPath = StyledTextContent.textPath(of: element) != nil
+    cachedIsOnPath = isOnPath
+    return isOnPath
+  }
+
+  private var cachedIsOnPath: Bool?
+  /// Where the caret of a text on a path stands while the text has no rendered character, or `nil` if it wasn't
+  /// found yet.
+  var cachedEmptyCaret: CaretGeometry?
   /// Whether the lines are vertical, which `writing-mode` decides.
   let isVertical: Bool
   /// The interaction that shows the caret, the selection, the loupe and the edit menu.
@@ -380,6 +424,9 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
 
   func invalidateLayout() {
     cachedLayout = nil
+    cachedIsOnPath = nil
+    cachedEmptyCaret = nil
+    turnCursorViews()
   }
 
   /// The offsets where the lines start: after each line feed, and where a paragraph of a text that wraps in a width
@@ -434,17 +481,24 @@ extension SVGUIView {
   /// `xml:space="preserve"`, so that spaces are kept, and writes a text of more than one line as lines of that form,
   /// the next one `1.2em` after the one before it.
   ///
+  /// The content can also be a `textPath` element with a line of character data and `tspan` elements of runs. The caret
+  /// and the selection follow its path. Text on a path is one line, so Return types nothing, and a line break that is
+  /// pasted becomes a space. The characters that go past the end of the path stay in the text, and aren't drawn.
+  ///
   /// - Parameters:
   ///   - element: The `text` element to edit.
   ///   - range: The characters to select, counted in `Character`s of the text with a line feed between the lines, or
   ///     `nil` to put the caret at the end.
-  /// - Returns: `false` if the element isn't such a `text` element, or the view isn't in a window.
+  /// - Returns: `false` if the element isn't such a `text` element, its `textPath` has no path, or the view isn't in a
+  ///   window.
   @discardableResult
   public func beginTextEditing(of element: SVGDocument.Element, selecting range: Range<Int>? = nil) async -> Bool {
     guard element.document === document, element.isConnected, element.localName == "text", window != nil else {
       return false
     }
     guard let styled = element.styledText else { return false }
+    // A `textPath` without a path renders nothing, so a caret has no place.
+    if StyledTextContent.textPath(of: element) != nil, emptyCaret(of: element) == nil { return false }
     endTextEditing()
     let session = TextEditingSession(
       element: element, view: self, text: styled, isVertical: StyledTextContent.isVertical(element))
@@ -571,9 +625,15 @@ extension SVGUIView {
   /// The text is the rectangle along its angle around its caret and lines, so that a tap away from a turned text ends
   /// the editing too, and a tap just outside the lines ends it at any scale of the view. The handles of the selection
   /// stick out of the lines, and a finger that taps the caret, such as at the end of the text, can touch just outside
-  /// the lines, so a tap as near to the caret or a handle as a finger holds a handle isn't outside the text.
+  /// the lines, so a tap as near to the caret or a handle as a finger holds a handle isn't outside the text. A text on a
+  /// path is the cells of its characters, so that a tap in the middle of a circle that the text goes around ends the
+  /// editing.
   func isOutsideEditedText(_ point: CGPoint, of session: TextEditingSession) -> Bool {
-    guard !editedTextArea(of: session).contains(point), selectionHandle(at: point) == nil else { return false }
+    let isInText =
+      session.isOnPath
+      ? path(of: characterCells(in: 0..<session.text.count, of: session)).contains(point)
+      : editedTextArea(of: session).contains(point)
+    guard !isInText, selectionHandle(at: point) == nil else { return false }
     guard session.selection.isEmpty else { return true }
     let reach = Self.selectionHandleReach
     return caret(at: session.selection.lowerBound, in: session).squaredDistance(to: point) > reach * reach
@@ -683,12 +743,13 @@ extension SVGUIView {
 
   /// The point on the baseline where a caret at an offset of the text stands, and the vectors from it to the top and
   /// the bottom of the line, in the user space of the text.
-  private func caretGeometry(at offset: Int, in session: TextEditingSession) -> (
-    point: CGPoint, ascent: CGPoint, descent: CGPoint
-  ) {
+  private func caretGeometry(at offset: Int, in session: TextEditingSession) -> CaretGeometry {
     let text = session.text
     let offset = min(max(offset, 0), text.count)
     let characters = session.layout?.characters ?? []
+    if session.isOnPath {
+      return caretGeometry(at: offset, onPathWith: characters, in: session)
+    }
     // The index of each character among the rendered characters, which leave out the line feeds.
     func rendered(_ offset: Int) -> Int { offset - text[..<offset].count(where: { $0 == "\n" }) }
     let fontSize = Self.pixels(element: session.element, property: "font-size") ?? 16
@@ -726,6 +787,116 @@ extension SVGUIView {
     return (CGPoint(x: x + shift.x, y: y + shift.y), defaultAscent, defaultDescent)
   }
 
+  /// Where a caret of a text on a path stands: at the start of the character after it, or where that isn't on the path,
+  /// at the end of the closest character before it that is, or else at the start of the closest one after it.
+  private func caretGeometry(
+    at offset: Int, onPathWith characters: [CharacterGeometry?], in session: TextEditingSession
+  ) -> CaretGeometry {
+    if characters.indices.contains(offset), let character = characters[offset] {
+      return (character.start, character.ascent, character.descent)
+    }
+    if let character = characters.prefix(offset).last(where: { $0 != nil }) ?? nil {
+      return (character.end, character.ascent, character.descent)
+    }
+    if let character = characters.dropFirst(offset).first(where: { $0 != nil }) ?? nil {
+      return (character.start, character.ascent, character.descent)
+    }
+    if let caret = session.cachedEmptyCaret { return caret }
+    let caret = emptyCaret(of: session.element) ?? (.zero, CGPoint(x: 0, y: -1), .zero)
+    session.cachedEmptyCaret = caret
+    return caret
+  }
+
+  /// Where the caret of a text on a path stands while the text is empty, or `nil` if its `textPath` has no path: where
+  /// a character typed into it goes, which is measured in a scratch copy of the document. If that isn't on the path,
+  /// the caret stands at the start of the path, or as close to it as a character is on the path.
+  private func emptyCaret(of element: SVGDocument.Element) -> CaretGeometry? {
+    guard let textPath = StyledTextContent.textPath(of: element) else { return nil }
+    let style = textPath.computedStyle
+    let isRightToLeft = style.property("direction") == "rtl"
+    for startOffset in [nil, "0", "50%", "100%"] {
+      let scratch = SVGDocument.Element(document: element.document.scratchCopy(), id: textPath.id)
+      scratch.textContent = "l"
+      if let startOffset { scratch.setAttribute("startOffset", to: startOffset) }
+      guard let measured = characterGeometry(of: element.id, writtenIn: scratch.document), !measured.text.isEmpty else {
+        return nil
+      }
+      guard let character = measured.characters.lazy.compactMap(\.self).first else { continue }
+      let point =
+        switch style.property("text-anchor") {
+        case "middle":
+          CGPoint(x: (character.start.x + character.end.x) / 2, y: (character.start.y + character.end.y) / 2)
+        case "end": isRightToLeft ? character.start : character.end
+        default: isRightToLeft ? character.end : character.start
+        }
+      return (point, character.ascent, character.descent)
+    }
+    return (.zero, CGPoint(x: 0, y: -1), .zero)
+  }
+
+  /// The angle of the caret at an offset of a text on a path, in the coordinates of the view, which is the one of the
+  /// path there.
+  func angle(at offset: Int, in session: TextEditingSession) -> CGFloat {
+    let (_, ascent, descent) = caretGeometry(at: offset, in: session)
+    return Self.angle(ascent: ascent, descent: descent, in: session)
+  }
+
+  /// The angle that the line of a character is turned by in the view, from the vectors across it.
+  private static func angle(ascent: CGPoint, descent: CGPoint, in session: TextEditingSession) -> CGFloat {
+    let across = CGPoint(x: ascent.x - descent.x, y: ascent.y - descent.y)
+    let transform = session.transform
+    let x = across.x * transform.a + across.y * transform.c
+    let y = across.x * transform.b + across.y * transform.d
+    // The ascent goes up from a horizontal line, and to the right from a vertical one.
+    return session.isVertical ? atan2(y, x) : atan2(x, -y)
+  }
+
+  /// The cells of the characters of a range of a text on a path that are on the path, in the coordinates of the view.
+  /// The characters of a ligature have one cell.
+  private func characterCells(
+    in range: Range<Int>, of session: TextEditingSession
+  ) -> [(corners: [CGPoint], angle: CGFloat, start: CGPoint, end: CGPoint)] {
+    let characters = session.layout?.characters ?? []
+    var last: CharacterGeometry?
+    var cells = [(corners: [CGPoint], angle: CGFloat, start: CGPoint, end: CGPoint)]()
+    for index in range.clamped(to: characters.indices) {
+      guard let character = characters[index], character != last else { continue }
+      last = character
+      cells.append(
+        (
+          character.textCorners.map { $0.applying(session.transform) },
+          Self.angle(ascent: character.ascent, descent: character.descent, in: session),
+          character.start.applying(session.transform), character.end.applying(session.transform)
+        ))
+    }
+    return cells
+  }
+
+  /// Whether a character goes on where another one ends.
+  private static func isClose(_ end: CGPoint, _ start: CGPoint) -> Bool {
+    abs(end.x - start.x) < 0.5 && abs(end.y - start.y) < 0.5
+  }
+
+  /// The area that cells of characters cover, with the gaps between the cells next to each other, such as where the path
+  /// turns them apart.
+  private func path(of cells: [(corners: [CGPoint], angle: CGFloat, start: CGPoint, end: CGPoint)]) -> CGPath {
+    let path = CGMutablePath()
+    func add(_ corners: [CGPoint]) {
+      // The polygons go around the same way, so that they don't cut holes in each other.
+      let area = zip(corners, corners.dropFirst() + corners.prefix(1)).reduce(0) { $0 + $1.0.x * $1.1.y - $1.1.x * $1.0.y }
+      path.addLines(between: area < 0 ? corners.reversed() : corners)
+      path.closeSubpath()
+    }
+    for (index, cell) in cells.enumerated() {
+      add(cell.corners)
+      guard index > 0 else { continue }
+      let previous = cells[index - 1].corners
+      add([previous[1], previous[2], cell.corners[3]])
+      add([previous[1], cell.corners[3], cell.corners[0]])
+    }
+    return path
+  }
+
   /// The first number of a list of numbers or lengths in pixels, such as an `x` attribute.
   private static func number(_ text: String?) -> CGFloat? {
     guard let first = text?.split(whereSeparator: { $0 == " " || $0 == "," }).first else { return nil }
@@ -747,10 +918,21 @@ extension SVGUIView: UITextInput {
 
   public func insertText(_ text: String) {
     guard let session = textEditing else { return }
+    // Text on a path is one line, so Return only commits the characters that the keyboard composes.
+    if session.isOnPath, !text.isEmpty, text.allSatisfy(\.isNewline) {
+      unmarkText()
+      return
+    }
     let range = session.marked ?? session.selection
-    let characters = Array(text)
+    let characters = characters(of: text, in: session)
     let caret = range.lowerBound + characters.count
     replace(range, with: characters, selection: caret..<caret, marked: nil)
+  }
+
+  /// The characters of text that is put into the text that is edited, with a space in place of each line break in a text
+  /// on a path.
+  private func characters(of text: String, in session: TextEditingSession) -> [Character] {
+    session.isOnPath ? StyledTextContent.onOneLine(text) : Array(text)
   }
 
   public func deleteBackward() {
@@ -847,8 +1029,8 @@ extension SVGUIView: UITextInput {
   }
 
   public func replace(_ range: UITextRange, withText text: String) {
-    guard let range = range as? TextEditingRange else { return }
-    let characters = Array(text)
+    guard let session = textEditing, let range = range as? TextEditingRange else { return }
+    let characters = characters(of: text, in: session)
     let caret = range.range.lowerBound + characters.count
     replace(range.range, with: characters, selection: caret..<caret, marked: nil)
   }
@@ -911,7 +1093,7 @@ extension SVGUIView: UITextInput {
     guard let session = textEditing else { return }
     let range = session.marked ?? session.selection
     let marked = markedText ?? ""
-    let characters = Array(marked)
+    let characters = characters(of: marked, in: session)
     // The selected range is in UTF-16 code units of the marked text.
     func characterOffset(_ utf16Offset: Int) -> Int {
       let index = String.Index(utf16Offset: min(max(utf16Offset, 0), marked.utf16.count), in: marked)
@@ -1026,12 +1208,14 @@ extension SVGUIView: UITextInput {
     return selectionRects(for: range).first?.rect ?? caretRect(for: range.start)
   }
 
-  /// The caret at an offset of the text: a thin bar across the line, which the angle of the text turns.
+  /// The caret at an offset of the text: a thin bar across the line, which the angle of the text turns, or the one of
+  /// the path at the offset.
   func caret(at offset: Int, in session: TextEditingSession) -> TurnedRect {
     let (point, ascent, descent) = caretGeometry(at: offset, in: session)
     let top = CGPoint(x: point.x + ascent.x, y: point.y + ascent.y).applying(session.transform)
     let bottom = CGPoint(x: point.x + descent.x, y: point.y + descent.y).applying(session.transform)
-    let line = TurnedRect(around: [top, bottom], angle: session.angle)
+    let angle = session.isOnPath ? Self.angle(ascent: ascent, descent: descent, in: session) : session.angle
+    let line = TurnedRect(around: [top, bottom], angle: angle)
     let rect = line.rect
     return TurnedRect(
       rect: session.isVertical
@@ -1057,6 +1241,9 @@ extension SVGUIView: UITextInput {
     guard let session = textEditing, let range = range as? TextEditingRange,
       let characters = session.layout?.characters
     else { return [] }
+    if session.isOnPath {
+      return selectionRects(of: selectionRects(onPath: range.range, of: session), in: session)
+    }
     let text = session.text
     let angle = session.angle
     var rects = [TurnedRect]()
@@ -1076,7 +1263,27 @@ extension SVGUIView: UITextInput {
       line = (line ?? []) + geometry.textCorners.map { $0.applying(session.transform) }
     }
     if let current = line { rects.append(TurnedRect(around: current, angle: angle)) }
-    return rects.enumerated().map { index, rect in
+    return selectionRects(of: rects, in: session)
+  }
+
+  /// The rectangles of a range of a text on a path, one for each character, or for characters next to each other where
+  /// the path is straight.
+  private func selectionRects(onPath range: Range<Int>, of session: TextEditingSession) -> [TurnedRect] {
+    var pieces = [(corners: [CGPoint], angle: CGFloat, end: CGPoint)]()
+    for cell in characterCells(in: range, of: session) {
+      if let last = pieces.last, abs(last.angle - cell.angle) < 1e-4, Self.isClose(last.end, cell.start) {
+        pieces[pieces.count - 1].corners += cell.corners
+        pieces[pieces.count - 1].end = cell.end
+      } else {
+        pieces.append((cell.corners, cell.angle, cell.end))
+      }
+    }
+    return pieces.map { TurnedRect(around: $0.corners, angle: $0.angle) }
+  }
+
+  /// The rectangles as UIKit takes them, where the first one has the start of the range, and the last one its end.
+  private func selectionRects(of rects: [TurnedRect], in session: TextEditingSession) -> [UITextSelectionRect] {
+    rects.enumerated().map { index, rect in
       TextEditingSelectionRect(
         rect: rect.rect, containsStart: index == 0, containsEnd: index == rects.count - 1,
         isVertical: session.isVertical, transform: rect.transform)
@@ -1323,7 +1530,7 @@ extension SVGUIView: UITextInput {
 
   override public func paste(_: Any?) {
     guard let session = textEditing, let string = UIPasteboard.general.string else { return }
-    let characters = Array(string)
+    let characters = characters(of: string, in: session)
     let caret = session.selection.lowerBound + characters.count
     replace(session.selection, with: characters, selection: caret..<caret, marked: nil, notifies: true)
   }

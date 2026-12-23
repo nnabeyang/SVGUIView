@@ -11,6 +11,8 @@ struct TextDemo: Hashable {}
 /// - One finger moves the selected text, and two fingers turn it about its center.
 /// - A tap outside the text ends the editing, and a text left empty is removed.
 ///
+/// The text over the sun is on a path, which the characters that a person types into it follow.
+///
 /// The controls change the fill, the size, the alignment and the outline of the selected text. While a text is
 /// edited, the picture keeps its size, and moves up only where the keyboard would cover the text.
 struct TextDemoView: View {
@@ -302,6 +304,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     <defs><linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#4a90d9"/><stop offset="1" stop-color="#f5c27a"/></linearGradient></defs>
     <rect width="360" height="480" fill="url(#sky)"/>
     <circle cx="260" cy="150" r="50" fill="#ffd54a"/>
+    <path id="arc" d="M198 150 A62 62 0 0 1 322 150" fill="none"/>
+    <text font-size="24" text-anchor="middle" fill="white"><textPath href="#arc" startOffset="50%">Good day</textPath></text>
     <path d="M0 360 Q90 280 180 350 T360 330 V480 H0 Z" fill="#3f7d4a"/>
     </svg>
     """#
@@ -354,6 +358,14 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         // Whether the keyboard marks characters that it composes.
         self?.svgView.markedTextRange == nil ? "" : "marked"
       })
+    // The UI tests drag the handle at the end of the selection.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Selection End") { [weak self] in
+        guard let self, let end = svgView.selectedTextRange?.end else { return nil }
+        return svgView.caretRect(for: end)
+      })
+    // The UI tests find the text on the path where the picture is.
+    svgView.addSubview(AccessibilityProbe(name: "Picture") { [weak self] in self?.svgView.bounds })
     // The UI tests read the edited characters and the selection, such as `Red cat receive` and `0..<3`, which a change
     // that the keyboard makes, such as an autocorrection, can change.
     svgView.addSubview(
@@ -480,11 +492,17 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     other is UIRotationGestureRecognizer || other is UIPanGestureRecognizer
   }
 
+  /// Whether a text is on a path, where its lines don't wrap.
+  private func isOnPath(_ element: SVGDocument.Element) -> Bool {
+    element.children.first?.localName == "textPath"
+  }
+
   /// The text at a point of the view: a `text` element, or the one of a line that a `tspan` element is.
   private func text(at point: CGPoint) async -> SVGDocument.Element? {
-    // The hit is the text, or a tspan in it: a line, a run, or a line in a paragraph of a text that wraps.
+    // The hit is the text, or a tspan in it: a line, a run, or a line in a paragraph of a text that wraps. A text on a
+    // path has its characters in a textPath.
     var element = await svgView.document.element(at: point, tolerance: 8)
-    while let current = element, current.localName == "tspan" { element = current.parent }
+    while let current = element, ["tspan", "textPath"].contains(current.localName) { element = current.parent }
     return element?.localName == "text" ? element : nil
   }
 
@@ -652,7 +670,10 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     model.element = element
     if let element {
       model.read(element)
-      model.status = "Drag or turn the text, drag the handle to wrap it, or tap it to type."
+      model.status =
+        isOnPath(element)
+        ? "Drag or turn the text, or tap it to type along its path."
+        : "Drag or turn the text, drag the handle to wrap it, or tap it to type."
     } else {
       model.status = "Tap to add text, drag to add a box of text, or tap a text to select it."
     }
@@ -703,10 +724,15 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       let frame = area.insetBy(dx: -margin, dy: -margin)
       // The handle is beside the first line, so that it stays on the screen when the text is long.
       let handle = CGPoint(x: anchor == "end" ? frame.minX : frame.maxX, y: min(frame.midY, frame.minY + 24))
-      let center = svgView.convert(handle.applying(transform), to: self)
-      handlePoint = center
-      handleLayer.path = CGPath(
-        ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12), transform: nil)
+      if isOnPath(element) {
+        handlePoint = nil
+        handleLayer.path = nil
+      } else {
+        let center = svgView.convert(handle.applying(transform), to: self)
+        handlePoint = center
+        handleLayer.path = CGPath(
+          ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12), transform: nil)
+      }
       let corners = [
         CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
         CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),

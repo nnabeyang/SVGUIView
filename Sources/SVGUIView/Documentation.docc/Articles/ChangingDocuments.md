@@ -323,7 +323,8 @@ The editing works as in a `UITextView`, with these differences from it:
 The text is a `<text>` element with character data and `<tspan>` elements of
 runs, or with `<tspan>` elements that are its lines of them, each line with an
 `x` attribute, or a `y` attribute in vertical text. The `<tspan>` of a run has
-no position attributes, such as `dx`, and no child elements. Other text, such
+no position attributes, such as `dx`, and no child elements. It can also be on
+a path, as <doc:ChangingDocuments#Typing-along-a-path> describes. Other text, such
 as text with spans that move their characters, isn't edited. The editing sets
 `xml:space="preserve"`, so that the spaces that the person types are kept, and
 writes a text of more than one line as `<tspan>` elements, each `1.2em` after
@@ -402,6 +403,42 @@ such as with a handle on the side of the box, keeps the width before the change
 to undo it. The view that shows the document measures the characters to wrap
 them, so a text that no view shows has each paragraph as one line until it's
 written again in a view.
+
+### Typing along a path
+
+A text on a path, a `<text>` element whose content is a `<textPath>` element, is
+edited where it's shown: the characters that a person types follow the path,
+and the caret and the selection turn with it.
+
+```xml
+<circle id="badge" cx="100" cy="100" r="60"/>
+<text><textPath href="#badge" startOffset="25%">Around the badge</textPath></text>
+```
+
+```swift
+await svgView.beginTextEditing(of: text)
+```
+
+The `<text>` has nothing but the `<textPath>`, which has character data and
+`<tspan>` elements of runs, and the path is a `<path>` element or a basic shape
+of the document, or the `path` attribute. ``SVGDocument/Element/styledText``
+reads the text in the `<textPath>`, and
+``SVGDocument/Element/setStyledText(_:selecting:)`` writes it there, so
+attributes and undo work as for other text.
+
+- Text on a path is one line. Return types nothing, and the line breaks of text
+  that a person pastes or an app sets become spaces.
+  ``SVGDocument/Element/inlineSize`` is `nil`, and setting it does nothing.
+- The characters past the end of the path stay in the text, and aren't drawn, as
+  SVG defines. They're drawn again when the path or the font size makes room.
+
+Browsers draw two kinds of text on a path differently, which matters to an app
+that writes documents for them:
+
+- Chrome doesn't draw text on a basic shape, such as a `<circle>`. Firefox and
+  Safari draw it. A `<path>` element of the same shape works in all of them.
+- Safari ignores `side="right"`, and draws the text on the left side of the
+  path. Chrome and Firefox draw it on the right side.
 
 ### Measuring shapes
 

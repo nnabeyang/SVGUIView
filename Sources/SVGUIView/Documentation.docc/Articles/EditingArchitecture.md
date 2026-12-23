@@ -421,6 +421,34 @@ fingers, is edited as it's shown:
   the text: a finger that taps the caret at the end of a line can touch just
   outside the line, and the tap shows the edit menu, as on a text view.
 
+### Text on a path
+
+The characters of a text in a `<textPath>` each have an angle of their own, so
+the view finds the angle at each character instead of one for the text:
+
+- The caret has the angle of the character after it. Its view finds the angle
+  each time that the selection or the layout changes, and so does the copy that
+  UIKit makes while a person drags the caret.
+- The selection is a rectangle for each character, which UIKit draws with its
+  transform, and one for characters next to each other where the path is
+  straight. The characters of a ligature have one rectangle.
+- A tap is in the text when it's in the cell of a character, or between two of
+  them, so that a tap in the middle of a circle that the text goes around ends
+  the editing.
+- The view drags the handles of the selection, as it does on a turned text.
+- The characters past the ends of the path aren't drawn, and have no place. The
+  caret there stands after the last character before it that's drawn, or before
+  the first one after it.
+- An empty text has no character to stand at. The view measures a character in a
+  copy of the document that it doesn't show, so that the caret stands where the
+  first character goes, with the `startOffset`, the `side`, the `pathLength`
+  and the `text-anchor` of the text. A `<textPath>` without a path has no such
+  place, so its editing doesn't begin.
+
+The editing keeps the spaces of the text, so the white space around the
+`<textPath>`, and the white space in it that the rendering collapses, is left out
+when the editing begins. Otherwise, the characters would move along the path.
+
 ### How typed text is written
 
 The editing writes the text in one form, which every renderer draws:
@@ -444,6 +472,10 @@ The editing writes the text in one form, which every renderer draws:
 - An element that's already in the form is kept, so that typing a character
   changes the character data of one element, and the view paints only that
   element again.
+
+A text on a path is one line, which is written into its `<textPath>` with a
+space in place of each line feed. A path has no second line, and SVG renders a
+line feed there as a space.
 
 Other text, such as text with spans that move their characters, isn't edited:
 ``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` returns `false`, and
