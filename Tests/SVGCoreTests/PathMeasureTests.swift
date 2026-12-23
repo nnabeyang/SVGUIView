@@ -95,4 +95,49 @@ struct PathMeasureTests {
     #expect(PathMeasure(PathData("M0 0 A10 10 0 0 1 0 20 L5 20")).vertexDistances.count == 3)
     #expect(PathMeasure(PathData("L5 5 M0 0 L3 4")).vertexDistances == [0, 5])
   }
+
+  @Test(
+    "the closest place on a path has the side of the path that the point is on",
+    arguments: [
+      // Text stands on the left of a line that goes to the right, over it.
+      ("M0 0 H10", CGPoint(x: 4, y: -3), 4, 3, true),
+      ("M0 0 H10", CGPoint(x: 4, y: 3), 4, 3, false),
+      ("M0 0 H10", CGPoint(x: 4, y: 0), 4, 0, nil),
+      // Past an open end, the line goes on to tell the side.
+      ("M0 0 H10", CGPoint(x: 13, y: -4), 10, 5, true),
+      ("M0 0 H10", CGPoint(x: -3, y: 4), 0, 5, false),
+      ("M0 0 H10", CGPoint(x: 15, y: 0), 10, 5, nil),
+      // Around a sharp corner, one of the lines has the point on its other side.
+      ("M0 0 L10 0 L0 2", CGPoint(x: 13, y: -1), 10, 10.0.squareRoot(), true),
+      ("M0 0 L10 0 L0 2", CGPoint(x: 13, y: 1), 10, 10.0.squareRoot(), true),
+      // The corner where a closed path starts is one too.
+      ("M0 0 H10 V10 H0 Z", CGPoint(x: -3, y: -4), 0, 5, true),
+      ("M0 0 H10 V10 H0 Z", CGPoint(x: 5, y: 1), 5, 1, false),
+      // The gap between two subpaths isn't on the path.
+      ("M0 0 H10 M20 0 H30", CGPoint(x: 18, y: 0), 10, 2, nil),
+    ] as [(String, CGPoint, Double, Double, Bool?)])
+  func closest(path: String, point: CGPoint, distance: Double, gap: Double, isOnLeft: Bool?) throws {
+    let found = try #require(PathMeasure(PathData(path)).closest(to: point))
+    #expect(isClose(found.distance, distance, 1e-6))
+    #expect(isClose(found.gap, gap, 1e-6))
+    #expect(found.isOnLeft == isOnLeft)
+  }
+
+  @Test("the closest place on a path is the other side of the path in the other direction")
+  func closestReversed() throws {
+    let measure = PathMeasure(PathData("M50 0 A50 50 0 0 1 -50 0 A50 50 0 0 1 50 0 Z"))
+    let point = CGPoint(x: 0, y: 60)
+    let found = try #require(measure.closest(to: point))
+    let reversed = try #require(measure.reversed().closest(to: point))
+    #expect(isClose(found.distance / measure.length, 0.25, 1e-3))
+    #expect(isClose(reversed.distance / measure.length, 0.75, 1e-3))
+    #expect(isClose(found.gap, 10, 0.05))
+    #expect(found.isOnLeft == true)
+    #expect(reversed.isOnLeft == false)
+  }
+
+  @Test("a path without a length has no closest place", arguments: ["", "M3 4", "M3 4 L3 4"])
+  func closestWithoutLength(path: String) {
+    #expect(PathMeasure(PathData(path)).closest(to: .zero) == nil)
+  }
 }

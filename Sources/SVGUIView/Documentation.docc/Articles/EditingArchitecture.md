@@ -211,6 +211,13 @@ displays, without waiting for a rendering:
 - **Lengths:** ``SVGDocument/Element/totalLength()`` and
   ``SVGDocument/Element/point(atLength:)`` measure a path as text on a path and
   motion along a path measure it, so that the three agree.
+- **Text on a shape:** ``SVGDocument/Element/textPathPoint(at:)`` and
+  ``SVGDocument/Element/textPathPosition(closestTo:sideTolerance:)`` measure the
+  path that the rendering lays the text out along, with the `transform` of the
+  shape, and from its end on the right side. The points are in the user space of
+  the text, and the lengths are parts of the whole, so an app doesn't convert
+  them. At a corner, the side of a point is the one of the direction between the
+  directions of the two lines.
 
 Design notes:
 
@@ -377,6 +384,11 @@ width of its lines:
   ``SVGDocument/Element/inlineSize``, keeps the text, the selection and the
   marked characters, so it's handled the same way: the person goes on composing
   the characters while the lines wrap again.
+- An app can change the document while a person types, such as the font size of
+  the text, or the shape that it's on. Each change makes the view find the
+  characters again, and the changes of one turn of the run loop place the caret,
+  the selection and the line under the marked characters once. The keyboard isn't
+  told. The view places them itself after a change that the typing makes.
 - The transform from the text to the view is found off the main actor. Each
   request has a number, so that a request that began before a change of the
   size, and ended after it, doesn't put back the transform before it.

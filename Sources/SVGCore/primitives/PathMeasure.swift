@@ -12,6 +12,12 @@ package struct PathMeasure: Sendable {
     let end: CGPoint
     /// The distance along the path at the end of the line.
     let distance: Double
+
+    /// The direction of the line, with a length of 1, or zero for a line without a length.
+    var direction: CGPoint {
+      let length = hypot(end.x - start.x, end.y - start.y)
+      return length > 0 ? CGPoint(x: (end.x - start.x) / length, y: (end.y - start.y) / length) : .zero
+    }
   }
 
   private var segments = [Segment]()
@@ -148,6 +154,43 @@ package struct PathMeasure: Sendable {
   package func point(atDistance distance: Double) -> (point: CGPoint, angle: Double)? {
     guard start != nil else { return nil }
     return point(onPathAt: min(max(distance, 0), length))
+  }
+
+  /// The place on the path that's closest to a point: its distance along the path, how far the point is from it, and
+  /// whether the point is on the left of the path as the path goes, where text on the path stands, or `nil` if it's on
+  /// neither side or the path has no length. The first place is found if more than one is as close.
+  package func closest(to point: CGPoint) -> (distance: Double, gap: Double, isOnLeft: Bool?)? {
+    var best: (index: Int, progress: Double, distance: Double, gap: Double)?
+    var previous = 0.0
+    for (index, segment) in segments.enumerated() {
+      defer { previous = segment.distance }
+      let length = segment.distance - previous
+      guard length > 0 else { continue }
+      let dx = segment.end.x - segment.start.x
+      let dy = segment.end.y - segment.start.y
+      let along = ((point.x - segment.start.x) * dx + (point.y - segment.start.y) * dy) / (length * length)
+      let progress = min(max(along, 0), 1)
+      let gap = hypot(point.x - segment.start.x - progress * dx, point.y - segment.start.y - progress * dy)
+      if gap < best?.gap ?? .infinity {
+        best = (index, progress, previous + progress * length, gap)
+      }
+    }
+    guard let best else { return nil }
+    // At a corner, the point can be on one side of the line before it and on the other side of the line after it, and
+    // the direction between the ones of the two lines tells the side.
+    let segment = segments[best.index]
+    var direction = segment.direction
+    let neighbor =
+      best.progress == 0
+      ? segments.last { $0.end == segment.start && $0.direction != .zero }
+      : best.progress == 1 ? segments.first { $0.start == segment.end && $0.direction != .zero } : nil
+    if let other = neighbor?.direction, direction.x + other.x != 0 || direction.y + other.y != 0 {
+      direction = CGPoint(x: direction.x + other.x, y: direction.y + other.y)
+    }
+    let x = point.x - segment.start.x - best.progress * (segment.end.x - segment.start.x)
+    let y = point.y - segment.start.y - best.progress * (segment.end.y - segment.start.y)
+    let cross = direction.x * y - direction.y * x
+    return (best.distance, best.gap, abs(cross) < 1e-9 ? nil : cross < 0)
   }
 
   /// The point at a distance along the path, and the angle in degrees of the direction that the path goes in there,
