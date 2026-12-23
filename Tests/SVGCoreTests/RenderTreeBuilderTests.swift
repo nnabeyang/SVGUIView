@@ -586,6 +586,20 @@ struct RenderTreeBuilderTests {
       #"<text x="10 20" y="10" text-anchor="end">ab</text>"#,
       #"<text x="10" y="10" text-anchor="end">a</text><text x="20" y="10" text-anchor="end">b</text>"#
     ),
+    // The values count code points, and a letter with a combining mark is placed as one, by the values of the letter.
+    (#"<text x="2 8 14" y="10">q\#u{301}b</text>"#, #"<text x="2" y="10">q\#u{301}</text><text x="14" y="10">b</text>"#),
+    (#"<text x="2 8" y="10 16">q\#u{301}b</text>"#, #"<text x="2" y="10">q\#u{301}b</text>"#),
+    // The dx and dy of the combining marks add up for the next character, which has its own too.
+    (
+      #"<text x="2" y="10" dx="0 1 2 4" dy="0 1 1 1">q\#u{301}\#u{323}b</text>"#,
+      #"<text x="2" y="10" dx="0 0 0 7" dy="0 0 0 3">q\#u{301}\#u{323}b</text>"#
+    ),
+    (#"<text x="2" y="10" dx="0 3" dy="0 2">q\#u{301}</text>"#, #"<text x="2" y="10">q\#u{301}</text>"#),
+    // The rotation of a combining mark isn't applied, but the last one also applies to the characters after the list.
+    (#"<text x="2" y="10" rotate="0 90 180">q\#u{301}TT</text>"#, #"<text x="2" y="10" rotate="0 0 180 180">q\#u{301}TT</text>"#),
+    (#"<text x="2" y="10" rotate="0 180">q\#u{301}T</text>"#, #"<text x="2" y="10" rotate="0 0 180">q\#u{301}T</text>"#),
+    // A character with a code point above U+FFFF is one.
+    (#"<text x="2 8 14" y="10">\#u{1D400}bc</text>"#, #"<text x="2" y="10">\#u{1D400}</text><text x="8" y="10">b</text><text x="14" y="10">c</text>"#),
   ]
 
   @Test("x, y, dx, dy and rotate place the characters of text", arguments: characterPositions)
@@ -1078,6 +1092,15 @@ struct RenderTreeBuilderTests {
     (
       #"<text x="2 8 14" y="10">a<tspan dy="3">b</tspan>c</text>"#,
       #"<text x="2" y="10">a</text><text x="8" y="13">b</text><text x="14" y="13">c</text>"#
+    ),
+    // The code points of a tspan count in the lists of its text, and its own dy wins for each of them.
+    (
+      #"<text x="2 8 14 17" y="10"><tspan>q\#u{301}b</tspan>c</text>"#,
+      #"<text x="2" y="10">q\#u{301}</text><text x="14" y="10">b</text><text x="17" y="10">c</text>"#
+    ),
+    (
+      #"<text x="2" y="10" dy="0 1 4"><tspan dy="0 2">q\#u{301}</tspan>b</text>"#,
+      #"<text x="2" y="10" dy="0 0 6">q\#u{301}b</text>"#
     ),
     // The positions of a tspan win over the positions of its text.
     (#"<text x="2 8" y="10">a<tspan x="20">b</tspan></text>"#, #"<text x="2" y="10">a</text><text x="20" y="10">b</text>"#),

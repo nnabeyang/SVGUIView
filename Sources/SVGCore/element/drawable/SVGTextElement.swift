@@ -97,6 +97,7 @@ final class SVGTextElement: ShapeGeometry {
     for (span, range) in zip(content.owners, content.ranges).reversed() {
       (span?.positions ?? positions).apply(to: &characters[range], context: context)
     }
+    TextCharacter.carryLaterShifts(in: &characters)
     let owners = owners(of: content)
     let isVertical = owners[0].style.writingMode != .horizontalTB
     let uprights = isVertical ? characters.map { Self.isUpright($0, style: owners[$0.owner].style) } : []
