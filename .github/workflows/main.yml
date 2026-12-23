@@ -1,5 +1,12 @@
 name: Swift Package Tests
 
+# For now, the jobs that need macOS run only by hand (`gh workflow run main.yml --ref <branch>`), because GitHub is short
+# of machines with Xcode 27, and a job that gets none is cancelled after 15 minutes. The package tests run on Xcode Cloud
+# with the snapshot tests, which commenting `/xcode-cloud` on a pull request starts. `CI Required` doesn't wait for them,
+# so look at the result of Xcode Cloud before merging.
+#
+# Once the machines are back, set MACOS_JOBS to `always`, and pull requests and pushes run the jobs again.
+
 on:
   push:
     branches: ["main"]
@@ -11,12 +18,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # `by-hand` or `always`.
+  MACOS_JOBS: by-hand
+
 jobs:
   # Finds whether a pull request changes the files that the tests and the documentation use. A pull request that
   # changes none of them, such as one that only changes README.md, skips the tests and the documentation, and one
   # that only changes the DocC catalogs skips the tests. The UI tests of typing text run only when the files of typing
   # text, the demo app or the files that run them change. `ci-required` succeeds for them. Pushes, runs by hand and
-  # pull requests on other pull requests always run everything.
+  # pull requests on other pull requests always run everything. While MACOS_JOBS is `by-hand`, only runs by hand run
+  # the jobs.
   changes:
     name: Detect changed paths
     runs-on: ubuntu-latest
@@ -40,7 +52,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
+          if [ "$EVENT_NAME" != workflow_dispatch ] && [ "$MACOS_JOBS" != always ]; then
+            printf 'test=false\ndocumentation=false\nui_test=false\n' >> "$GITHUB_OUTPUT"
+            echo "::notice::The jobs that need macOS don't run. Look at the result of Xcode Cloud before merging."
+          elif [ "$EVENT_NAME" != pull_request ]; then
             printf 'test=true\ndocumentation=true\nui_test=true\n' >> "$GITHUB_OUTPUT"
           elif [ "$BASE_REF" != main ]; then
             # The changes from the branch of the other pull request don't tell what changes from main, which the base
@@ -235,11 +250,12 @@ jobs:
         run: ./scripts/build-documentation.sh --strict
 
   # The one check that the ruleset requires, which always runs, so that a pull request whose tests are skipped can
-  # be merged. Renaming the job requires renaming the check in the ruleset too.
+  # be merged. Renaming the job requires renaming the check in the ruleset too. A run by hand skips it, so that a job
+  # that gets no machine doesn't fail the check of the commit.
   ci-required:
     name: CI Required
     needs: [changes, test, documentation, ui-test]
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:

@@ -79,7 +79,10 @@ jobs:
         id: tests
         env:
           TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
-        run: scripts/test-in-simulator.sh snapshot-tests -configuration Release
+        # The test plan also has the package tests, which main.yml runs.
+        run: >-
+          scripts/test-in-simulator.sh snapshot-tests -configuration Release
+          -only-testing:SVGUIViewCITests -only-testing:SVGUIViewCIUITests
 
       - name: Encrypt the results
         id: encrypt
