@@ -298,23 +298,11 @@ final class TextEditingUITests: XCTestCase {
   @MainActor
   func testTypingOnPath() throws {
     openDemo()
-    let picture = app.otherElements["Picture"].frame
-    let scale = min(picture.width / 360, picture.height / 480)
     let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-    /// The coordinate of a point of the picture, which the view shows at its center. The keyboard can move the picture.
-    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-      let picture = app.otherElements["Picture"].frame
-      return window.withOffset(CGVector(dx: picture.midX + (x - 180) * scale, dy: picture.midY + (y - 240) * scale))
-    }
-    /// The coordinate of a point of a line of the text around the sun, at an angle from its top, clockwise.
-    func onArc(_ degrees: CGFloat, radius: CGFloat = 70) -> XCUICoordinate {
-      let angle = degrees * .pi / 180
-      return point(260 + radius * sin(angle), 150 - radius * cos(angle))
-    }
 
     // A tap selects the text, and another one edits it with the caret at its end.
     onArc(-20).tap()
-    XCTAssertTrue(app.staticTexts["Drag or turn the text, or tap it to type along its path."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Drag the handle along the path, or tap the text to type."].waitForExistence(timeout: 5))
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
     onArc(-20).tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "A tap on the text begins the editing.")
@@ -343,8 +331,66 @@ final class TextEditingUITests: XCTestCase {
     snap("dragged handle on the path")
 
     // A tap in the sun, which the text goes around, ends the editing.
-    point(260, 155).tap()
+    onArc(0, radius: 0).tap()
     XCTAssertTrue(waitUntil { !self.app.keyboards.firstMatch.exists }, "A tap in the sun ends the editing.")
+  }
+
+  @MainActor
+  func testMovingTextAlongPath() throws {
+    openDemo()
+    let handle = app.otherElements["Handle"]
+    /// Waits until the handle has a value, which is where on its path the selected text is.
+    func assertPlace(_ places: [String], line: UInt = #line) {
+      XCTAssertTrue(waitUntil { places.contains(handle.value as? String ?? "") }, "\(handle.value ?? "nil")", line: line)
+    }
+    /// Drags the handle of the selected text to a coordinate.
+    func dragHandle(to end: XCUICoordinate) {
+      // The handle follows the text once the view found where it is.
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+      let frame = handle.frame
+      app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        .press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    // The button takes the text off the path and puts it on again.
+    onArc(-20).tap()
+    XCTAssertTrue(app.staticTexts["Drag the handle along the path, or tap the text to type."].waitForExistence(timeout: 5))
+    assertPlace(["50% left"])
+    app.buttons["Path"].tap()
+    assertPlace(["no path"])
+    snap("off the path")
+    app.buttons["Path"].tap()
+    assertPlace(["50% left"])
+
+    // The text follows the handle along the path, and to its other side where the finger leaves it.
+    dragHandle(to: onArc(45, radius: 62))
+    assertPlace(["74% left", "75% left", "76% left"])
+    snap("moved along the path")
+    dragHandle(to: onArc(45, radius: 15))
+    assertPlace(["23% right", "24% right", "25% right", "26% right", "27% right"])
+    snap("on the other side of the path")
+    let place = try XCTUnwrap(handle.value as? String)
+
+    // The caret is on that side too.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    onArc(30, radius: 55).tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "A tap on the text begins the editing.")
+    try showEnglishKeyboard()
+    XCTAssertTrue(waitUntil { self.contentValue == "Good day|8..<8" }, contentValue ?? "nil")
+    typeLetters("s")
+    XCTAssertTrue(waitUntil { self.contentValue == "Good days|9..<9" }, contentValue ?? "nil")
+    snap("typed on the other side of the path")
+
+    // The button takes the text off the path while it's edited, and undo puts it back.
+    app.buttons["Path"].tap()
+    assertPlace(["no path"])
+    XCTAssertEqual(contentValue, "Good days|9..<9")
+    snap("edited off the path")
+    app.buttons["Undo"].tap()
+    assertPlace([place])
+    XCTAssertEqual(contentValue, "Good days|9..<9")
+    snap("undone")
   }
 
   // MARK: - Driving the demo
@@ -368,6 +414,18 @@ final class TextEditingUITests: XCTestCase {
     case .english: try showEnglishKeyboard()
     }
     XCTAssertTrue(waitUntil { !self.frame.frame.isEmpty }, "The box of the edited text shows.")
+  }
+
+  /// The coordinate of a point at a distance from the center of the sun, which the text on the path goes around, at an
+  /// angle from its top, clockwise. The view shows the picture at its center, and the keyboard can move it.
+  @MainActor
+  private func onArc(_ degrees: CGFloat, radius: CGFloat = 70) -> XCUICoordinate {
+    let angle = degrees * .pi / 180
+    let picture = app.otherElements["Picture"].frame
+    let scale = min(picture.width / 360, picture.height / 480)
+    return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(
+        dx: picture.midX + (80 + radius * sin(angle)) * scale, dy: picture.midY + (-90 - radius * cos(angle)) * scale))
   }
 
   /// Opens the text demo with the kana and English keyboards.
