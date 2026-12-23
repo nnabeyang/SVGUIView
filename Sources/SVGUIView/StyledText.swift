@@ -125,6 +125,46 @@ enum StyledTextContent {
     element.localName == "tspan" && element.attribute(lineAttribute) != nil && element.children.allSatisfy(isRun)
   }
 
+  /// The `textPath` of a text that is only on a path, whose children are runs, or `nil` if the text isn't one.
+  static func textPath(of text: SVGDocument.Element) -> SVGDocument.Element? {
+    let children = text.children
+    guard children.count == 1, let textPath = children.first, textPath.localName == "textPath",
+      textPath.children.allSatisfy(isRun), text.characterData.allSatisfy({ $0.allSatisfy(\.isWhitespace) })
+    else { return nil }
+    return textPath
+  }
+
+  /// The characters of a text on a path, which is one line: a space in place of each line break, as it's rendered.
+  static func onOneLine(_ characters: some Sequence<Character>) -> [Character] {
+    characters.map { $0.isNewline ? " " : $0 }
+  }
+
+  /// Runs with a space in place of each line break.
+  private static func onOneLine(_ runs: [SVGStyledText.Run]) -> [SVGStyledText.Run] {
+    runs.map { SVGStyledText.Run(String(onOneLine($0.text)), attributes: $0.attributes) }
+  }
+
+  /// The runs of a `textPath`, with the white space that the rendering collapses left out, so that the characters
+  /// stay where they are when the editing keeps the spaces.
+  private static func runs(ofTextPath textPath: SVGDocument.Element) -> [SVGStyledText.Run] {
+    let runs = onOneLine(Self.runs(of: textPath))
+    guard !(textPath.computedStyle.property("white-space") ?? "normal").hasPrefix("pre") else { return runs }
+    var afterSpace = true
+    var collapsed = runs.map { run in
+      var text = ""
+      for character in run.text {
+        let isSpace = character == " " || character == "\t"
+        if !(isSpace && afterSpace) { text.append(isSpace ? " " : character) }
+        afterSpace = isSpace
+      }
+      return SVGStyledText.Run(text, attributes: run.attributes)
+    }
+    if let last = collapsed.lastIndex(where: { !$0.text.isEmpty }), collapsed[last].text.last == " " {
+      collapsed[last].text.removeLast()
+    }
+    return collapsed
+  }
+
   /// The runs of the character data and the run `tspan` elements of a line or of a text of one line.
   private static func runs(of container: SVGDocument.Element) -> [SVGStyledText.Run] {
     let texts = container.characterData
@@ -175,9 +215,12 @@ enum StyledTextContent {
   }
 
   /// The styled text of a `text` element, or `nil` if it isn't one line of character data and run `tspan` elements,
-  /// lines of them, or paragraphs of such lines.
+  /// lines of them, paragraphs of such lines, or a `textPath` with one line.
   static func read(_ text: SVGDocument.Element) -> SVGStyledText? {
     guard text.localName == "text" else { return nil }
+    if let textPath = textPath(of: text) {
+      return SVGStyledText(runs: runs(ofTextPath: textPath))
+    }
     let children = text.children
     let lineAttribute = lineAttribute(of: text)
     if let paragraphs = paragraphs(of: text) {
@@ -204,8 +247,16 @@ enum StyledTextContent {
 
   /// Writes styled text into a `text` element: one line into the element itself, and more as `tspan` elements, with
   /// the runs that have attributes as `tspan` elements in the line. The elements of the lines and of the runs that
-  /// are there are kept where they're written the same, so that typing changes only the character data.
+  /// are there are kept where they're written the same, so that typing changes only the character data. A text on a
+  /// path is written into its `textPath`, as one line.
   static func write(_ styled: SVGStyledText, into text: SVGDocument.Element) {
+    if let textPath = textPath(of: text) {
+      // The white space around the `textPath` would be characters of the text with the spaces kept.
+      if text.characterData.contains(where: { !$0.isEmpty }) { text.characterData = ["", ""] }
+      // The runs with the same attributes on both sides of a line break are one run with the space between them.
+      write(SVGStyledText(runs: onOneLine(styled.runs)).runs, into: textPath)
+      return
+    }
     if let width = inlineSize(of: text) {
       writeWrapped(styled, width: width, into: text)
       return
@@ -245,9 +296,10 @@ enum StyledTextContent {
 
   // MARK: - Wrapping
 
-  /// The width that the lines of a text wrap in, in its user space, or `nil` if its `inline-size` is `auto`.
+  /// The width that the lines of a text wrap in, in its user space, or `nil` if its `inline-size` is `auto` or it's
+  /// on a path, where text doesn't wrap.
   static func inlineSize(of text: SVGDocument.Element) -> CGFloat? {
-    guard let value = text.computedStyle.property("inline-size"), value.hasSuffix("px"),
+    guard textPath(of: text) == nil, let value = text.computedStyle.property("inline-size"), value.hasSuffix("px"),
       let width = Double(value.dropLast(2)), width > 0
     else { return nil }
     return CGFloat(width)
@@ -429,15 +481,19 @@ extension SVGDocument.Element {
   /// if the element isn't a `text` element whose content is a line of
   /// character data and `tspan` elements without positions and child
   /// elements, or lines of them, as ``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)``
-  /// writes them.
+  /// writes them, or a `textPath` element with such a line.
+  ///
+  /// Text on a path is one line, so a line break in its `textPath` is a space.
   public var styledText: SVGStyledText? {
     StyledTextContent.read(self)
   }
 
   /// Replaces the content of a `text` element with styled text: one line as
   /// its character data and the `tspan` elements of its runs with attributes,
-  /// and more lines as `tspan` elements 1.2em apart. It does nothing for
-  /// another element.
+  /// and more lines as `tspan` elements 1.2em apart. The text of a `text`
+  /// element whose content is a `textPath` element is written into the
+  /// `textPath`, as one line with a space in place of each line feed. It does
+  /// nothing for another element.
   ///
   /// Use it to undo a change of the text that a person types, with the text
   /// and the selection that
@@ -479,7 +535,8 @@ extension SVGDocument.Element {
   /// are what a line feed separates in ``styledText``, which doesn't have the
   /// lines that a paragraph wraps into. Setting `nil` removes the width and
   /// writes each paragraph as one line. It does nothing for an element other
-  /// than a `text` element whose ``styledText`` isn't `nil`.
+  /// than a `text` element whose ``styledText`` isn't `nil`, or for a text on
+  /// a path, which doesn't wrap.
   ///
   /// SVGUIView, like browsers, doesn't wrap text by `inline-size`, although
   /// SVG 2 defines how, so the lines are written as elements, which every
@@ -501,7 +558,7 @@ extension SVGDocument.Element {
   public var inlineSize: CGFloat? {
     get { localName == "text" ? StyledTextContent.inlineSize(of: self) : nil }
     nonmutating set {
-      guard localName == "text", let styled = styledText else { return }
+      guard localName == "text", StyledTextContent.textPath(of: self) == nil, let styled = styledText else { return }
       if let newValue, newValue > 0 {
         let number = newValue.rounded() == newValue ? String(Int(newValue)) : String(Double(newValue))
         style.setProperty("inline-size", to: number + "px")

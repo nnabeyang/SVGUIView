@@ -66,11 +66,11 @@ extension SVGUIView {
 /// whose handles the interaction finds where the text would be without its angle, and from the knob of a handle that
 /// sticks out of the lines of a text that isn't turned. The text interaction drags the others.
 extension TextEditingSession: UIGestureRecognizerDelegate {
-  /// The end of the selection whose handle the view drags from a point: a handle of a turned text, or the knob of a
-  /// handle out of the lines of a text that isn't turned, whose handles the interaction drags from the lines.
+  /// The end of the selection whose handle the view drags from a point: a handle of a turned text or of a text on a
+  /// path, or the knob of a handle out of the lines of a text that isn't turned, whose handles the interaction drags from the lines.
   func handleDragged(from point: CGPoint) -> SelectionEnd? {
     guard let view, let end = view.selectionHandle(at: point) else { return nil }
-    if angle == 0, view.editedTextArea(of: self).contains(point) { return nil }
+    if angle == 0, !isOnPath, view.editedTextArea(of: self).contains(point) { return nil }
     return end
   }
 
