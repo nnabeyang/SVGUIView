@@ -295,6 +295,58 @@ final class TextEditingUITests: XCTestCase {
     XCTAssertEqual(counts.last, 0, "The layers of the document cover the caret and the underline: \(frames)")
   }
 
+  @MainActor
+  func testTypingOnPath() throws {
+    openDemo()
+    let picture = app.otherElements["Picture"].frame
+    let scale = min(picture.width / 360, picture.height / 480)
+    let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+    /// The coordinate of a point of the picture, which the view shows at its center. The keyboard can move the picture.
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+      let picture = app.otherElements["Picture"].frame
+      return window.withOffset(CGVector(dx: picture.midX + (x - 180) * scale, dy: picture.midY + (y - 240) * scale))
+    }
+    /// The coordinate of a point of a line of the text around the sun, at an angle from its top, clockwise.
+    func onArc(_ degrees: CGFloat, radius: CGFloat = 70) -> XCUICoordinate {
+      let angle = degrees * .pi / 180
+      return point(260 + radius * sin(angle), 150 - radius * cos(angle))
+    }
+
+    // A tap selects the text, and another one edits it with the caret at its end.
+    onArc(-20).tap()
+    XCTAssertTrue(app.staticTexts["Drag or turn the text, or tap it to type along its path."].waitForExistence(timeout: 5))
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    onArc(-20).tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "A tap on the text begins the editing.")
+    try showEnglishKeyboard()
+    XCTAssertTrue(waitUntil { self.contentValue == "Good day|8..<8" }, contentValue ?? "nil")
+    typeLetters(" sun ")
+    XCTAssertTrue(waitUntil { self.contentValue?.lowercased() == "good day sun |13..<13" }, contentValue ?? "nil")
+    snap("typed on the path")
+
+    // Return types nothing, since text on a path is one line.
+    let returnKey = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'return'")).firstMatch
+    XCTAssertTrue(returnKey.exists)
+    returnKey.tap()
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+    XCTAssertEqual(contentValue?.lowercased(), "good day sun |13..<13")
+
+    // A double tap selects the word under the finger, and its handle follows the finger along the path.
+    onArc(-48).doubleTap()
+    XCTAssertTrue(waitUntil { self.contentValue?.hasSuffix("|0..<4") == true }, contentValue ?? "nil")
+    snap("selected word on the path")
+    let end = app.otherElements["Selection End"].frame
+    window.withOffset(CGVector(dx: end.midX, dy: end.midY)).press(forDuration: 0.1, thenDragTo: onArc(20))
+    XCTAssertTrue(
+      waitUntil { ["|0..<7", "|0..<8", "|0..<9"].contains { self.contentValue?.hasSuffix($0) == true } },
+      contentValue ?? "nil")
+    snap("dragged handle on the path")
+
+    // A tap in the sun, which the text goes around, ends the editing.
+    point(260, 155).tap()
+    XCTAssertTrue(waitUntil { !self.app.keyboards.firstMatch.exists }, "A tap in the sun ends the editing.")
+  }
+
   // MARK: - Driving the demo
 
   /// A keyboard of the screen that a test types with.
@@ -306,13 +358,7 @@ final class TextEditingUITests: XCTestCase {
   /// keyboard.
   @MainActor
   private func beginBox(keyboard: Keyboard = .kana) throws {
-    app = XCUIApplication()
-    // The test plan runs the app in English, which leaves the device only an English keyboard. These are the keyboards
-    // that scripts/prepare-ui-test-simulator.sh gives the simulator.
-    app.launchArguments += ["-AppleKeyboards", #"("ja_JP-Kana@sw=Kana;hw=Automatic", "en_JP@sw=QWERTY;hw=Automatic")"#]
-    app.launch()
-    app.buttons["Type Text"].firstMatch.tap()
-    XCTAssertTrue(app.navigationBars["Type Text"].waitForExistence(timeout: 10))
+    openDemo()
     let window = app.windows.firstMatch
     window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45))
       .press(forDuration: 0.3, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
@@ -322,6 +368,18 @@ final class TextEditingUITests: XCTestCase {
     case .english: try showEnglishKeyboard()
     }
     XCTAssertTrue(waitUntil { !self.frame.frame.isEmpty }, "The box of the edited text shows.")
+  }
+
+  /// Opens the text demo with the kana and English keyboards.
+  @MainActor
+  private func openDemo() {
+    app = XCUIApplication()
+    // The test plan runs the app in English, which leaves the device only an English keyboard. These are the keyboards
+    // that scripts/prepare-ui-test-simulator.sh gives the simulator.
+    app.launchArguments += ["-AppleKeyboards", #"("ja_JP-Kana@sw=Kana;hw=Automatic", "en_JP@sw=QWERTY;hw=Automatic")"#]
+    app.launch()
+    app.buttons["Type Text"].firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Type Text"].waitForExistence(timeout: 10))
   }
 
   /// Switches to the kana keyboard with the key of the next keyboard, or skips the test where it can't be pressed: on
