@@ -57,7 +57,7 @@ struct DataLoadingTests {
     }
 
     /// Starts a task whose parsing waits until the gate opens.
-    func task(_ operation: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+    func task(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
       SVGUIView.$parseObserver.withValue({ [self] in
         await withCheckedContinuation { continuation in
           waiting.withLock { $0.append(continuation) }
