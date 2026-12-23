@@ -123,7 +123,7 @@ struct ExternalStyleSheetViewTests {
     #expect(try await center(of: try #require(SVGUIView(contentsOf: folder.url.appending(path: "doc.svg")))) == Self.lime)
   }
 
-  @Test("reading the style sheets takes part of the time of a rendering, which times out", .timeLimit(.minutes(1)))
+  @Test("reading the style sheets takes part of the time of a rendering, which times out", .endsAfterPatience)
   func timeout() async throws {
     let folder = try StyleFolder(Self.files)
     let view = try #require(SVGUIView(contentsOf: folder.url.appending(path: "doc.svg")))
@@ -135,7 +135,7 @@ struct ExternalStyleSheetViewTests {
     }
   }
 
-  @Test("cancelling the task that waits for a snapshot stops reading the style sheets", .timeLimit(.minutes(1)))
+  @Test("cancelling the task that waits for a snapshot stops reading the style sheets", .endsAfterPatience)
   func cancellation() async throws {
     let folder = try StyleFolder(Self.files)
     let view = try #require(SVGUIView(contentsOf: folder.url.appending(path: "doc.svg")))

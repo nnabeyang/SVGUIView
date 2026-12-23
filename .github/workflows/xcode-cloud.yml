@@ -1,6 +1,7 @@
 name: Xcode Cloud
 
-# Commenting `/xcode-cloud` on a pull request starts a build of the snapshot tests on Xcode Cloud for it.
+# Commenting `/xcode-cloud` on a pull request starts a build of the snapshot tests and the package tests on Xcode
+# Cloud for it.
 #
 # A workflow that runs on a comment uses the file of the default branch, and the secrets of the repository, so
 # only the owner's comments start a build, and the job doesn't check out the pull request.
@@ -45,7 +46,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          # The workflow of Xcode Cloud that runs the snapshot tests.
+          # The workflow of Xcode Cloud that runs the snapshot tests and the package tests.
           XCODE_CLOUD_WORKFLOW_ID: E2F6609E-85D2-4598-AA2A-09ABC5FBFE79
           PULL_REQUEST: ${{ github.event.issue.number }}
           GH_TOKEN: ${{ github.token }}

@@ -8,7 +8,7 @@ import UIKit
 /// Tests that an app reads where the characters of text are, as the SVG DOM's `getStartPositionOfChar()`,
 /// `getEndPositionOfChar()`, `getExtentOfChar()`, `getRotationOfChar()` and `getCharNumAtPosition()` find them.
 @MainActor
-@Suite("Text layout", .timeLimit(.minutes(2)))
+@Suite("Text layout", .endsAfterPatience)
 struct TextLayoutTests {
   private func view(_ content: String) -> SVGUIView {
     let view = SVGUIView(

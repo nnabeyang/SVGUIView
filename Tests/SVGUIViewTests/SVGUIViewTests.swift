@@ -10,7 +10,7 @@ import UIKit
 // The renderings of several tests occupy the threads of the cooperative thread pool, which CI machines have few of,
 // so run them one at a time.
 @MainActor
-@Suite("SVGUIView", .serialized, .timeLimit(.minutes(2)))
+@Suite("SVGUIView", .serialized, .endsAfterPatience)
 struct SVGUIViewTests {
   /// A view that shows its document as a still image, in one image, whose renderings the tests check.
   private func makeView(_ svg: String, timeoutDuration: Duration = patience) -> SVGUIView {
@@ -220,7 +220,7 @@ struct SVGUIViewTests {
       counter.value == painted, "The rendering painted primitives after it returned", sourceLocation: sourceLocation)
   }
 
-  @Test("a rendering that times out stops in the middle of a filter", .timeLimit(.minutes(1)))
+  @Test("a rendering that times out stops in the middle of a filter", .endsAfterPatience)
   func timeoutStopsFilter() async throws {
     let view = await makeLargeView(Self.blurs, timeoutDuration: .milliseconds(200))
     view.frame.size = CGSize(width: 600, height: 600)
@@ -238,7 +238,7 @@ struct SVGUIViewTests {
     try await expectStopped(counter)
   }
 
-  @Test("a cancelled rendering stops building a filter before its next primitive", .timeLimit(.minutes(1)))
+  @Test("a cancelled rendering stops building a filter before its next primitive", .endsAfterPatience)
   func cancellationStopsBuildingFilter() async {
     let view = await makeLargeView(Self.blurs)
     let built = Mutex(0)
@@ -291,7 +291,7 @@ struct SVGUIViewTests {
     }
   }
 
-  @Test("cancelling the task that waits for a snapshot stops the rendering in the middle", .timeLimit(.minutes(1)))
+  @Test("cancelling the task that waits for a snapshot stops the rendering in the middle", .endsAfterPatience)
   func cancellingSnapshotStopsRendering() async throws {
     let view = await makeLargeView(Self.blurs)
     view.frame.size = CGSize(width: 600, height: 600)
@@ -307,7 +307,7 @@ struct SVGUIViewTests {
     try await expectStopped(counter)
   }
 
-  @Test("releasing a view stops its rendering in the middle", .timeLimit(.minutes(1)))
+  @Test("releasing a view stops its rendering in the middle", .endsAfterPatience)
   func releasingViewStopsRendering() async throws {
     var view: SVGUIView? = await makeLargeView(Self.blurs)
     view?.frame.size = CGSize(width: 600, height: 600)

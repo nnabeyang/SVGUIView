@@ -10,6 +10,12 @@
   ],
   "defaultOptions" : {
     "codeCoverage" : false,
+    "environmentVariableEntries" : [
+      {
+        "key" : "TEST_PATIENCE_MINUTES",
+        "value" : "3"
+      }
+    ],
     "language" : "en",
     "region" : "US"
   },
@@ -26,6 +32,48 @@
         "containerPath" : "container:InternalApp.xcodeproj",
         "identifier" : "32CD1AE12F651CA900A86A26",
         "name" : "SVGUIViewCIUITests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "SVGCoreTests",
+        "name" : "SVGCoreTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "SVGRenderLayerTests",
+        "name" : "SVGRenderLayerTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "SVGUIViewTests",
+        "name" : "SVGUIViewTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "SVGViewTests",
+        "name" : "SVGViewTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "_CSSParserTests",
+        "name" : "_CSSParserTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/..",
+        "identifier" : "_SelectorParserTests",
+        "name" : "_SelectorParserTests"
       }
     }
   ],

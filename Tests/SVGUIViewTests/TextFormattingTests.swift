@@ -8,7 +8,7 @@ import UIKit
 /// Tests that the text that a person types into has runs with attributes, such as a range in bold, which are written
 /// as `tspan` elements, typed on, read and undone.
 @MainActor
-@Suite("Text formatting", .serialized, .timeLimit(.minutes(2)))
+@Suite("Text formatting", .serialized, .endsAfterPatience)
 struct TextFormattingTests {
   private let window = TestWindow(width: 400, height: 300)
 

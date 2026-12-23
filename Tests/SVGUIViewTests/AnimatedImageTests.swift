@@ -8,7 +8,7 @@ import UIKit
 /// Tests that the SMIL and CSS animations of SVG images run on the timeline of the document that shows them, as the
 /// secure animated mode of SVG Integration has them.
 @MainActor
-@Suite("Animated SVG images", .serialized, .timeLimit(.minutes(2)))
+@Suite("Animated SVG images", .serialized, .endsAfterPatience)
 struct AnimatedImageTests {
   private let window = TestWindow(width: 20, height: 20)
 

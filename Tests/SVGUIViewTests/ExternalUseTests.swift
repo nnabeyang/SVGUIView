@@ -84,7 +84,7 @@ struct ExternalUseTests {
     #expect(rendering.pixel(x: 15, y: 10) == Self.red)
   }
 
-  @Test("a document that shows itself again through other documents stops there", .timeLimit(.minutes(1)))
+  @Test("a document that shows itself again through other documents stops there", .endsAfterPatience)
   func cycle() async throws {
     let folder = try SVGFolder([
       "a.svg": svg(##"<use id="u" href="b.svg#v"/><rect id="r" width="10" height="20" fill="lime"/>"##),

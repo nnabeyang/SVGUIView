@@ -7,7 +7,7 @@ import UIKit
 
 /// Tests that an app reads the computed values of an element, as the DOM's `getComputedStyle()` gives them.
 @MainActor
-@Suite("Computed style", .serialized, .timeLimit(.minutes(2)))
+@Suite("Computed style", .serialized, .endsAfterPatience)
 struct ComputedStyleTests {
   /// A document whose elements get their values from presentation attributes, the `style` attribute, inheritance and
   /// initial values.

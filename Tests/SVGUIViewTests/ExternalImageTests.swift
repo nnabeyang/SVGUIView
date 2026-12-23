@@ -189,7 +189,7 @@ struct ExternalImageTests {
     try await waitUntil("The view still shows the image") { green(in: view) == nil }
   }
 
-  @Test("reading a file takes part of the time of a rendering, which times out", .timeLimit(.minutes(1)))
+  @Test("reading a file takes part of the time of a rendering, which times out", .endsAfterPatience)
   func timeout() async throws {
     let folder = try DocumentFolder()
     let view = SVGUIView(data: folder.data, baseURL: folder.documentURL)
@@ -201,7 +201,7 @@ struct ExternalImageTests {
     }
   }
 
-  @Test("cancelling the task that waits for a snapshot stops reading a file", .timeLimit(.minutes(1)))
+  @Test("cancelling the task that waits for a snapshot stops reading a file", .endsAfterPatience)
   func cancellation() async throws {
     let folder = try DocumentFolder()
     let view = SVGUIView(data: folder.data, baseURL: folder.documentURL)
@@ -270,7 +270,7 @@ struct ExternalImageTests {
     }
   }
 
-  @Test("reading the network takes part of the time of a rendering, which times out", .timeLimit(.minutes(1)))
+  @Test("reading the network takes part of the time of a rendering, which times out", .endsAfterPatience)
   func networkTimeout() async throws {
     let view = SVGUIView(data: Self.networkImage)
     view.configuration = SVGUIViewConfiguration(externalResources: .none.allowingNetwork())
@@ -282,7 +282,7 @@ struct ExternalImageTests {
     }
   }
 
-  @Test("cancelling the task that waits for a snapshot stops reading the network", .timeLimit(.minutes(1)))
+  @Test("cancelling the task that waits for a snapshot stops reading the network", .endsAfterPatience)
   func networkCancellation() async throws {
     let view = SVGUIView(data: Self.networkImage)
     view.frame = CGRect(x: 0, y: 0, width: 20, height: 20)

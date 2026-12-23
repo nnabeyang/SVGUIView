@@ -1,5 +1,12 @@
 name: Swift Package Tests
 
+# For now, the jobs that need macOS run only by hand (`gh workflow run main.yml --ref <branch>`), because GitHub is short
+# of machines with Xcode 27, and a job that gets none is cancelled after 15 minutes. The package tests run on Xcode Cloud
+# with the snapshot tests, which commenting `/xcode-cloud` on a pull request starts. `CI Required` doesn't wait for them,
+# so look at the result of Xcode Cloud before merging.
+#
+# Once the machines are back, set MACOS_JOBS to `always`, and pull requests and pushes run the jobs again.
+
 on:
   push:
     branches: ["main"]
@@ -11,12 +18,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # `by-hand` or `always`.
+  MACOS_JOBS: by-hand
+
 jobs:
   # Finds whether a pull request changes the files that the tests and the documentation use. A pull request that
   # changes none of them, such as one that only changes README.md, skips the tests and the documentation, and one
   # that only changes the DocC catalogs skips the tests. The UI tests of typing text run only when the files of typing
   # text, the demo app or the files that run them change. `ci-required` succeeds for them. Pushes, runs by hand and
-  # pull requests on other pull requests always run everything.
+  # pull requests on other pull requests always run everything. While MACOS_JOBS is `by-hand`, only runs by hand run
+  # the jobs.
   changes:
     name: Detect changed paths
     runs-on: ubuntu-latest
@@ -40,7 +52,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
+          if [ "$EVENT_NAME" != workflow_dispatch ] && [ "$MACOS_JOBS" != always ]; then
+            printf 'test=false\ndocumentation=false\nui_test=false\n' >> "$GITHUB_OUTPUT"
+            echo "::notice::The jobs that need macOS don't run. Look at the result of Xcode Cloud before merging."
+          elif [ "$EVENT_NAME" != pull_request ]; then
             printf 'test=true\ndocumentation=true\nui_test=true\n' >> "$GITHUB_OUTPUT"
           elif [ "$BASE_REF" != main ]; then
             # The changes from the branch of the other pull request don't tell what changes from main, which the base
@@ -56,6 +71,10 @@ jobs:
     if: needs.changes.outputs.test == 'true'
     # Xcode 27 is only available on the xcode-27 image for now.
     runs-on: xcode-27
+    env:
+      # The machine is still busy with the simulator that it booted while the tests run, so they wait longer for
+      # renderings than they do by default.
+      TEST_RUNNER_TEST_PATIENCE_MINUTES: "3"
 
     steps:
       - name: Checkout repository
@@ -77,7 +96,7 @@ jobs:
         run: scripts/test-in-simulator.sh --build clean SWIFT_TREAT_WARNINGS_AS_ERRORS=YES ARCHS=arm64
 
       # The first boot of the simulator on a new machine keeps the machine busy for minutes, so it doesn't boot while
-      # the tests build, and the tests wait until the machine is idle again.
+      # the tests build.
       - name: Boot the simulator
         run: scripts/test-in-simulator.sh --wait
 
@@ -113,98 +132,6 @@ jobs:
         with:
           name: test-results
           path: ${{ runner.temp }}/test-results
-
-  # Compares the renderings of the test suite with their reference images, in the app of the snapshot tests. The test
-  # suite and the images are assets of releases of a private repository, which a GitHub App reads. Pull requests from
-  # forks and of Dependabot can't use its key, so they skip the job.
-  #
-  # Anyone can read the logs and download the artifacts of this repository, so the logs have only the counts and the
-  # test functions that fail, and the results are encrypted for the owner. scripts/encrypt-test-results.sh tells how to
-  # decrypt them.
-  #
-  # `ci-required` doesn't check the job yet, until its results are known to be stable.
-  snapshot-test:
-    name: Snapshot tests (Xcode 27.2)
-    needs: changes
-    if: >-
-      needs.changes.outputs.test == 'true'
-      && (github.event_name != 'pull_request'
-        || (github.event.pull_request.head.repo.full_name == github.repository
-          && github.event.pull_request.user.login != 'dependabot[bot]'))
-    # Xcode 27 is only available on the xcode-27 image for now.
-    runs-on: xcode-27
-    timeout-minutes: 90
-    env:
-      TEST_WORKSPACE: Development/InternalApp.xcworkspace
-      TEST_SCHEME: SVGUIViewCI
-      TEST_OUTPUT: hidden
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Use Xcode 27.2
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: '27.2'
-
-      - name: Create a token for the private assets
-        id: assets-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ secrets.SNAPSHOT_ASSETS_APP_CLIENT_ID }}
-          private-key: ${{ secrets.SNAPSHOT_ASSETS_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: SnapshotAssets
-          permission-contents: read
-
-      # Xcode downloads the assets with the token in ~/.netrc, which is only there for this step.
-      - name: Download the private assets
-        env:
-          ASSETS_TOKEN: ${{ steps.assets-token.outputs.token }}
-        run: |
-          trap 'rm -f "$HOME/.netrc"' EXIT
-          (
-            umask 077
-            for machine in github.com api.github.com; do
-              echo "machine $machine login x-access-token password $ASSETS_TOKEN"
-            done > "$HOME/.netrc"
-          )
-          xcodebuild -resolvePackageDependencies -workspace "$TEST_WORKSPACE" -scheme "$TEST_SCHEME"
-
-      # The tests render thousands of files, which takes about ten times as long in the Debug configuration. A build
-      # for any simulator builds every architecture, so it builds only the one of the machine.
-      - name: Build the snapshot tests
-        env:
-          TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
-        run: scripts/test-in-simulator.sh --build -configuration Release ENABLE_TESTABILITY=YES ARCHS=arm64
-
-      # The first boot of the simulator on a new machine keeps the machine busy for minutes, so it doesn't boot while
-      # the tests build, and the tests wait until the machine is idle again.
-      - name: Boot the simulator
-        run: scripts/test-in-simulator.sh --wait
-
-      - name: Run the snapshot tests
-        id: tests
-        env:
-          TEST_RESULTS_DIR: ${{ runner.temp }}/snapshot-test-results
-        run: scripts/test-in-simulator.sh snapshot-tests -configuration Release
-
-      - name: Encrypt the results
-        id: encrypt
-        if: ${{ failure() && steps.tests.outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/encrypt-test-results.sh "$RUNNER_TEMP/snapshot-test-results" "$RUNNER_TEMP/snapshot-test-results.tar.gpg"
-
-      - name: Upload the encrypted results
-        if: ${{ failure() && steps.encrypt.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: snapshot-test-results
-          path: ${{ runner.temp }}/snapshot-test-results.tar.gpg
 
   # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
   # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
@@ -323,11 +250,12 @@ jobs:
         run: ./scripts/build-documentation.sh --strict
 
   # The one check that the ruleset requires, which always runs, so that a pull request whose tests are skipped can
-  # be merged. Renaming the job requires renaming the check in the ruleset too.
+  # be merged. Renaming the job requires renaming the check in the ruleset too. A run by hand skips it, so that a job
+  # that gets no machine doesn't fail the check of the commit.
   ci-required:
     name: CI Required
     needs: [changes, test, documentation, ui-test]
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:

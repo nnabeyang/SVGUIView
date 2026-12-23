@@ -5,8 +5,17 @@ import UIKit
 
 @testable import SVGUIView
 
+/// The minutes that a test waits for a rendering, which CI makes longer because its machines are busy.
+private let patienceMinutes = ProcessInfo.processInfo.environment["TEST_PATIENCE_MINUTES"].flatMap(Int.init) ?? 1
+
 /// How long a test waits for a rendering, which only catches a rendering that never ends.
-let patience: Duration = .seconds(60)
+let patience: Duration = .seconds(60 * patienceMinutes)
+
+extension Trait where Self == TimeLimitTrait {
+  /// Ends a test that never ends, after the patience, so that a rendering that never ends fails where the test waits
+  /// for it.
+  static var endsAfterPatience: Self { .timeLimit(.minutes(patienceMinutes + 1)) }
+}
 
 /// A clock that tests advance by hand.
 @MainActor

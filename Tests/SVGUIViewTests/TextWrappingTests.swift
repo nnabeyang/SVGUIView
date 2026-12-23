@@ -7,7 +7,7 @@ import UIKit
 
 /// Tests that the lines of a text with an `inline-size` wrap in its width as a person types.
 @MainActor
-@Suite("Text wrapping", .serialized, .timeLimit(.minutes(2)))
+@Suite("Text wrapping", .serialized, .endsAfterPatience)
 struct TextWrappingTests {
   private let window = TestWindow(width: 400, height: 300)
 

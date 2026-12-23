@@ -7,7 +7,7 @@ import UIKit
 
 /// Tests that an app begins and ends the SMIL animations of a view's document from their elements.
 @MainActor
-@Suite("Beginning and ending SMIL animations", .serialized, .timeLimit(.minutes(2)))
+@Suite("Beginning and ending SMIL animations", .serialized, .endsAfterPatience)
 struct SMILControlTests {
   /// A document whose square turns from black to lime in one second when the app begins its animation, and whose
   /// circle, outside the center, moves for two seconds as the document is loaded.

@@ -7,7 +7,7 @@ import UIKit
 
 /// Tests that a change of a view's document starts CSS transitions, which the view plays.
 @MainActor
-@Suite("Playing transitions", .serialized, .timeLimit(.minutes(2)))
+@Suite("Playing transitions", .serialized, .endsAfterPatience)
 struct TransitionTests {
   /// A document whose square turns from black to lime in one second when it gets `on`.
   private static let document = #"""
