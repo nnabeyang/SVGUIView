@@ -4,6 +4,9 @@ import Foundation
 
 /// The positions that an element gives the characters of its text: the `x`, `y`, `dx`, `dy` and `rotate` attributes,
 /// whose i-th values apply to the i-th character.
+///
+/// SVG 2 counts the characters by their code points here, and places a grapheme cluster, such as a letter with a
+/// combining mark or an emoji of several ones, as one by the values of its first code point.
 struct CharacterPositions {
   let x: [SVGLength]
   let y: [SVGLength]
@@ -42,7 +45,9 @@ struct CharacterPositions {
   /// The characters of the descendants of the element are given their positions first, so that the positions of
   /// the closest element win.
   func apply(to characters: inout ArraySlice<TextCharacter>, context: any GeometryContext) {
-    for (number, index) in characters.indices.enumerated() {
+    var number = 0
+    for index in characters.indices {
+      defer { number += 1 + characters[index].laterShifts.count }
       if characters[index].x == nil, number < x.count {
         characters[index].x = x[number].value(context: context, mode: .width)
       }
@@ -57,6 +62,15 @@ struct CharacterPositions {
       }
       if characters[index].rotate == nil, let last = rotate.last {
         characters[index].rotate = number < rotate.count ? rotate[number] : last
+      }
+      for later in characters[index].laterShifts.indices {
+        let number = number + 1 + later
+        if characters[index].laterShifts[later].dx == nil, number < dx.count {
+          characters[index].laterShifts[later].dx = dx[number].value(context: context, mode: .width)
+        }
+        if characters[index].laterShifts[later].dy == nil, number < dy.count {
+          characters[index].laterShifts[later].dy = dy[number].value(context: context, mode: .height)
+        }
       }
     }
   }
@@ -73,6 +87,8 @@ struct TextCharacter {
   var dy: CGFloat?
   /// The rotation in degrees.
   var rotate: Double?
+  /// The `dx` and `dy` of each code point after the first one, which most characters don't have.
+  var laterShifts: [(dx: CGFloat?, dy: CGFloat?)]
   /// The path that the character is laid out along, as an index into the paths of the text, or `nil` if it isn't in
   /// a `<textPath>`.
   var path: Int?
@@ -81,6 +97,18 @@ struct TextCharacter {
     self.character = character
     self.owner = owner
     self.path = path
+    laterShifts = Array(repeating: (nil, nil), count: character.unicodeScalars.count - 1)
+  }
+
+  /// Adds the `dx` and `dy` of the code points after the first one of each character to those of the next character,
+  /// as SVG 2 accumulates them, once every element has given the characters its positions.
+  static func carryLaterShifts(in characters: inout [TextCharacter]) {
+    for (index, next) in zip(characters.indices, characters.indices.dropFirst()) {
+      for shift in characters[index].laterShifts {
+        if let dx = shift.dx { characters[next].dx = (characters[next].dx ?? 0) + dx }
+        if let dy = shift.dy { characters[next].dy = (characters[next].dy ?? 0) + dy }
+      }
+    }
   }
 
   /// Whether the character starts a text chunk, because it has an absolute position.
