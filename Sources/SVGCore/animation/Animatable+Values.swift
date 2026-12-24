@@ -271,10 +271,9 @@ extension [SVGLength]: Animatable {
     return lengths.contains(nil) ? nil : lengths.compactMap(\.self)
   }
 
-  func adding(_ other: [SVGLength]) -> [SVGLength]? {
-    guard !isEmpty, count == other.count else { return nil }
-    let lengths = zip(self, other).map { $0.adding($1) }
-    return lengths.contains(nil) ? nil : lengths.compactMap(\.self)
+  /// SVG 2 says that the values of `stroke-dasharray` aren't additive, even with the same number of lengths.
+  func adding(_: [SVGLength]) -> [SVGLength]? {
+    nil
   }
 
   func pacedDistance(to other: [SVGLength]) -> Double? {

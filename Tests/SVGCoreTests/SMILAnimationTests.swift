@@ -136,6 +136,24 @@ struct SMILAnimationTests {
     #expect(try fill(#"fill="none""#, #"<animate attributeName="fill" by="blue" dur="2s"/>"#, at: 1.5) == blue)
   }
 
+  /// Animations of `stroke-dasharray`, times, and the dashes then, over the dashes 10 and 5.
+  private static let dashes: [(String, Double, [SVGLength])] = [
+    // An additive animation replaces the dashes, also with as many of them.
+    (#"from="10 10" to="10 10" dur="2s" additive="sum""#, 1, [.number(10), .number(10)]),
+    (#"from="2" to="2" dur="2s" additive="sum""#, 1, [.number(2)]),
+    // A by-animation has no effect.
+    (#"by="10 10" dur="2s""#, 1, [.number(10), .number(5)]),
+    (#"from="10 5" by="10 10" dur="2s""#, 1, [.number(10), .number(5)]),
+    // The repeats don't accumulate.
+    (#"from="4 6" to="8 10" dur="1s" repeatCount="2" accumulate="sum""#, 1.5, [.number(6), .number(8)]),
+  ]
+
+  @Test("the dashes of a stroke aren't added, as SVG 2 says", arguments: dashes)
+  func dashesAreNotAdded(animation: String, time: Double, dashes: [SVGLength]) throws {
+    let content = rect(#"stroke-dasharray="10 5""#, #"<animate attributeName="stroke-dasharray" \#(animation)/>"#)
+    #expect(try style(content, at: time).strokeDasharray == dashes)
+  }
+
   @Test("keywords that can't be added replace the value under an additive animation, and by-animations of them have no effect")
   func additiveKeywords() throws {
     let additive = #"<animate attributeName="visibility" from="visible" to="visible" dur="2s" additive="sum"/>"#

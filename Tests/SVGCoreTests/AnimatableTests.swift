@@ -389,10 +389,8 @@ struct AnimatableTests {
     #expect(OpacityProperty.added(-0.5, to: 0.2, in: resolver) == 0)
     #expect(StrokeWidthProperty.added(.pixel(-5), to: .pixel(2), in: resolver) == .pixel(0))
     #expect(StrokeMiterlimitProperty.added(-3, to: 2, in: resolver) == 1)
-    #expect(
-      StrokeDasharrayProperty.added([.number(-5), .number(2)], to: [.number(1), .number(1)], in: resolver)
-        == [.number(0), .number(3)])
     // Properties whose values can't be added have no sum.
+    #expect(StrokeDasharrayProperty.added([.number(2)], to: [.number(1)], in: resolver) == nil)
     #expect(FillRuleProperty.added(.evenodd, to: .nonzero, in: resolver) == nil)
   }
 

@@ -585,11 +585,6 @@ enum StrokeDasharrayProperty: StyleProperty {
   ) -> [SVGLength] {
     from.animated(to: to, progress: progress).map(\.nonNegative)
   }
-
-  /// The sum of two lists of dashes, which aren't negative.
-  static func added(_ value: [SVGLength], to underlying: [SVGLength], in _: StyleResolver) -> [SVGLength]? {
-    underlying.adding(value).map { $0.map(\.nonNegative) }
-  }
 }
 
 enum StrokeDashoffsetProperty: StyleProperty {

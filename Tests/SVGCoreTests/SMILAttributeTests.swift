@@ -56,6 +56,23 @@ struct SMILAttributeTests {
     #expect(image.width == .number(30))
   }
 
+  /// Animations of the points 0 0, 10 0 and 10 10, and the points at the end of the animation.
+  private static let addedPoints: [(String, [CGPoint])] = [
+    (#"from="1 1 2 2 3 3" to="1 1 2 2 3 3" additive="sum""#, [CGPoint(x: 1, y: 1), CGPoint(x: 12, y: 2), CGPoint(x: 13, y: 13)]),
+    (#"by="1 1 2 2 3 3""#, [CGPoint(x: 1, y: 1), CGPoint(x: 12, y: 2), CGPoint(x: 13, y: 13)]),
+    (#"from="0 0 10 0 10 10" by="1 1 2 2 3 3""#, [CGPoint(x: 1, y: 1), CGPoint(x: 12, y: 2), CGPoint(x: 13, y: 13)]),
+    // Lists of other lengths aren't added.
+    (#"from="1 1 2 2" to="1 1 2 2" additive="sum""#, [CGPoint(x: 1, y: 1), CGPoint(x: 2, y: 2)]),
+  ]
+
+  @Test("lists of numbers are added when they have the same lengths", arguments: addedPoints)
+  func addedNumbers(animation: String, points: [CGPoint]) throws {
+    let polygon = try element(
+      #"<polygon id="e" points="0 0 10 0 10 10"><animate attributeName="points" dur="1s" fill="freeze" \#(animation)/></polygon>"#,
+      at: 1, as: SVGPolygonElement.self)
+    #expect(polygon.points.points == points)
+  }
+
   @Test("lists of numbers are interpolated when they have the same lengths")
   func numbers() throws {
     let polygon = try element(
