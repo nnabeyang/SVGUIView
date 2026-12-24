@@ -73,6 +73,76 @@ struct SMILAttributeTests {
     #expect(polygon.points.points == points)
   }
 
+  /// Animations of the `x` of a text, times, and the lengths then. The animations last 2 seconds and freeze.
+  private static let textLengths: [(String?, String, Double, [SVGLength])] = [
+    ("10 20", #"to="20 40""#, 1, [.number(15), .number(30)]),
+    ("10 20", #"from="5 5" to="5 5" additive="sum""#, 1, [.number(15), .number(25)]),
+    ("10 20", #"by="10 20""#, 1, [.number(15), .number(30)]),
+    ("10 20", #"from="10 20" by="10 20""#, 2, [.number(20), .number(40)]),
+    ("10", #"to="30""#, 1, [.number(20)]),
+    // A text without lengths starts from zeros.
+    (nil, #"to="10 20""#, 1, [.number(5), .number(10)]),
+    // A shorter list is added to the first characters, and a longer one replaces the list.
+    ("10 20", #"from="5" to="5" additive="sum""#, 1, [.number(15), .number(20)]),
+    ("10 20", #"by="5""#, 1, [.number(12.5), .number(20)]),
+    ("10 20", #"from="5 5 5" to="5 5 5" additive="sum""#, 1, [.number(5), .number(5), .number(5)]),
+    // Lists of other lengths change discretely.
+    ("10 20", #"to="5""#, 0.5, [.number(10), .number(20)]),
+    ("10 20", #"to="5""#, 1.5, [.number(5)]),
+    // So do lists whose lengths would be sums of different units, which aren't added either.
+    ("10% 0", #"to="20px 10""#, 0.5, [.percent(10), .number(0)]),
+    ("10% 0", #"to="20px 10""#, 1.5, [.pixel(20), .number(10)]),
+    ("10% 0", #"by="20px 10""#, 1, [.percent(10), .number(0)]),
+    // A zero has the unit of the other length.
+    (nil, #"to="1em""#, 1, [.ems(0.5)]),
+    ("0", #"by="1em""#, 1, [.ems(0.5)]),
+    ("50% 20", #"to="0 40""#, 1, [.percent(25), .number(30)]),
+    // An invalid length makes the animation have no effect.
+    ("10 20", #"to="5 q""#, 1, [.number(10), .number(20)]),
+  ]
+
+  @Test("SMIL animations change the lengths of the characters of a text one by one", arguments: textLengths)
+  func characterLengths(x: String?, animation: String, time: Double, lengths: [SVGLength]) throws {
+    let attribute = x.map { #"x="\#($0)""# } ?? ""
+    let text = try element(
+      #"<text id="e" \#(attribute)>AB<animate attributeName="x" dur="2s" fill="freeze" \#(animation)/></text>"#,
+      at: time, as: SVGTextElement.self)
+    #expect(text.positions.x == lengths)
+  }
+
+  /// Animations of the `rotate` of a text, and the angles in the middle of them.
+  private static let angles: [(String?, String, [Double])] = [
+    ("10 20", #"to="20 40""#, [15, 30]),
+    ("10 20", #"from="5 5" to="5 5" additive="sum""#, [15, 25]),
+    (nil, #"to="10 20""#, [5, 10]),
+  ]
+
+  @Test("SMIL animations change the angles of the characters of a text one by one", arguments: angles)
+  func characterAngles(rotate: String?, animation: String, angles: [Double]) throws {
+    let attribute = rotate.map { #"rotate="\#($0)""# } ?? ""
+    let text = try element(
+      #"<text id="e" \#(attribute)>AB<animate attributeName="rotate" dur="2s" \#(animation)/></text>"#, at: 1,
+      as: SVGTextElement.self)
+    #expect(text.positions.rotate == angles)
+  }
+
+  @Test("the second number of an attribute is the first one if it's left out", arguments: ["stdDeviation", "baseFrequency", "radius"])
+  func numberPairs(attribute: String) throws {
+    let type = SMILAttributeValues(attribute: attribute, of: .feGaussianBlur)
+    let one = try #require(type.value("3"))
+    let two = try #require(type.value("2 4"))
+    #expect(type.interpolated(two, one, progress: 0.5) == .numbers([2.5, 3.5]))
+    #expect(type.interpolated(one, two, progress: 0.5) == .numbers([2.5, 3.5]))
+    // One number stays one, as it's resolved in another way than two in the units of a bounding box.
+    #expect(type.interpolated(one, one, progress: 0.5) == .numbers([3]))
+    #expect(type.interpolated(type.initial, one, progress: 0.5) == .numbers([1.5]))
+    #expect(type.added(one, to: one) == .numbers([6]))
+    #expect(type.interpolated(type.initial, two, progress: 0.5) == .numbers([1, 2]))
+    #expect(type.added(one, to: two) == .numbers([5, 7]))
+    #expect(type.added(two, to: one) == .numbers([5, 7]))
+    #expect(type.value("1 2 3") == nil)
+  }
+
   @Test("lists of numbers are interpolated when they have the same lengths")
   func numbers() throws {
     let polygon = try element(

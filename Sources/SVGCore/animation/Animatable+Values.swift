@@ -95,7 +95,7 @@ extension SVGLength: Animatable {
   }
 
   /// The number of the length in its unit.
-  private var magnitude: CGFloat {
+  var magnitude: CGFloat {
     switch self {
     case .number(let value), .pixel(let value), .percent(let value), .ems(let value), .rems(let value),
       .exs(let value), .centimeters(let value), .millimeters(let value), .inches(let value), .points(let value),
@@ -109,7 +109,7 @@ extension SVGLength: Animatable {
   }
 
   /// The length with the same unit and another number.
-  fileprivate func with(magnitude value: CGFloat) -> SVGLength {
+  func with(magnitude value: CGFloat) -> SVGLength {
     switch self {
     case .number: .number(value)
     case .pixel: .pixel(value)
