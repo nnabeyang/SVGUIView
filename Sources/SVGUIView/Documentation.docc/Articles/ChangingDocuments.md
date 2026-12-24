@@ -432,13 +432,65 @@ attributes and undo work as for other text.
 - The characters past the end of the path stay in the text, and aren't drawn, as
   SVG defines. They're drawn again when the path or the font size makes room.
 
+### Putting text on a shape
+
+``SVGDocument/Element/textPath`` puts a text on a `<path>` element or a basic
+shape, moves it, and takes it off again. An app doesn't write the `<textPath>`
+element itself:
+
+```swift
+// Over the center of a circle, which starts at its right and goes clockwise.
+text.setAttribute("text-anchor", to: "middle")
+text.textPath = SVGTextPath(shape: circle, startOffset: 0.75)
+// Inside the circle. The right side goes the other way, from the end.
+text.textPath = SVGTextPath(shape: circle, startOffset: 0.25, side: .right)
+// A straight text again, where it started.
+text.textPath = nil
+```
+
+``SVGTextPath/startOffset`` is a part of the length of the shape, from 0 to 1,
+so a text in the middle of a curve stays in the middle when the curve changes.
+It's written as a percentage.
+
+An app that lets a person drag the text along the shape draws a handle at
+``SVGDocument/Element/textPathPoint(at:)``, and finds the place for the finger
+with ``SVGDocument/Element/textPathPosition(closestTo:sideTolerance:)``:
+
+```swift
+func dragHandle(to finger: CGPoint) async {
+  guard let transform = await text.transformToView(), var path = text.textPath,
+    let position = text.textPathPosition(
+      closestTo: finger.applying(transform.inverted()), sideTolerance: 20)
+  else { return }
+  path.startOffset = position.startOffset
+  path.side = position.side
+  text.textPath = path
+}
+```
+
+The handle is on the shape, so a finger that drags it crosses the shape again
+and again. The text stays on its side while the finger is within the tolerance,
+and goes to the other side when the finger leaves the shape there.
+
+- The text and the shape belong in the same parent. The `transform` of the shape
+  applies to its text, and the transforms of the ancestors of the shape don't, as
+  SVG defines.
+- A text isn't drawn after its shape is removed, so take it off the shape first.
+- Putting a text on a shape makes its lines one line, and removes its width, its
+  `x` and its `y`. Taking it off doesn't bring them back, so keep
+  ``SVGDocument/Element/styledText``, ``SVGDocument/Element/inlineSize`` and the
+  attributes from before to undo it.
+- The text can be edited meanwhile. The caret and the selection follow it.
+
 Browsers draw two kinds of text on a path differently, which matters to an app
 that writes documents for them:
 
 - Chrome doesn't draw text on a basic shape, such as a `<circle>`. Firefox and
   Safari draw it. A `<path>` element of the same shape works in all of them.
-- Safari ignores `side="right"`, and draws the text on the left side of the
-  path. Chrome and Firefox draw it on the right side.
+- Safari ignores `side="right"`. It draws the text on the left side of the path,
+  and measures `startOffset` from the start of the path, so the text is at another
+  place too. Chrome and Firefox draw it on the right side, and measure from the
+  end.
 
 ### Measuring shapes
 

@@ -551,6 +551,10 @@ protocol DocumentHost: AnyObject {
   /// The path of a shape of the document with its changes measured along its length, in its user space and at the
   /// time that the view displays, or `nil` if the document has no such element or it isn't a shape.
   func pathMeasure(of element: ElementID) -> PathMeasure?
+  /// The path of a `textPath` element of the document with its changes, in the user space of its text, in the direction
+  /// that the text goes and at the time that the view displays, and the distance along it that the text starts at, or
+  /// `nil` if the document has no such element or it has no path.
+  func textPath(of element: ElementID) -> (measure: PathMeasure, startOffset: Double)?
   /// The characters that text or a span of text of the document with its changes renders, and where each of them is
   /// in the user space of the text, at the time that the view displays, or `nil` if the document has no such element,
   /// it isn't text or a span of text, or the task is cancelled.

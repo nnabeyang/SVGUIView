@@ -53,6 +53,26 @@ final class SVGTSpanElement: SVGDrawableElement {
     SVGLength(base.attributes["startOffset"]) ?? .number(0)
   }
 
+  /// The distance along a path that a `<textPath>` starts its characters at. It isn't finite where a `pathLength` of 0
+  /// puts them off the path.
+  func startOffset(on measure: PathMeasure, context: any GeometryContext) -> CGFloat {
+    if case .percent(let percent) = startOffset {
+      let offset = percent / 100 * measure.length
+      return offset.isFinite ? offset : 0
+    }
+    // A sum of a percentage and a length, which an animation makes, has the percentage of the path too.
+    let offset = startOffset.value(total: measure.length, context: context)
+    guard offset.isFinite else { return 0 }
+    guard let authorLength = measure.authorLength else { return offset }
+    // A length is relative to the `pathLength` of the shape, and a `pathLength` of 0 scales it infinitely, which puts
+    // the text off the path unless it's 0.
+    let length = startOffset.value(total: 0, context: context)
+    let percentage = offset - length
+    return percentage
+      + (authorLength > 0
+        ? length * measure.length / authorLength : length == 0 ? 0 : length > 0 ? .infinity : -.infinity)
+  }
+
   init(base _: SVGBaseElement, text _: String, attributes _: [String: String]) {
     fatalError()
   }

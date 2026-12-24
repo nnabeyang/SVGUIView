@@ -1452,6 +1452,7 @@ extension SVGUIView: DocumentHost {
   func documentDidChange() {
     // The layer is displayed once for the changes made until then.
     setNeedsDisplay()
+    documentDidChangeWhileEditing()
     // The tasks that wait for the animations go on after the changes, also in a view whose layer isn't displayed, such
     // as one that isn't on screen. The changes made until then are applied together.
     guard !finishWaiters.isEmpty, !appliesChangesForWaiters else { return }
@@ -1505,11 +1506,19 @@ extension SVGUIView: DocumentHost {
   }
 
   func pathMeasure(of element: ElementID) -> PathMeasure? {
+    measuringBuilder().pathMeasure(of: element)
+  }
+
+  func textPath(of element: ElementID) -> (measure: PathMeasure, startOffset: Double)? {
+    measuringBuilder().textPath(of: element)
+  }
+
+  /// The builder that measures the document with its changes at the time that the view displays.
+  private func measuringBuilder() -> RenderTreeBuilder {
     applyDocumentChanges()
-    let builder = RenderTreeBuilder(
+    return RenderTreeBuilder(
       base: baseContext.at(time: displayedTime.seconds), viewPort: CGRect(origin: .zero, size: bounds.size),
       scale: displayScale, resources: resourceLoader)
-    return builder.pathMeasure(of: element)
   }
 
   func hits(at point: CGPoint, tolerance: CGFloat) async -> [ElementID] {

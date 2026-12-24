@@ -11,7 +11,9 @@ struct TextDemo: Hashable {}
 /// - One finger moves the selected text, and two fingers turn it about its center.
 /// - A tap outside the text ends the editing, and a text left empty is removed.
 ///
-/// The text over the sun is on a path, which the characters that a person types into it follow.
+/// The text over the sun is on a path, which the characters that a person types into it follow. A button takes the
+/// selected text off the path and puts it on, and a handle where the text starts moves it along the path, and to the
+/// other side of the path where the finger leaves it.
 ///
 /// The controls change the fill, the size, the alignment and the outline of the selected text. While a text is
 /// edited, the picture keeps its size, and moves up only where the keyboard would cover the text.
@@ -47,6 +49,8 @@ struct TextDemoView: View {
         Button("Width", systemImage: "arrow.left.and.right") {
           withAnimation { model.isNarrow.toggle() }
         }
+        Button("Path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { model.togglePath?() }
+          .disabled(model.element == nil)
         Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
           .disabled(!model.canUndo)
       }
@@ -90,6 +94,10 @@ final class TextDemoModel {
   var element: SVGDocument.Element?
   /// Called after the style of the selected text changed, which moves its frame.
   @ObservationIgnored var styleDidChange: (() -> Void)?
+  /// Puts the selected text on the path over the sun, or takes it off its path.
+  @ObservationIgnored var togglePath: (() -> Void)?
+  /// Puts a text back where it was before its path changed.
+  @ObservationIgnored var restore: ((SVGDocument.Element, TextPlace) -> Void)?
   /// The view that edits the text, while a text is edited.
   @ObservationIgnored weak var editor: SVGUIView?
   /// A change that undo puts back.
@@ -101,10 +109,12 @@ final class TextDemoModel {
     /// The width that the lines of a text wrap in changed from the one before, which is `nil` for a text whose lines
     /// don't wrap.
     case width(SVGDocument.Element, CGFloat?)
+    /// A text was put on a path, moved along it or taken off it, from where it was before.
+    case place(SVGDocument.Element, TextPlace)
 
     var element: SVGDocument.Element {
       switch self {
-      case .added(let element), .text(let element, _, _), .width(let element, _): element
+      case .added(let element), .text(let element, _, _), .width(let element, _), .place(let element, _): element
       }
     }
   }
@@ -133,6 +143,12 @@ final class TextDemoModel {
     canUndo = true
   }
 
+  /// Remembers that a text was put on a path, moved along it or taken off it, which undo puts back.
+  func registerUndo(of element: SVGDocument.Element, from oldPlace: TextPlace) {
+    undoStack.append(.place(element, oldPlace))
+    canUndo = true
+  }
+
   /// Forgets the changes of a text that was removed, which undo can't put back.
   func forget(_ element: SVGDocument.Element) {
     undoStack.removeAll { $0.element == element }
@@ -150,6 +166,9 @@ final class TextDemoModel {
       styleDidChange?()
     case .width(let element, let oldWidth):
       element.inlineSize = oldWidth
+      styleDidChange?()
+    case .place(let element, let oldPlace):
+      restore?(element, oldPlace)
       styleDidChange?()
     }
     canUndo = !undoStack.isEmpty
@@ -232,7 +251,7 @@ private struct TextCanvasView: UIViewRepresentable {
 }
 
 /// Where a text is moved and how far it's turned, which its `transform` attribute has.
-private struct Placement {
+struct Placement {
   var offset = CGPoint.zero
   /// The angle in degrees, about the center of the text.
   var angle: CGFloat = 0
@@ -244,12 +263,46 @@ private struct Placement {
   }
 }
 
+/// Where a text is: the path that it's on, or the lines, the width and the place that it has without one, which taking
+/// it off a path doesn't bring back.
+struct TextPlace {
+  let path: SVGTextPath?
+  let text: SVGStyledText?
+  let x: String?
+  let y: String?
+  let width: CGFloat?
+  let placement: Placement?
+
+  @MainActor
+  init(of element: SVGDocument.Element, placement: Placement?) {
+    path = element.textPath
+    text = element.styledText
+    x = element.attribute("x")
+    y = element.attribute("y")
+    width = element.inlineSize
+    self.placement = placement
+  }
+
+  /// Puts a text back in the place, without its placement.
+  @MainActor
+  func apply(to element: SVGDocument.Element) {
+    element.textPath = path
+    guard path == nil else { return }
+    for (name, value) in [("x", x), ("y", y)] {
+      if let value { element.setAttribute(name, to: value) } else { element.removeAttribute(name) }
+    }
+    element.inlineSize = width
+    if let text { element.setStyledText(text) }
+  }
+}
+
 private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureRecognizerDelegate {
   private let model: TextDemoModel
   private let svgView: SVGUIView
   /// The frame of the selected text.
   private let frameLayer = CAShapeLayer()
-  /// The handle on the side of the frame of the selected text that changes the width that its lines wrap in.
+  /// The handle on the side of the frame of the selected text that changes the width that its lines wrap in, or on the
+  /// path of the text where the text starts, which moves the text along the path.
   private let handleLayer = CAShapeLayer()
   /// The box that a finger draws across the picture to add a text whose lines wrap in its width.
   private let boxLayer = CAShapeLayer()
@@ -259,11 +312,13 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
   /// The number of the latest update of the box, so that an update that began before a change of the text, and ends
   /// after a later one, doesn't put the old box back.
   private var editFrameRequest = 0
-  /// Where the handle of the width is, in the coordinates of the canvas.
+  /// Where the handle is, in the coordinates of the canvas.
   private var handlePoint: CGPoint?
   /// The width that the lines of the selected text wrap in, or the width of its glyphs if they don't wrap, in its
   /// user space.
   private var currentWidth: CGFloat = 0
+  /// The transform of the selected text to the view, which finds the place on its path for the finger.
+  private var selectedTransform = CGAffineTransform.identity
   /// What the finger that drags does.
   private enum Drag {
     /// It moves the selected text.
@@ -272,6 +327,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     case box
     /// It changes the width that the lines of the selected text wrap in, from the width when it began.
     case width(start: CGFloat, old: CGFloat?)
+    /// It moves the selected text along its path, from the place when it began.
+    case path(old: TextPlace)
   }
 
   private var drag = Drag.move
@@ -321,6 +378,12 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     svgView.allowsEditingTextAttributes = true
     model.editor = svgView
     model.removeText = { [weak self] element in self?.remove(element) }
+    model.togglePath = { [weak self] in self?.togglePath() }
+    model.restore = { [weak self] element, place in
+      guard let self else { return }
+      place.apply(to: element)
+      setPlacement(place.placement, of: element)
+    }
     svgView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(svgView)
     NSLayoutConstraint.activate([
@@ -363,6 +426,16 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       AccessibilityProbe(name: "Selection End") { [weak self] in
         guard let self, let end = svgView.selectedTextRange?.end else { return nil }
         return svgView.caretRect(for: end)
+      })
+    // The UI tests drag the handle of the selected text, and read where on its path the text is.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Handle") { [weak self] in
+        guard let self, let handlePoint else { return nil }
+        let center = svgView.convert(handlePoint, from: self)
+        return CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12)
+      } value: { [weak self] in
+        guard let path = self?.model.element?.textPath else { return "no path" }
+        return "\(Int((path.startOffset * 100).rounded()))% \(path.side)"
       })
     // The UI tests find the text on the path where the picture is.
     svgView.addSubview(AccessibilityProbe(name: "Picture") { [weak self] in self?.svgView.bounds })
@@ -460,7 +533,10 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       let location = touch.location(in: self)
       touchDown = touch.location(in: svgView)
       if let handlePoint, let element = model.element, hypot(location.x - handlePoint.x, location.y - handlePoint.y) < 22 {
-        drag = .width(start: element.inlineSize ?? currentWidth, old: element.inlineSize)
+        drag =
+          element.textPath == nil
+          ? .width(start: element.inlineSize ?? currentWidth, old: element.inlineSize)
+          : .path(old: TextPlace(of: element, placement: placements[element]))
         return true
       }
       if let selectedFrame, selectedFrame.contains(location) {
@@ -490,11 +566,6 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     _: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
   ) -> Bool {
     other is UIRotationGestureRecognizer || other is UIPanGestureRecognizer
-  }
-
-  /// Whether a text is on a path, where its lines don't wrap.
-  private func isOnPath(_ element: SVGDocument.Element) -> Bool {
-    element.children.first?.localName == "textPath"
   }
 
   /// The text at a point of the view: a `text` element, or the one of a line that a `tspan` element is.
@@ -552,6 +623,9 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       return
     case .width(let start, let old):
       changeWidth(gesture, from: start, old: old)
+      return
+    case .path(let old):
+      moveAlongPath(gesture, from: old)
       return
     case .move:
       break
@@ -622,6 +696,27 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     }
   }
 
+  /// Moves the selected text along its path to the place that's closest to the finger, and to the other side of the path
+  /// where the finger is away from the path there.
+  private func moveAlongPath(_ gesture: UIPanGestureRecognizer, from old: TextPlace) {
+    guard let element = model.element, var path = element.textPath else { return }
+    switch gesture.state {
+    case .changed:
+      let finger = gesture.location(in: svgView).applying(selectedTransform.inverted())
+      guard let position = element.textPathPosition(closestTo: finger, sideTolerance: 24 / documentScale()) else {
+        return
+      }
+      path.startOffset = position.startOffset
+      path.side = position.side
+      element.textPath = path
+      updateFrame()
+    case .ended:
+      if path != old.path { model.registerUndo(of: element, from: old) }
+    default:
+      break
+    }
+  }
+
   @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {
     guard let element = model.element else { return }
     switch gesture.state {
@@ -651,6 +746,37 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     updateFrame()
   }
 
+  /// Sets the placement of a text, or removes its transform where it has none.
+  private func setPlacement(_ placement: Placement?, of element: SVGDocument.Element) {
+    placements[element] = placement
+    if let placement {
+      element.setAttribute("transform", to: placement.attribute)
+    } else {
+      element.removeAttribute("transform")
+    }
+  }
+
+  /// Puts the selected text on the path over the sun, or takes it off its path, which leaves it where it started.
+  private func togglePath() {
+    guard let element = model.element else { return }
+    let old = TextPlace(of: element, placement: placements[element])
+    if element.textPath != nil {
+      element.textPath = nil
+    } else {
+      guard let arc = svgView.document.element(id: "arc") else { return }
+      // The text starts, is centered or ends where its anchor is, and leaves the place that it was moved to.
+      let anchor = element.attribute("text-anchor") ?? "start"
+      element.textPath = SVGTextPath(shape: arc, startOffset: anchor == "end" ? 1 : anchor == "middle" ? 0.5 : 0)
+      setPlacement(nil, of: element)
+    }
+    model.registerUndo(of: element, from: old)
+    if svgView.editedTextElement == nil {
+      select(element)
+    } else {
+      updateEditFrame()
+    }
+  }
+
   private func addText(at point: CGPoint, width: CGFloat? = nil) async {
     let document = svgView.document
     guard let root = document.rootElement, let transform = await root.transformToView() else { return }
@@ -671,8 +797,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     if let element {
       model.read(element)
       model.status =
-        isOnPath(element)
-        ? "Drag or turn the text, or tap it to type along its path."
+        element.textPath != nil
+        ? "Drag the handle along the path, or tap the text to type."
         : "Drag or turn the text, drag the handle to wrap it, or tap it to type."
     } else {
       model.status = "Tap to add text, drag to add a box of text, or tap a text to select it."
@@ -723,16 +849,15 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
       currentWidth = element.inlineSize ?? glyphs.width
       let frame = area.insetBy(dx: -margin, dy: -margin)
       // The handle is beside the first line, so that it stays on the screen when the text is long.
-      let handle = CGPoint(x: anchor == "end" ? frame.minX : frame.maxX, y: min(frame.midY, frame.minY + 24))
-      if isOnPath(element) {
-        handlePoint = nil
-        handleLayer.path = nil
-      } else {
-        let center = svgView.convert(handle.applying(transform), to: self)
-        handlePoint = center
-        handleLayer.path = CGPath(
-          ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12), transform: nil)
-      }
+      // The one of a text on a path is on the path, where the text starts.
+      let handle =
+        element.textPath.flatMap { element.textPathPoint(at: $0.startOffset)?.location }
+        ?? CGPoint(x: anchor == "end" ? frame.minX : frame.maxX, y: min(frame.midY, frame.minY + 24))
+      let center = svgView.convert(handle.applying(transform), to: self)
+      handlePoint = center
+      selectedTransform = transform
+      handleLayer.path = CGPath(
+        ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12), transform: nil)
       let corners = [
         CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
         CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),

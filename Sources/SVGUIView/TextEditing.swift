@@ -422,7 +422,13 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     return found
   }
 
+  /// Whether the document changed after the caret and the selection were placed. Whoever invalidates the layout places
+  /// them, except for the changes that an app makes.
+  var needsPlacing = false
+
+  /// Forgets where the characters are, before the caret and the selection are placed again.
   func invalidateLayout() {
+    needsPlacing = false
     cachedLayout = nil
     cachedIsOnPath = nil
     cachedEmptyCaret = nil
@@ -574,6 +580,30 @@ extension SVGUIView {
     for language in checkedLanguages where !Self.spellCheckerLanguages.contains(language) {
       let guesses = UITextChecker().guesses(forWordRange: NSRange(location: 0, length: 3), in: "teh", language: language)
       if guesses != nil { Self.spellCheckerLanguages.insert(language) }
+    }
+  }
+
+  /// Places the caret, the selection and the line under the marked characters again after an app changes the document
+  /// while a text is edited, such as its font size, its `transform`, or the shape that it's on.
+  ///
+  /// The changes made in one turn of the run loop place them once. The selection stays where it is in the text, so the
+  /// keyboard isn't told, as in `refreshTextEditingTransform()`. A change that the editing itself makes places them
+  /// before the turn ends, and then nothing is left to do.
+  func documentDidChangeWhileEditing() {
+    guard let session = textEditing else { return }
+    let isWaiting = session.needsPlacing
+    session.invalidateLayout()
+    session.needsPlacing = true
+    guard !isWaiting else { return }
+    Task { @MainActor [weak self, weak session] in
+      guard let self, let session, textEditing === session, session.needsPlacing else { return }
+      session.needsPlacing = false
+      updateMarkLayer(of: session)
+      session.display?.setNeedsSelectionUpdate()
+      if session.marked != nil {
+        reactivateDisplay(of: session)
+      }
+      refreshTextEditingTransform()
     }
   }
 
@@ -1365,6 +1395,7 @@ extension SVGUIView: UITextInput {
     updateMarkLayer(of: session)
     session.inputDelegate?.selectionDidChange(self)
     session.display?.setNeedsSelectionUpdate()
+    refreshTextEditingTransform()
     textEditingDelegate?.svgView(
       self, didChangeTextOf: session.element, fromStyledText: old, selection: session.selection)
   }
@@ -1392,6 +1423,8 @@ extension SVGUIView: UITextInput {
   ///   to keep the selection where it is.
   func textDidChange(of element: SVGDocument.Element, selecting selection: Range<Int>? = nil) {
     guard let session = textEditing, session.element == element else { return }
+    // The app can have changed the transform before, which the layout that is placed here doesn't wait for.
+    defer { refreshTextEditingTransform() }
     // Where the app changes only the width that the lines wrap in, the text and the selection stay the same, and only
     // their places change. So the characters that the keyboard composes stay marked, and the keyboard isn't told of a
     // change, as in `refreshTextEditingTransform()`.
