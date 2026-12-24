@@ -172,8 +172,7 @@ struct TextEditingTests {
     let recorder = SelectionRecorder()
     view.textEditingDelegate = recorder
     let text = try element("t", in: view)
-    let session = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: text, in: view)
     view.selectedTextRange = TextEditingRange(6..<15)
     view.insertText("Z")
     let input = InputRecorder()
@@ -331,8 +330,7 @@ struct TextEditingTests {
     ] {
       change()
       display.isActivated = false
-      for _ in 0..<10 where !display.isActivated { await Task.yield() }
-      #expect(display.isActivated)
+      try await waitUntil("The caret stays hidden") { display.isActivated }
     }
   }
 
@@ -448,8 +446,7 @@ struct TextEditingTests {
   @Test("selecting text tells the keyboard before and after the selection changes, and only when it changes")
   func selectingTellsKeyboard() async throws {
     let view = view(##"<text id="t" x="10" y="50">Red cat teh</text>"##)
-    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: try element("t", in: view), in: view)
     // The keyboard settles a pending autocorrection when it hears that the selection will change, which a text view
     // tells it when a person selects text. Otherwise it applies the correction later to the new selection.
     let recorder = InputRecorder()
@@ -463,8 +460,7 @@ struct TextEditingTests {
   @Test("the keyboard isn't told of a selection that is set in the characters that it marks, which it sets itself")
   func selectingInMarkedTextDoesNotTellKeyboard() async throws {
     let view = view(##"<text id="t" x="10" y="50">a</text>"##)
-    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: try element("t", in: view), in: view)
     view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
     let recorder = InputRecorder()
     session.inputDelegate = recorder
@@ -477,8 +473,7 @@ struct TextEditingTests {
   @Test("characters that the keyboard replaces when it hears that the selection will change move the new selection")
   func replacingBeforeSelecting() async throws {
     let view = view(##"<text id="t" x="10" y="50">Red im cat</text>"##)
-    let session = try #require(await view.beginTextEditing(of: try element("t", in: view)) ? view.textEditing : nil)
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: try element("t", in: view), in: view)
     let recorder = InputRecorder()
     session.inputDelegate = recorder
     // The keyboard applies an autocorrection of the word before the caret once, which has a different number of
@@ -502,10 +497,7 @@ struct TextEditingTests {
   func resizingKeepsSelection() async throws {
     let view = view(##"<text id="t" x="10" y="50">ab cd</text>"##)
     view.contentMode = .scaleAspectFit
-    let session = try #require(
-      await view.beginTextEditing(of: try element("t", in: view), selecting: 3..<5) ? view.textEditing : nil)
-    // The beginning of the editing tells the keyboard where the selection is once, after it connects.
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: try element("t", in: view), in: view, selecting: 3..<5)
     // The keyboard accepts its autocorrection, and collapses the selection, when it hears that the selection changed.
     let recorder = InputRecorder()
     session.inputDelegate = recorder

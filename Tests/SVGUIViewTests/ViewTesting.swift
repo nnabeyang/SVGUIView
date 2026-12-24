@@ -186,3 +186,44 @@ final class TestWindow {
     views.append(view)
   }
 }
+
+/// Passes on what a view tells the keyboard, and records whether it told that the selection changed.
+private final class KeyboardObserver: NSObject, UITextInputDelegate {
+  let keyboard: (any UITextInputDelegate)?
+  var hasHeardOfSelection = false
+
+  init(keyboard: (any UITextInputDelegate)?) {
+    self.keyboard = keyboard
+  }
+
+  func selectionWillChange(_ textInput: (any UITextInput)?) { keyboard?.selectionWillChange(textInput) }
+  func selectionDidChange(_ textInput: (any UITextInput)?) {
+    keyboard?.selectionDidChange(textInput)
+    hasHeardOfSelection = true
+  }
+  func textWillChange(_ textInput: (any UITextInput)?) { keyboard?.textWillChange(textInput) }
+  func textDidChange(_ textInput: (any UITextInput)?) { keyboard?.textDidChange(textInput) }
+  @available(iOS 18.4, *)
+  func conversationContext(_ context: UIConversationContext?, didChange textInput: (any UITextInput)?) {
+    keyboard?.conversationContext(context, didChange: textInput)
+  }
+}
+
+/// Begins editing a text, and waits until the view has told the keyboard where the selection is, which it does once
+/// after the editing begins. What the view tells an input delegate that a test sets then comes from the test.
+@MainActor
+func beginTextEditingAndTellKeyboard(
+  of element: SVGDocument.Element, in view: SVGUIView, selecting range: Range<Int>? = nil,
+  sourceLocation: SourceLocation = #_sourceLocation
+) async throws -> TextEditingSession {
+  let session = try #require(
+    await view.beginTextEditing(of: element, selecting: range) ? view.textEditing : nil, sourceLocation: sourceLocation)
+  let keyboard = session.inputDelegate
+  let observer = KeyboardObserver(keyboard: keyboard)
+  session.inputDelegate = observer
+  try await waitUntil("The view didn't tell the keyboard where the selection is", sourceLocation: sourceLocation) {
+    observer.hasHeardOfSelection
+  }
+  session.inputDelegate = keyboard
+  return session
+}

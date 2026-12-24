@@ -188,9 +188,7 @@ struct TextWrappingTests {
     let text = try element("t", in: view)
     let changes = ChangeRecorder()
     view.textEditingDelegate = changes
-    let session = try #require(await view.beginTextEditing(of: text) ? view.textEditing : nil)
-    // The beginning of the editing tells the keyboard where the selection is once, after it connects.
-    for _ in 0..<10 { await Task.yield() }
+    let session = try await beginTextEditingAndTellKeyboard(of: text, in: view)
     view.setMarkedText("jumps over", selectedRange: NSRange(location: 5, length: 0))
     let recorder = InputRecorder()
     session.inputDelegate = recorder
@@ -202,7 +200,9 @@ struct TextWrappingTests {
     let (view, text, recorder, changes) = try await markedText()
     let wide = lines(of: text)[0].count
     let display = try #require(view.textEditing?.display)
-    for _ in 0..<10 { await Task.yield() }
+    // The marking activates the display once, which would hide whether the change of the inline-size does.
+    display.isActivated = false
+    try await waitUntil("The marking doesn't activate the display") { display.isActivated }
     display.isActivated = false
     text.inlineSize = 100
     #expect(lines(of: text)[0].count > wide)
@@ -212,8 +212,7 @@ struct TextWrappingTests {
     #expect(recorder.selectionChanges == 0)
     #expect(recorder.textChanges == 0)
     // The display of the caret reads the selection again, as after a change of the marked characters.
-    for _ in 0..<10 where !display.isActivated { await Task.yield() }
-    #expect(display.isActivated)
+    try await waitUntil("The change doesn't activate the display") { display.isActivated }
     #expect(changes.oldTexts == [])
     view.unmarkText()
     #expect(view.editedText == "The quick brown fox jumps over")
