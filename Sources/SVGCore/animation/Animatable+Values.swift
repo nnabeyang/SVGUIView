@@ -95,7 +95,7 @@ extension SVGLength: Animatable {
   }
 
   /// The number of the length in its unit.
-  private var magnitude: CGFloat {
+  var magnitude: CGFloat {
     switch self {
     case .number(let value), .pixel(let value), .percent(let value), .ems(let value), .rems(let value),
       .exs(let value), .centimeters(let value), .millimeters(let value), .inches(let value), .points(let value),
@@ -109,7 +109,7 @@ extension SVGLength: Animatable {
   }
 
   /// The length with the same unit and another number.
-  fileprivate func with(magnitude value: CGFloat) -> SVGLength {
+  func with(magnitude value: CGFloat) -> SVGLength {
     switch self {
     case .number: .number(value)
     case .pixel: .pixel(value)
@@ -271,10 +271,9 @@ extension [SVGLength]: Animatable {
     return lengths.contains(nil) ? nil : lengths.compactMap(\.self)
   }
 
-  func adding(_ other: [SVGLength]) -> [SVGLength]? {
-    guard !isEmpty, count == other.count else { return nil }
-    let lengths = zip(self, other).map { $0.adding($1) }
-    return lengths.contains(nil) ? nil : lengths.compactMap(\.self)
+  /// SVG 2 says that the values of `stroke-dasharray` aren't additive, even with the same number of lengths.
+  func adding(_: [SVGLength]) -> [SVGLength]? {
+    nil
   }
 
   func pacedDistance(to other: [SVGLength]) -> Double? {

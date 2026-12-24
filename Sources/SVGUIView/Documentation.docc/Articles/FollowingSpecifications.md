@@ -238,6 +238,10 @@ browsers don't:
   under it has no effect, as SVG 2 says, so the element keeps the path data
   under the animation, as Chrome draws it. Firefox draws the path data of an
   additive animation, and Safari draws no path.
+- SMIL animations don't add dashes in `stroke-dasharray`, as SVG 2 says that
+  its values aren't additive: an additive animation replaces the dashes under
+  it, and a by animation has no effect, as in Firefox. Chrome and Safari add
+  the dashes one by one.
 
 A view pauses its animations while it isn't on the screen, and resumes them
 where they stopped. To keep them in step with the clock, seek to the time with

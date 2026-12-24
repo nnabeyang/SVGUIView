@@ -295,7 +295,8 @@ protocol Animatable: Sendable {
 | Transform lists | Function by function when the lists match. Otherwise, by decomposing the matrices. |
 | `transform-origin` | As two lengths |
 | `d` and `points` | Command by command when the paths have the same structure. Otherwise, discrete. `points` isn't a property yet, so it isn't animated. SMIL animations interpolate the `path` attribute of `<textPath>` as `d`. |
-| `stroke-dasharray` | Element by element, after repeating both lists to a common length |
+| `stroke-dasharray` | Element by element, after repeating both lists to a common length. The values aren't additive. |
+| Lists of numbers, and the positions and angles of characters | SMIL animations only. Item by item when the lists have as many items. Otherwise, discrete, and not added, except that a shorter list of positions is added to the first characters. |
 | `visibility`, `display` and other keywords | Discrete, with the CSS rules for `visibility` |
 
 Design notes:
