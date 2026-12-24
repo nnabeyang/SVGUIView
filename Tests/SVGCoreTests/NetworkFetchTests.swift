@@ -44,7 +44,9 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
       let response = HTTPURLResponse(
         url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString])!
       client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
-      // A session that doesn't follow the redirection takes the response as it is.
+      // A session that doesn't follow the redirection takes the response as it is. One that follows it could take the
+      // response too, if it came after the session began to follow, so that one doesn't get it.
+      guard target.scheme == "http" else { return }
       client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
       client?.urlProtocolDidFinishLoading(self)
     default:
