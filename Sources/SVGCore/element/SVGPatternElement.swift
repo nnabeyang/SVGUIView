@@ -41,10 +41,10 @@ final class SVGPatternElement: SVGDrawableElement {
     self.children = children
     childrenOwner = base.elementID
     let attributes = base.attributes
-    x = SVGLength(attributes["x"])
-    y = SVGLength(attributes["y"])
-    width = SVGLength(attributes["width"])
-    height = SVGLength(attributes["height"])
+    x = SVGLength(attribute: attributes["x"])
+    y = SVGLength(attribute: attributes["y"])
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
 
     patternTransform = TransformList(paintServer: base, attribute: "patternTransform")
     patternUnits = SVGUnitType(rawValue: attributes["patternUnits", default: ""])

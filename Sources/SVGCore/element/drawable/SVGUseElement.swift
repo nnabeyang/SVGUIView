@@ -31,8 +31,8 @@ final class SVGUseElement: SVGDrawableElement {
     // `width` and `height` are attributes, which take math functions as the lengths of SVG 2 do.
     x = base.style.x
     y = base.style.y
-    width = attributes["width"].flatMap { SVGLength(property: $0, isNonNegative: true) }
-    height = attributes["height"].flatMap { SVGLength(property: $0, isNonNegative: true) }
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
     parentId = fragmentID(of: attributes.href)
     externalHref = Self.externalHref(attributes.href)
   }

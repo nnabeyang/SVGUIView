@@ -50,7 +50,7 @@ final class SVGTSpanElement: SVGDrawableElement {
 
   /// How far along its path a `<textPath>` starts its characters, where a percentage is of the length of the path.
   var startOffset: SVGLength {
-    SVGLength(base.attributes["startOffset"]) ?? .number(0)
+    SVGLength(attribute: base.attributes["startOffset"]) ?? .number(0)
   }
 
   /// The distance along a path that a `<textPath>` starts its characters at. It isn't finite where a `pathLength` of 0

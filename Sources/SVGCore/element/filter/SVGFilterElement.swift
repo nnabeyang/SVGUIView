@@ -31,10 +31,10 @@ final class SVGFilterElement: SVGDrawableElement {
     self.children = children
     let attributes = base.attributes
     colorInterpolationFilters = base.style.colorInterpolationFilters
-    x = .init(attributes["x"])
-    y = .init(attributes["y"])
-    width = SVGLength(attributes["width"])
-    height = SVGLength(attributes["height"])
+    x = SVGLength(attribute: attributes["x"])
+    y = SVGLength(attribute: attributes["y"])
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
     filterUnits = SVGUnitType(rawValue: attributes["filterUnits", default: ""])
     primitiveUnits = SVGUnitType(rawValue: attributes["primitiveUnits", default: ""])
   }

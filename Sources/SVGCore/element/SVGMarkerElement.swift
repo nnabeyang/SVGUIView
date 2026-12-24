@@ -66,10 +66,10 @@ final class SVGMarkerElement: SVGElement {
     let attributes = base.attributes
     id = attributes["id"]?.trimmingCharacters(in: .whitespaces)
     units = Units(rawValue: attributes["markerUnits", default: ""].trimmingCharacters(in: .whitespaces)) ?? .strokeWidth
-    width = SVGLength(attributes["markerWidth"])
-    height = SVGLength(attributes["markerHeight"])
-    refX = SVGLength(attributes["refX"])
-    refY = SVGLength(attributes["refY"])
+    width = SVGLength(attribute: attributes["markerWidth"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["markerHeight"], isNonNegative: true)
+    refX = SVGLength(attribute: attributes["refX"])
+    refY = SVGLength(attribute: attributes["refY"])
     orientation = Orientation(attributes["orient"]) ?? .angle(0)
     viewBox = SVGPatternElement.parseViewBox(attributes["viewBox"])
     preserveAspectRatio = PreserveAspectRatio(description: attributes["preserveAspectRatio", default: ""])

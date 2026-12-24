@@ -75,6 +75,14 @@ extension SVGLength: Animatable {
     magnitude < 0
   }
 
+  /// Whether the length is 0 in one unit. A sum and a math function aren't known to be 0 until they're resolved.
+  var isZero: Bool {
+    switch self {
+    case .sum, .calc: false
+    default: magnitude == 0
+    }
+  }
+
   /// The length with the opposite sign in each of its units.
   var negated: SVGLength {
     .sum(of: terms.map { $0.with(magnitude: -$0.magnitude) }) ?? self

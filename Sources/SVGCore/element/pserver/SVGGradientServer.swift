@@ -88,10 +88,10 @@ final class SVGLinearGradientServer: SVGGradientServer {
     let attributes = base.attributes
     id = attributes["id"]?.trimmingCharacters(in: .whitespaces)
 
-    x1 = SVGLength(attributes["x1"])
-    y1 = SVGLength(attributes["y1"])
-    x2 = SVGLength(attributes["x2"])
-    y2 = SVGLength(attributes["y2"])
+    x1 = SVGLength(attribute: attributes["x1"])
+    y1 = SVGLength(attribute: attributes["y1"])
+    x2 = SVGLength(attribute: attributes["x2"])
+    y2 = SVGLength(attribute: attributes["y2"])
 
     parentId = fragmentID(of: attributes.href)
     gradientUnits = SVGUnitType(rawValue: attributes["gradientUnits", default: ""])
@@ -187,12 +187,12 @@ final class SVGRadialGradientServer: SVGGradientServer {
     self.children = children
     let attributes = base.attributes
     id = attributes["id"]?.trimmingCharacters(in: .whitespaces)
-    cx = SVGLength(attributes["cx"])
-    cy = SVGLength(attributes["cy"])
-    fx = SVGLength(attributes["fx"])
-    fy = SVGLength(attributes["fy"])
-    fr = SVGLength(attributes["fr"])
-    r = SVGLength(attributes["r"])
+    cx = SVGLength(attribute: attributes["cx"])
+    cy = SVGLength(attribute: attributes["cy"])
+    fx = SVGLength(attribute: attributes["fx"])
+    fy = SVGLength(attribute: attributes["fy"])
+    fr = SVGLength(attribute: attributes["fr"], isNonNegative: true)
+    r = SVGLength(attribute: attributes["r"], isNonNegative: true)
     spreadMethod = Self.parseSpreadMethod(attributes["spreadMethod", default: ""])
     parentId = fragmentID(of: attributes.href)
     gradientUnits = SVGUnitType(rawValue: attributes["gradientUnits", default: ""])

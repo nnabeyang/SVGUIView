@@ -38,10 +38,10 @@ final class SVGFeDiffuseLightingElement: SVGElement, SVGFilterPrimitiveElement {
     self.base = base
     self.children = children
     let attributes = base.attributes
-    x = SVGLength(attributes["x"])
-    y = SVGLength(attributes["y"])
-    width = SVGLength(attributes["width"])
-    height = SVGLength(attributes["height"])
+    x = SVGLength(attribute: attributes["x"])
+    y = SVGLength(attribute: attributes["y"])
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
 
     result = attributes["result"]
 
@@ -87,10 +87,10 @@ final class SVGFeSpecularLightingElement: SVGElement, SVGFilterPrimitiveElement 
     self.base = base
     self.children = children
     let attributes = base.attributes
-    x = SVGLength(attributes["x"])
-    y = SVGLength(attributes["y"])
-    width = SVGLength(attributes["width"])
-    height = SVGLength(attributes["height"])
+    x = SVGLength(attribute: attributes["x"])
+    y = SVGLength(attribute: attributes["y"])
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
 
     result = attributes["result"]
 

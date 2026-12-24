@@ -23,7 +23,7 @@ private func opacity(_ text: String) -> Double? {
 
 /// The items of a list separated by commas or white space, where a math function is one item with the separators in
 /// it.
-private func listItems(_ text: String) -> [String] {
+func listItems(_ text: String) -> [String] {
   var items = [String]()
   var current = ""
   var depth = 0
@@ -1725,7 +1725,12 @@ extension GeometryLengthProperty {
     }
     // A math function is clamped to the range of the property where it's used, so it isn't invalid when it's
     // negative.
-    guard let length = SVGLength(mathFunction: text, isNonNegative: !allowsNegative) else { return nil }
+    // One of numbers is a length only in a presentation attribute, as a number is.
+    let length =
+      origin == .attribute
+      ? SVGLength(attribute: text, isNonNegative: !allowsNegative)
+      : SVGLength(mathFunction: text, isNonNegative: !allowsNegative)
+    guard let length else { return nil }
     return length
   }
 

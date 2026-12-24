@@ -73,6 +73,30 @@ struct SMILAttributeTests {
     #expect(polygon.points.points == points)
   }
 
+  /// The terms of lengths as text, in an order that doesn't depend on which one is added to which.
+  private static func terms(_ lengths: [SVGLength]) -> [[String]] {
+    lengths.map { $0.terms.map(\.description).sorted() }
+  }
+
+  /// The sum of a percentage and pixels.
+  private static func sum(_ percent: CGFloat, _ pixels: CGFloat) -> SVGLength {
+    SVGLength.sum(of: [.percent(percent), .pixel(pixels)])!
+  }
+
+  /// Animations of an attribute between lengths in different units, and the length in the middle of them.
+  private static let betweenUnits: [(String, SVGLength)] = [
+    (#"x1="10%"><animate attributeName="x1" to="20px" dur="2s"/>"#, sum(5, 10)),
+    (#"><animate attributeName="x1" from="10px" to="20%" dur="2s"/>"#, sum(10, 5)),
+    (#"x1="10%"><animate attributeName="x1" by="20px" dur="2s"/>"#, sum(10, 10)),
+    (#"x1="calc(10% + 4px)"><animate attributeName="x1" to="20%" dur="2s"/>"#, sum(15, 2)),
+  ]
+
+  @Test("an attribute is between two lengths in different units", arguments: betweenUnits)
+  func mixedUnits(content: String, length: SVGLength) throws {
+    let line = try element(#"<line id="e" x2="9" "# + content + "</line>", at: 1, as: SVGLineElement.self)
+    #expect(Self.terms([try #require(line.x1)]) == Self.terms([length]))
+  }
+
   /// Animations of the `x` of a text, times, and the lengths then. The animations last 2 seconds and freeze.
   private static let textLengths: [(String?, String, Double, [SVGLength])] = [
     ("10 20", #"to="20 40""#, 1, [.number(15), .number(30)]),
@@ -89,10 +113,12 @@ struct SMILAttributeTests {
     // Lists of other lengths change discretely.
     ("10 20", #"to="5""#, 0.5, [.number(10), .number(20)]),
     ("10 20", #"to="5""#, 1.5, [.number(5)]),
-    // So do lists whose lengths would be sums of different units, which aren't added either.
-    ("10% 0", #"to="20px 10""#, 0.5, [.percent(10), .number(0)]),
-    ("10% 0", #"to="20px 10""#, 1.5, [.pixel(20), .number(10)]),
-    ("10% 0", #"by="20px 10""#, 1, [.percent(10), .number(0)]),
+    // Lengths in different units are added one by one, as `calc()` adds them.
+    ("10% 0", #"to="20px 10""#, 0.5, [sum(7.5, 5), .number(2.5)]),
+    ("10% 0", #"by="20px 10""#, 1, [sum(10, 10), .number(5)]),
+    ("10%", #"to="calc(20px + 10%)""#, 1, [sum(10, 10)]),
+    ("0", #"to="calc(20px + 10%)""#, 1, [sum(5, 10)]),
+    ("calc(20px + 10%)", #"to="0""#, 1, [sum(5, 10)]),
     // A zero has the unit of the other length.
     (nil, #"to="1em""#, 1, [.ems(0.5)]),
     ("0", #"by="1em""#, 1, [.ems(0.5)]),
@@ -107,7 +133,7 @@ struct SMILAttributeTests {
     let text = try element(
       #"<text id="e" \#(attribute)>AB<animate attributeName="x" dur="2s" fill="freeze" \#(animation)/></text>"#,
       at: time, as: SVGTextElement.self)
-    #expect(text.positions.x == lengths)
+    #expect(Self.terms(text.positions.x) == Self.terms(lengths))
   }
 
   /// Animations of the `rotate` of a text, and the angles in the middle of them.
