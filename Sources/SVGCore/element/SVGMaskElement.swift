@@ -55,10 +55,10 @@ final class SVGMaskElement: SVGDrawableElement {
     self.children = children
     let attributes = base.attributes
     colorInterpolation = base.style.colorInterpolation
-    x = .init(attributes["x"])
-    y = .init(attributes["y"])
-    width = SVGLength(attributes["width"])
-    height = SVGLength(attributes["height"])
+    x = SVGLength(attribute: attributes["x"])
+    y = SVGLength(attribute: attributes["y"])
+    width = SVGLength(attribute: attributes["width"], isNonNegative: true)
+    height = SVGLength(attribute: attributes["height"], isNonNegative: true)
     maskContentUnits = SVGUnitType(rawValue: attributes["maskContentUnits", default: ""])
     maskUnits = SVGUnitType(rawValue: attributes["maskUnits", default: ""])
     maskType = base.style.maskType

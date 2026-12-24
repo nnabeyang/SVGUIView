@@ -449,7 +449,8 @@ struct SVGLengthExpression: Sendable, Equatable, CustomStringConvertible {
     node.value(length: { $0.value(total: total, context: context) }, percentage: { total * $0 / 100 })
   }
 
-  var description: String { "calc(…)" }
+  /// The expression as text that it's read from again, as the values of animated attributes are.
+  var description: String { CSSText.length(.calc(self)) }
 }
 
 extension SVGLength {
@@ -491,6 +492,32 @@ extension SVGLength {
       return nil
     }
   }
+}
+
+extension SVGLength {
+  /// The length as read from an attribute that takes a length, which is a length, a percentage, a
+  /// number, or a math function of them, such as `calc(10px + 5%)`, as SVG 2 defines these attributes with the types
+  /// of CSS. It's `nil` without the attribute, or if it's invalid.
+  ///
+  /// - Parameter isNonNegative: Whether the value of a math function is clamped to 0 where it's used, as CSS Values 4
+  ///   clamps it to the range of a value. A negative length that isn't one stays negative, which is an error of the
+  ///   element.
+  init?(attribute text: String?, isNonNegative: Bool = false) {
+    guard let text else { return nil }
+    if let length = SVGLength(property: text, isNonNegative: isNonNegative) {
+      self = length
+    } else if let number = mathFunctionNumber(text) {
+      self = .number(isNonNegative ? max(number, 0) : number)
+    } else {
+      return nil
+    }
+  }
+}
+
+/// The items of a list in an attribute, separated by white space or commas, where a math function is one item.
+func attributeItems(_ text: String) -> [String] {
+  // Most lists have no math function, and are split faster.
+  text.utf8.contains(UInt8(ascii: "(")) ? listItems(text) : text.split { $0 == "," || $0.isWhitespace }.map(String.init)
 }
 
 /// Reads a number that can be a math function, such as `calc(1 / 2)`, or `nil` if it's invalid.

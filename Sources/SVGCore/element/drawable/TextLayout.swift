@@ -23,20 +23,15 @@ struct CharacterPositions {
     rotate = Self.numbers(attributes["rotate"])
   }
 
-  /// The items of a list separated by white space or commas.
-  private static func items(_ text: String?) -> [Substring] {
-    text?.split { $0 == "," || $0.isWhitespace } ?? []
-  }
-
   /// A list of lengths, which is empty if one of them isn't valid.
   private static func lengths(_ text: String?) -> [SVGLength] {
-    let lengths = items(text).map { SVGLength(String($0)) }
+    let lengths = attributeItems(text ?? "").map { SVGLength(attribute: $0) }
     return lengths.contains(nil) ? [] : lengths.compactMap(\.self)
   }
 
   /// A list of numbers, which is empty if one of them isn't valid.
   private static func numbers(_ text: String?) -> [Double] {
-    let numbers = items(text).map { Double($0) }
+    let numbers = attributeItems(text ?? "").map { Double($0) }
     return numbers.contains(nil) ? [] : numbers.compactMap(\.self)
   }
 
@@ -275,7 +270,7 @@ struct TextLengthAdjustment {
   /// The `textLength` and `lengthAdjust` of an element, or `nil` if it has no valid `textLength`, which can't be
   /// negative.
   static func length(attributes: [String: String]) -> (length: SVGLength, stretchesGlyphs: Bool)? {
-    guard let length = SVGLength(attributes["textLength"]) else { return nil }
+    guard let length = SVGLength(attribute: attributes["textLength"], isNonNegative: true) else { return nil }
     guard length.nonNegative == length else { return nil }
     let stretches = attributes["lengthAdjust"]?.trimmingCharacters(in: .whitespaces) == "spacingAndGlyphs"
     return (length, stretches)

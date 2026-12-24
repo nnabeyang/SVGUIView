@@ -200,9 +200,11 @@ browsers don't:
 - The copy of an element of another file that a `<use>` element shows is
   styled by the style sheets of that file, and not of the document of the
   `<use>` element.
-- The position and the size of a nested `<svg>` element, and the `width` and
-  `height` of a `<use>` element, take math functions, such as
-  `width="calc(30% + 10px)"`.
+- The attributes that take a length, such as the `x1` of a `<line>` element or
+  a gradient, the `width` of a pattern, and each length of the `x` of a text,
+  take math functions, such as `x1="calc(30% + 10px)"`, as SVG 2 defines them
+  with the types of CSS. Chrome reads them too, except in the lists of a text,
+  while Safari and Firefox read them only in attributes that are properties.
 - Selectors don't see the values that SMIL animations give attributes, except
   that class selectors see the class that an animation of `class` gives. A
   SMIL animation of the `style` attribute changes nothing.

@@ -341,11 +341,19 @@ enum CSSText {
         guard index > 0 else { return term }
         return term.hasPrefix("-") ? "- " + term.dropFirst() : "+ " + term
       }.joined(separator: " ")
-    case .product(let nodes): return nodes.map(calcText).joined(separator: " * ")
-    case .inverse(let node): return "1 / \(calcText(node))"
+    case .product(let nodes): return nodes.map(factorText).joined(separator: " * ")
+    case .inverse(let node): return "1 / \(factorText(node))"
     case .min(let nodes): return "min(\(nodes.map(calcText).joined(separator: ", ")))"
     case .max(let nodes): return "max(\(nodes.map(calcText).joined(separator: ", ")))"
     case .clamp(let low, let value, let high): return "clamp(\(calcText(low)), \(calcText(value)), \(calcText(high)))"
+    }
+  }
+
+  /// The text of a node that's multiplied or divided by, where a sum is in parentheses.
+  private static func factorText(_ node: CalcNode) -> String {
+    switch node {
+    case .sum, .length(.sum), .inverse: "(\(calcText(node)))"
+    default: calcText(node)
     }
   }
 

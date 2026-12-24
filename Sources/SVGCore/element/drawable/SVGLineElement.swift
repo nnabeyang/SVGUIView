@@ -18,10 +18,10 @@ final class SVGLineElement: ShapeGeometry {
 
   init(base: SVGBaseElement, text _: String, attributes: [String: String]) {
     self.base = base
-    x1 = .init(attributes["x1"])
-    y1 = .init(attributes["y1"])
-    x2 = .init(attributes["x2"])
-    y2 = .init(attributes["y2"])
+    x1 = SVGLength(attribute: attributes["x1"])
+    y1 = SVGLength(attribute: attributes["y1"])
+    x2 = SVGLength(attribute: attributes["x2"])
+    y2 = SVGLength(attribute: attributes["y2"])
   }
 
   func markerPath(in context: any GeometryContext) -> PathData? {

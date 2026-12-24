@@ -98,10 +98,10 @@ struct SMILAttributeValues: SMILValueType {
   func value(_ text: String) -> Value? {
     switch kind {
     case .length:
-      return SVGLength(text).map(Value.length)
+      return SVGLength(attribute: text).map(Value.length)
     case .characterLengths:
-      let items = text.split { $0 == "," || $0.isWhitespace }
-      let lengths = items.compactMap { SVGLength(String($0)) }
+      let items = attributeItems(text)
+      let lengths = items.compactMap { SVGLength(attribute: $0) }
       return lengths.count == items.count && !lengths.isEmpty ? .lengths(lengths) : nil
     case .numbers, .characterAngles, .numberPair:
       let items = text.split { $0 == "," || $0.isWhitespace }
@@ -136,19 +136,23 @@ struct SMILAttributeValues: SMILValueType {
     return (a == initial ? zeros(like: b) : a, b == initial ? zeros(like: a) : b)
   }
 
-  /// The lengths that combine two lists item by item, or `nil` if an item would be a sum of lengths in different units,
-  /// which the attributes of a text don't read. A zero has the unit of the other length.
+  /// The lengths that combine two lists item by item, or `nil` if an item can't be combined, such as a
+  /// `min()` of lengths in different units. A zero has the unit of the other length.
   private func combined(
     _ a: some Sequence<SVGLength>, _ b: some Sequence<SVGLength>, _ combine: (SVGLength, SVGLength) -> SVGLength?
   ) -> [SVGLength]? {
+    func zero(_ length: SVGLength, like other: SVGLength) -> SVGLength {
+      switch other {
+      case .sum, .calc: length
+      default: length.isZero ? other.with(magnitude: 0) : length
+      }
+    }
     var lengths = [SVGLength]()
     for (a, b) in zip(a, b) {
-      let first = a.magnitude == 0 ? b.with(magnitude: 0) : a
-      let second = b.magnitude == 0 ? first.with(magnitude: 0) : b
-      switch combine(first, second) {
-      case .none, .sum, .calc: return nil
-      case .some(let length): lengths.append(length)
-      }
+      let first = zero(a, like: b)
+      let second = zero(b, like: first)
+      guard let length = combine(first, second) else { return nil }
+      lengths.append(length)
     }
     return lengths
   }

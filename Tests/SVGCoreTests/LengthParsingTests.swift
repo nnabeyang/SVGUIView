@@ -146,4 +146,60 @@ struct LengthParsingTests {
     let text = try #require(document(#"<text id="r" x="1 px">a</text>"#)["r"] as? SVGTextElement)
     #expect(text.positions.x == [])
   }
+
+  /// Math functions in attributes, and their lengths.
+  private static let attributeMathFunctions: [(String, SVGLength?)] = [
+    ("calc(10px + 10px)", .pixel(20)), (" CALC( 5% * 2 ) ", .percent(10)),
+    // The numbers of attributes don't need a unit, also in a math function.
+    ("calc(5 + 5)", .number(10)), ("min(4, 1 / 2)", .number(0.5)), ("calc(-5)", .number(-5)),
+    ("calc(10px+5%)", nil), ("calc(10 + 5%)", nil), ("calc(1px) x", nil), ("calc(1deg)", nil), ("10px", .pixel(10)),
+  ]
+
+  @Test("an attribute takes a length, a number, or a math function of them", arguments: attributeMathFunctions)
+  func attributeLengths(text: String, expected: SVGLength?) {
+    #expect(SVGLength(attribute: text) == expected)
+  }
+
+  @Test("a math function in an attribute that can't be negative is clamped to 0, and a negative length isn't")
+  func nonNegativeAttributes() {
+    #expect(SVGLength(attribute: "calc(-5px)", isNonNegative: true) == .pixel(0))
+    #expect(SVGLength(attribute: "calc(-5)", isNonNegative: true) == .number(0))
+    #expect(SVGLength(attribute: "-5", isNonNegative: true) == .number(-5))
+  }
+
+  @Test("attributes that aren't properties take math functions, also in the lists of a text")
+  func elementAttributes() throws {
+    let sum = try #require(SVGLength(property: "calc(10px + 5%)"))
+    let line = try #require(document(#"<line id="r" x1="calc(10px + 5%)" x2="100"/>"#)["r"] as? SVGLineElement)
+    #expect(line.x1 == sum)
+    let text = try #require(
+      document(#"<text id="r" x="1 calc(10px + 5%),min(2px, 3px)" dx="calc(1 + 1)">abc</text>"#)["r"] as? SVGTextElement)
+    #expect(text.positions.x == [.number(1), sum, .pixel(2)])
+    #expect(text.positions.dx == [.number(2)])
+    #expect(try computedStyle(#"<rect id="r" width="calc(5 + 5)"/>"#).width == .number(10))
+    #expect(try computedStyle(#"<rect id="r" style="width: calc(5 + 5)"/>"#).width == WidthProperty.initial)
+  }
+
+  @Test(
+    "the text of a length is read as the same length",
+    arguments: [
+      "calc(10px + 5%)", "calc(-10px - 5%)", "min(10px, 5%)", "calc((min(10px, 5%) + 5px) * 2)",
+      "clamp(1px, 2% + 1em, 30px)", "calc(1px - max(10px, 5%))", "calc((10px + 5%) / 3)",
+    ])
+  func descriptions(text: String) throws {
+    struct Context: SVGLengthContext {
+      var font: SVGUIFont? { nil }
+      var rootFont: SVGUIFont? { nil }
+      var textScale: Double { 1 }
+      var viewBoxSize: CGSize { CGSize(width: 400, height: 400) }
+      var viewPort: CGRect { .zero }
+      var writingMode: WritingMode? { nil }
+      var documentFonts: DocumentFonts? { nil }
+    }
+    let length = try #require(SVGLength(attribute: text))
+    let read = try #require(SVGLength(attribute: length.description))
+    for total in [20, 400] as [CGFloat] {
+      #expect(abs(read.value(total: total, context: Context()) - length.value(total: total, context: Context())) < 0.001)
+    }
+  }
 }
