@@ -40,6 +40,20 @@ struct PatternTileScaleTests {
     #expect(differences.allSatisfy { $0 <= 2 }, "largest \(differences.max() ?? 0)")
   }
 
+  @Test("a pattern in a stretched user space is as sharp as the same pattern drawn at its size")
+  func stretchedPattern() async throws {
+    let stretched = try await renderedAlpha(
+      #"<pattern id="p" patternUnits="userSpaceOnUse" width="100" height="30">"#
+        + #"<rect width="80" height="24" fill-opacity="0.5"/></pattern>"#
+        + #"<rect transform="scale(0.1 0.3333333)" width="1000" height="300" fill="url(#p)"/>"#)
+    let drawn = try await renderedAlpha(
+      #"<pattern id="p" patternUnits="userSpaceOnUse" width="10" height="10">"#
+        + #"<rect width="8" height="8" fill-opacity="0.5"/></pattern>"#
+        + #"<rect width="100" height="100" fill="url(#p)"/>"#)
+    let differences = zip(stretched.joined(), drawn.joined()).map { abs($0 - $1) }
+    #expect(differences.allSatisfy { $0 <= 1 }, "largest \(differences.max() ?? 0)")
+  }
+
   @Test("a tile larger than what shows in a much enlarged user space is no finer than the pixels that show")
   func largeEnlargedTile() async throws {
     // The tile of 1000 by 1000 is enlarged 50 times, and would be 50,000 pixels across at the pixels of the device,

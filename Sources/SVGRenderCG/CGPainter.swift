@@ -527,11 +527,11 @@ package struct CGPainter {
 
   /// Fills a path with a pattern.
   private func paint(_ pattern: PatternPaint, path: CGPath, fillRule: CGPathFillRule, into graphics: CGContext) async {
-    let tileScale = tileScale(of: pattern, path: path, in: graphics)
+    let (bitmapSize, tileScale) = tileBitmap(of: pattern, path: path, in: graphics)
     guard
       // The content is composited in sRGB: `color-interpolation` chooses no space for compositing, as no browser
       // composites in another one.
-      let tile = CGContext.bitmap(size: pattern.tileSize, scale: tileScale, space: SVGColorInterpolation.sRGB.colorSpace)
+      let tile = CGContext.bitmap(size: bitmapSize, scale: tileScale, space: SVGColorInterpolation.sRGB.colorSpace)
     else { return }
     // The content fills the pixels of the tile, which are rounded up, so that no row or column at its edges is only
     // partly painted, as the cells show the whole image at the size of the tile.
@@ -595,6 +595,34 @@ package struct CGPainter {
     graphics.setFillColorSpace(patternSpace)
     graphics.setFillPattern(cgPattern, colorComponents: &alpha)
     graphics.drawPath(using: fillRule == .evenOdd ? .eoFill : .fill)
+  }
+
+  /// The size of the bitmap of the tile of a pattern that fills a path, and its pixels in a unit of that size.
+  ///
+  /// The bitmap has the size of the tile and the scale of `tileScale(of:path:in:)`, except where the space is
+  /// stretched along its axes, such as by a viewBox that doesn't keep its ratio. A cell there has fewer pixels along
+  /// one of the axes, so the bitmap has the pixels of a cell, instead of being squeezed into it, which blurs its
+  /// content and changes the colors next to its edges.
+  private func tileBitmap(of pattern: PatternPaint, path: CGPath, in graphics: CGContext) -> (CGSize, CGFloat) {
+    let tileScale = tileScale(of: pattern, path: path, in: graphics)
+    let transform = pattern.transform.withoutScaling.concatenating(graphics.ctm)
+    let (width, height) = (abs(transform.a), abs(transform.d))
+    let scale = max(width, height)
+    let tolerance = 1e-6
+    guard abs(transform.b) <= tolerance * scale, abs(transform.c) <= tolerance * scale, min(width, height) > 0,
+      scale - min(width, height) > tolerance * scale
+    else { return (pattern.tileSize, tileScale) }
+    let bitmapScale = min(tileScale, scale)
+    /// The pixels of a length, where one that is a whole number of pixels but for rounding has that number.
+    func pixels(_ length: CGFloat, _ axisScale: CGFloat) -> CGFloat {
+      max((length * bitmapScale * axisScale / scale - tolerance).rounded(.up), 1)
+    }
+    let size = CGSize(width: pixels(pattern.tileSize.width, width), height: pixels(pattern.tileSize.height, height))
+    guard let pixelWidth = Int(exactly: size.width), let pixelHeight = Int(exactly: size.height) else {
+      return (pattern.tileSize, tileScale)
+    }
+    let rect = CGContext.bitmapRect(at: .zero, width: pixelWidth, height: pixelHeight, scale: bitmapScale)
+    return (rect.size, bitmapScale)
   }
 
   /// The pixels in a unit of the tile of a pattern that fills a path, from `bitmapScale(for:)`.
