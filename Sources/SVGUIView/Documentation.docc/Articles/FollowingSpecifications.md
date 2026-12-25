@@ -260,4 +260,5 @@ These features are planned, but not supported yet:
   `round()` and `sin()`.
 - Font features such as `font-variant` and `font-stretch`.
 - Synthetic bold and italic glyphs for fonts that don't have them.
+- The pseudo-elements `::first-letter` and `::first-line` of text.
 - Colors wider than Display P3.
