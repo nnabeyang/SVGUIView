@@ -77,8 +77,13 @@ struct SVGUIFont {
   }
 
   func ctFont(context: any SVGLengthContext, textScale: Double = 1.0) -> CTFont {
+    fontAndSynthesis(context: context, textScale: textScale).font
+  }
+
+  /// The font, and what to synthesize for the glyphs of the fonts of its text, or `nil` if nothing is.
+  func fontAndSynthesis(context: any SVGLengthContext, textScale: Double) -> (font: CTFont, synthesis: FontSynthesis?) {
     let font = fontCascade(textScale: textScale, context: context).primaryFont()
-    return font.ctFont
+    return (font.ctFont, FontSynthesis(style: style, font: font.ctFont, face: font.documentFace))
   }
 }
 
@@ -278,11 +283,14 @@ enum FontStyle: Equatable, Sendable {
   case oblique(Double?)
 
   /// The slope that a face is chosen by, or `nil` for an upright face.
+  ///
+  /// SVGUIView doesn't tell italic faces from oblique ones, so text at any angle to the right has the italic face of
+  /// its family, as browsers choose it, and text at an angle to the left has the upright face, which is slanted.
   var slope: FontSelectionValue? {
     switch self {
     case .normal: nil
     case .italic, .oblique(nil): .italicValue
-    case .oblique(let angle?): FontSelectionValue(angle)
+    case .oblique(let angle?): angle > 0 ? .italicValue : nil
     }
   }
 }

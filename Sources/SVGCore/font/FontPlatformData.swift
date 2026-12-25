@@ -15,8 +15,6 @@ struct FontPlatformData: Hashable, Sendable {
     let size: Double = 0
     var orientation: FontOrientation { .horizontal }
     var widthVariant: FontWidthVariant { .regular }
-    var syntheticBold: Bool { false }
-    var syntheticOblique: Bool { false }
     let attributes: [CFString: Any]
     let options: CTFontDescriptorOptions
     let url: CFString
@@ -27,8 +25,5 @@ struct FontPlatformData: Hashable, Sendable {
   var size: Double = 0
   var orientation: FontOrientation = .horizontal
   var widthVariant: FontWidthVariant = .regular
-
-  var syntheticBold: Bool = false
-  var syntheticOblique: Bool = false
   var isColorBitmapFont: Bool = false
 }

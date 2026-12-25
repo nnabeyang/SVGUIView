@@ -22,10 +22,13 @@ class Font {
   var attributes: Attributes
   var hasVerticalGlyphs = false
   var glyphPages = [UInt: GlyphPage]()
+  /// The face of the `@font-face` rule that the font is of, or `nil` for a font of the system.
+  let documentFace: DocumentFonts.Face?
   init(
     platformData: FontPlatformData, origin: Origin = .local, interstitial: IsInterstitial = .no,
-    visibility: Visibility = .visible, orientationFallback: IsOrientationFallback = .no
+    visibility: Visibility = .visible, orientationFallback: IsOrientationFallback = .no, documentFace: DocumentFonts.Face? = nil
   ) {
+    self.documentFace = documentFace
     self.platformData = platformData
     attributes = Attributes(origin: origin, isInterstitial: interstitial, visibility: visibility, isTextOrientationFallback: orientationFallback)
   }
@@ -47,7 +50,7 @@ class Font {
     if let font = derivedFonts.invisibleFont {
       return font
     }
-    let font = Font(platformData: platformData, origin: origin, interstitial: .yes, visibility: .invisible)
+    let font = Font(platformData: platformData, origin: origin, interstitial: .yes, visibility: .invisible, documentFace: documentFace)
     derivedFonts.invisibleFont = font
     return font
   }
