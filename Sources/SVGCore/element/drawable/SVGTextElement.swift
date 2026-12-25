@@ -696,6 +696,11 @@ final class SVGTextElement: ShapeGeometry {
     return (text, Array(geometry[range]))
   }
 
+  /// How each glyph of the text is synthesized, or `nil` if the text isn't drawn, which tests read.
+  func glyphSyntheses(in context: any GeometryContext) -> [GlyphSynthesis?]? {
+    layout(context: context)?.layout.glyphs.map(\.synthesis)
+  }
+
   /// The outlines of the glyphs of the text and its `<tspan>` descendants, each glyph apart, and then the lines of
   /// their `text-decoration` as one path, which a clip path fills one by one with its clip rule, so that glyphs over
   /// each other don't cut holes in each other.

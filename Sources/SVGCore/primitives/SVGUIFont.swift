@@ -83,7 +83,11 @@ struct SVGUIFont {
   /// The font, and what to synthesize for the glyphs of the fonts of its text, or `nil` if nothing is.
   func fontAndSynthesis(context: any SVGLengthContext, textScale: Double) -> (font: CTFont, synthesis: FontSynthesis?) {
     let font = fontCascade(textScale: textScale, context: context).primaryFont()
-    return (font.ctFont, FontSynthesis(style: style, font: font.ctFont, face: font.documentFace))
+    return (
+      font.ctFont,
+      FontSynthesis(
+        style: style, weight: weight, font: font.ctFont, face: font.documentFace, textScale: textScale)
+    )
   }
 }
 

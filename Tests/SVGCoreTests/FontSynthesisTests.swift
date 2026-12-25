@@ -22,6 +22,20 @@ struct FontSynthesisTests {
     try await outline(#"<text id="t" font-size="100" style="\#(style)">\#(text)</text>"#, scale: scale)
   }
 
+  /// How each glyph of the text `t` of a document is synthesized.
+  private func synthesis(_ content: String, scale: CGFloat = 1) async throws -> [GlyphSynthesis?] {
+    let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">\#(content)</svg>"#
+    let base = await SVGParser.parse(data: Data(svg.utf8)).resolvingExternalStyleSheets(loader: .none)
+    let text = try #require(base["t"] as? SVGTextElement)
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 400)
+    let context = ResolveContext(base: base, viewPort: bounds, scale: scale, viewBox: bounds)
+    return try #require(text.glyphSyntheses(in: context))
+  }
+
+  private func synthesis(of text: String, style: String, scale: CGFloat = 1) async throws -> [GlyphSynthesis?] {
+    try await synthesis(#"<text id="t" style="\#(style)">\#(text)</text>"#, scale: scale)
+  }
+
   private func expectSame(
     _ path: CGPath, _ expected: CGPath, within accuracy: CGFloat = 0.01, sourceLocation: SourceLocation = #_sourceLocation
   ) {
@@ -108,6 +122,7 @@ struct FontSynthesisTests {
     }
     let plain = try await geometry("")
     #expect(try await geometry("font-style: italic") == plain)
+    #expect(try await geometry("font-weight: bold") == plain)
   }
 
   @Test("glyphs that stand upright in vertical text are slanted down their right side about their centers")
@@ -145,7 +160,7 @@ struct FontSynthesisTests {
     #expect(slanted.d == plain.d)
   }
 
-  @Test("the glyphs of text on a path are synthesized before they are placed or bent", arguments: ["font-style: italic"])
+  @Test("the glyphs of text on a path are synthesized before they are placed or bent", arguments: ["font-style: italic", "font-weight: bold"])
   func textPath(style: String) async throws {
     func outline(_ style: String, path: String, method: String) async throws -> CGPath {
       try await self.outline(
@@ -173,5 +188,86 @@ struct FontSynthesisTests {
     let context = ResolveContext(base: base, viewPort: bounds, scale: 1, viewBox: bounds)
     let path = try #require(text.clipPaths(in: context).first)
     expectSame(path, try await outline("H", style: "font-family: Papyrus; font-style: italic"))
+  }
+
+  @Test(
+    "a font without a bold face is made bold all around for the weights from 600",
+    arguments: [("500", false), ("599", false), ("600", true), ("bold", true), ("900", true)])
+  func bold(weight: String, isBold: Bool) async throws {
+    let regular = try await outline("H", style: "font-family: Papyrus").boundingBoxOfPath
+    let path = try await outline("H", style: "font-family: Papyrus; font-weight: \(weight)")
+    // A 32nd of the size of 100, half of it on each side.
+    let edge: CGFloat = isBold ? 100 / 32 / 2 : 0
+    expectSame(path, CGPath(rect: regular.insetBy(dx: -edge, dy: -edge), transform: nil), within: 0.7)
+    #expect(path.boundingBoxOfPath.width >= regular.width + 2 * edge - 0.7)
+  }
+
+  @Test("a font with a bold face isn't made bolder, also for the characters that another font draws")
+  func realBold() async throws {
+    expectSame(
+      try await outline("H", style: "font-family: Helvetica; font-weight: bold"),
+      try await outline("H", style: "font-family: Helvetica-Bold"))
+    // Core Text finds a bold face of the other font.
+    #expect(try await synthesis(of: "Hあ漢", style: "font-family: Helvetica; font-weight: bold").allSatisfy { $0 == nil })
+    #expect(try await synthesis(of: "あ", style: "font-family: Papyrus; font-weight: bold").allSatisfy { $0 != nil })
+    for family in ["system-ui", "ui-monospace", "ui-serif", "ui-rounded", "Impact", "Hiragino Sans"] {
+      for weight in [600, 700, 900] {
+        #expect(
+          try await synthesis(of: "Ha", style: "font-family: \(family); font-weight: \(weight)").allSatisfy { $0 == nil },
+          "\(family) \(weight)")
+      }
+    }
+  }
+
+  @Test("the descriptors of @font-face say whether its font is bold, and not the font")
+  func boldFontFaces() async throws {
+    func isSynthesized(_ source: String, _ descriptors: String, weight: Int) async throws -> Bool {
+      try await synthesis(
+        #"<style>@font-face { font-family: F; src: local("\#(source)"); \#(descriptors) }</style>"#
+          + #"<text id="t" font-size="100" font-family="F" font-weight="\#(weight)">H</text>"#
+      ).allSatisfy { $0 != nil }
+    }
+    #expect(try await isSynthesized("Papyrus", "", weight: 700))
+    #expect(try await !isSynthesized("Papyrus", "", weight: 500))
+    #expect(try await isSynthesized("Papyrus", "font-weight: 500", weight: 700))
+    #expect(try await !isSynthesized("Papyrus", "font-weight: 600", weight: 900))
+    #expect(try await !isSynthesized("Papyrus", "font-weight: 100 900", weight: 700))
+    #expect(try await isSynthesized("Helvetica-Bold", "", weight: 700))
+  }
+
+  @Test("a synthesized bold glyph is one outline, which has no lines inside it")
+  func boldOutline() async throws {
+    // The outline of a glyph of one stroke stays one contour.
+    let path = try await outline("l", style: "font-family: Hiragino Maru Gothic ProN; font-weight: bold")
+    var contours = 0
+    path.applyWithBlock { if $0.pointee.type == .moveToPoint { contours += 1 } }
+    #expect(contours == 1)
+  }
+
+  @Test("the outlines of bold glyphs are kept, and no more than the capacity")
+  func boldOutlineCache() {
+    let cache = BoldOutlines()
+    func square(_ size: Int) -> CGPath { CGPath(rect: CGRect(x: 0, y: 0, width: size, height: 10), transform: nil) }
+    let outline = cache.outline(of: square(10), emboldening: 2)
+    #expect(outline.boundingBoxOfPath == CGRect(x: -1, y: -1, width: 12, height: 12))
+    #expect(cache.outline(of: square(10), emboldening: 2) === outline)
+    #expect(cache.count == 1)
+    #expect(cache.outline(of: square(10), emboldening: 4).boundingBoxOfPath.width == 14)
+    #expect(cache.count == 2)
+    for size in 0..<BoldOutlines.capacity { _ = cache.outline(of: square(100 + size), emboldening: 2) }
+    #expect(cache.count <= BoldOutlines.capacity)
+  }
+
+  @Test("synthesized glyphs are the same at any scale", arguments: ["font-weight: bold", "font-style: italic"])
+  func scale(style: String) async throws {
+    let style = "font-size: 12px; font-family: Papyrus; " + style
+    let path = try await outline("H", style: style)
+    let synthesis = try #require(try await synthesis(of: "H", style: style).first ?? nil)
+    for scale in [2.0, 3, 10] {
+      expectSame(try await outline("H", style: style, scale: scale), path, within: 0.05)
+      // The outlines that are kept are for every scale.
+      let scaled = try #require(try await self.synthesis(of: "H", style: style, scale: scale).first ?? nil)
+      #expect(scaled.emboldening == synthesis.emboldening)
+    }
   }
 }

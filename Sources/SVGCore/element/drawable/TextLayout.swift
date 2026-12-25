@@ -176,10 +176,9 @@ struct PlacedGlyph {
   /// The outline of the glyph in the coordinates of the line, with the origin at the origin of the glyph, or `nil` if
   /// it has none.
   var letter: CGPath? {
-    guard let font, let letter = CTFontCreatePathForGlyph(font, glyph, nil) else { return nil }
-    guard let synthesis else { return letter }
-    var transform = synthesis.transform(uprightCenter: uprightCenter)
-    return letter.copy(using: &transform)
+    guard let font else { return nil }
+    if let synthesis { return synthesis.outline(of: glyph, in: font, uprightCenter: uprightCenter) }
+    return CTFontCreatePathForGlyph(font, glyph, nil)
   }
 
   /// Adds a path in the coordinates of the line, with the origin at the origin of the glyph, to a path in the user
