@@ -270,4 +270,44 @@ struct FontSynthesisTests {
       #expect(scaled.emboldening == synthesis.emboldening)
     }
   }
+
+  @Test(
+    "font-synthesis chooses what is synthesized, and is inherited",
+    arguments: [
+      ("", true, true), ("font-synthesis: none", false, false), ("font-synthesis: weight", false, true),
+      ("font-synthesis: style", true, false), ("font-synthesis: STYLE Weight", true, true),
+      ("font-synthesis: oblique-only weight", false, true), ("font-synthesis: small-caps position", false, false),
+      ("font-synthesis-weight: none", true, false), ("font-synthesis-style: none", false, true),
+      ("font-synthesis-style: oblique-only", false, true),
+      // Values that aren't valid.
+      ("font-synthesis: weight weight", true, true), ("font-synthesis: none weight", true, true),
+      ("font-synthesis: style oblique-only", true, true), ("font-synthesis: auto", true, true),
+      // The shorthand `font` doesn't reset it.
+      ("font-synthesis: none; font: italic bold 20px Papyrus", false, false),
+    ])
+  func fontSynthesis(style: String, isSlanted: Bool, isBold: Bool) async throws {
+    let glyphs = try await synthesis(
+      #"<g style="\#(style)"><text id="t" font-family="Papyrus" font-style="italic" font-weight="bold">H</text></g>"#)
+    #expect(glyphs.map { ($0?.slant ?? 0) != 0 } == [isSlanted])
+    #expect(glyphs.map { ($0?.emboldening ?? 0) != 0 } == [isBold])
+  }
+
+  @Test("oblique-only slants oblique text, and gives italic text no oblique face of @font-face")
+  func obliqueOnly() async throws {
+    #expect(
+      try await synthesis(of: "H", style: "font: oblique 20px Papyrus; font-synthesis-style: oblique-only")
+        .allSatisfy { $0 != nil })
+    func outline(_ style: String) async throws -> CGPath {
+      try await self.outline(
+        #"<style>@font-face { font-family: F; src: local("Papyrus") }"#
+          + #"@font-face { font-family: F; src: local("Helvetica"); font-style: oblique }</style>"#
+          + #"<text id="t" font-size="100" font-family="F" style="\#(style)">H</text>"#)
+    }
+    let upright = try await outline("")
+    let oblique = try await outline("font-style: oblique")
+    #expect(upright != oblique)
+    #expect(try await outline("font-style: italic") == oblique)
+    #expect(try await outline("font-style: italic; font-synthesis-style: oblique-only") == upright)
+    #expect(try await outline("font-style: oblique; font-synthesis-style: oblique-only") == oblique)
+  }
 }

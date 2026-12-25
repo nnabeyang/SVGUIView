@@ -218,14 +218,19 @@ final class DocumentFonts: Sendable {
 
   /// The font of a family at a size that best matches a request of a weight and a style, as CSS Fonts 4 matches
   /// fonts, and its face, or `nil` if no rule reads a font of the family.
-  func font(family: String, request: FontSelectionRequest, size: Double) -> (font: CTFont, face: Face)? {
+  ///
+  /// - Parameter skipsObliqueFaces: Whether an oblique face is chosen like an upright one, and not for an italic one.
+  func font(
+    family: String, request: FontSelectionRequest, skipsObliqueFaces: Bool = false, size: Double
+  ) -> (font: CTFont, face: Face)? {
     let family = family.lowercased()
     let candidates = faces.filter { $0.family == family }
     guard !candidates.isEmpty else { return nil }
     let capabilities = candidates.map { face in
       let capabilities = FontSelectionCapabilities()
       capabilities.weight = FontSelectionValue(face.weight.lowerBound)...FontSelectionValue(face.weight.upperBound)
-      let slope = face.style == .normal ? FontSelectionValue.normalItalicValue : .italicValue
+      let isUpright = face.style == .normal || skipsObliqueFaces && face.style == .oblique
+      let slope = isUpright ? FontSelectionValue.normalItalicValue : .italicValue
       capabilities.slope = slope...slope
       return capabilities
     }
@@ -264,7 +269,8 @@ final class DocumentFontSelector: CSSFontSelector {
 
   override func fontRangesForFamily(fontDescription: FontDescription, familyName: String) -> FontRanges {
     if let (font, face) = fonts.font(
-      family: familyName, request: fontDescription.fontSelectionRequest, size: fontDescription.computedSize)
+      family: familyName, request: fontDescription.fontSelectionRequest,
+      skipsObliqueFaces: fontDescription.skipsObliqueFaces, size: fontDescription.computedSize)
     {
       return FontRanges(
         font: Font(

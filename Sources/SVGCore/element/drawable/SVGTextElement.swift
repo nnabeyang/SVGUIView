@@ -594,6 +594,7 @@ final class SVGTextElement: ShapeGeometry {
         if value < 0 {
           return SVGUIFont(
             name: style.fontFamily, size: .medium, weight: style.fontWeight, style: style.fontStyle,
+            synthesisWeight: style.fontSynthesisWeight, synthesisStyle: style.fontSynthesisStyle,
             language: style.language?.tag)
         }
       default:

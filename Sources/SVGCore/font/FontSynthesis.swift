@@ -3,6 +3,20 @@ import CoreText
 import Foundation
 import Synchronization
 
+/// The values of `font-synthesis-weight`.
+enum FontSynthesisWeight: String, CaseIterable, Sendable {
+  case auto
+  case none
+}
+
+/// The values of `font-synthesis-style`.
+enum FontSynthesisStyle: String, CaseIterable, Sendable {
+  case auto
+  case none
+  /// Glyphs are slanted for `oblique`, and not in the place of an italic face.
+  case obliqueOnly = "oblique-only"
+}
+
 /// The faces that the text of an element asks for, which are synthesized from the glyphs of the fonts that don't
 /// have them, as CSS Fonts 4 says.
 ///
@@ -26,17 +40,19 @@ struct FontSynthesis {
   /// What to synthesize for the style and the weight of an element, or `nil` if nothing is, whatever the fonts are.
   ///
   /// - Parameters:
-  ///   - font: The font of the element.
+  ///   - style: The font of the element, as its style gives it.
+  ///   - font: The font that was found for it.
   ///   - face: The face of the `@font-face` rule that the font is of, or `nil` for a font of the system.
-  init?(style: FontStyle, weight: SVGUIFont.Weight, font: CTFont, face: DocumentFonts.Face?, textScale: CGFloat) {
+  ///   - textScale: How much larger the font is than in the user space.
+  init?(style: SVGUIFont, font: CTFont, face: DocumentFonts.Face?, textScale: CGFloat) {
     let angle =
-      switch style {
-      case .normal: 0.0
-      case .italic, .oblique(nil): Self.defaultAngle
+      switch (style.style, style.synthesisStyle) {
+      case (_, .none), (.normal, _), (.italic, .obliqueOnly): 0.0
+      case (.italic, _), (.oblique(nil), _): Self.defaultAngle
       // An angle of 90 degrees would make the glyphs infinitely long.
-      case .oblique(let angle?): min(max(angle, -89), 89)
+      case (.oblique(let angle?), _): min(max(angle, -89), 89)
       }
-    isBold = FontSelectionValue.isFontWeightBold(fontWeight: weight.value)
+    isBold = style.synthesisWeight == .auto && FontSelectionValue.isFontWeightBold(fontWeight: style.weight.value)
     guard angle != 0 || isBold else { return nil }
     self.angle = angle
     self.textScale = textScale

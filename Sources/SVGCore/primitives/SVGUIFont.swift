@@ -8,6 +8,8 @@ struct SVGUIFont {
   let size: Size
   let weight: Weight
   let style: FontStyle
+  let synthesisWeight: FontSynthesisWeight
+  let synthesisStyle: FontSynthesisStyle
   /// The font families, in order of preference.
   let families: [String]
   /// The locale for choosing fonts, such as the fonts for Han characters, or `nil` for none.
@@ -15,11 +17,16 @@ struct SVGUIFont {
 
   /// - Parameter language: The language of the text, which chooses the fonts of its characters, such as the fonts
   ///   for Han characters, or `nil` for the language of the app.
-  init(name: String, size: Size, weight: Weight, style: FontStyle = .normal, language: String? = nil) {
+  init(
+    name: String, size: Size, weight: Weight, style: FontStyle = .normal, synthesisWeight: FontSynthesisWeight = .auto,
+    synthesisStyle: FontSynthesisStyle = .auto, language: String? = nil
+  ) {
     self.name = name
     self.size = size
     self.weight = weight
     self.style = style
+    self.synthesisWeight = synthesisWeight
+    self.synthesisStyle = synthesisStyle
     var name = name
     let families = name.withUTF8 {
       let bytes = BufferView(unsafeBufferPointer: $0)!
@@ -44,6 +51,7 @@ struct SVGUIFont {
   private func makeDescription() -> FontCascadeDescription {
     let description = FontCascadeDescription()
     description.setFamilies(familyNames: families)
+    description.skipsObliqueFaces = style == .italic && synthesisStyle == .obliqueOnly
     if let specifiedLocale {
       description.setSpecifiedLocale(locale: specifiedLocale)
     }
@@ -85,8 +93,7 @@ struct SVGUIFont {
     let font = fontCascade(textScale: textScale, context: context).primaryFont()
     return (
       font.ctFont,
-      FontSynthesis(
-        style: style, weight: weight, font: font.ctFont, face: font.documentFace, textScale: textScale)
+      FontSynthesis(style: self, font: font.ctFont, face: font.documentFace, textScale: textScale)
     )
   }
 }

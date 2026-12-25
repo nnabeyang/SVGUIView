@@ -43,6 +43,9 @@ extension ComputedStyle {
     if name == TextDecorationShorthand.name {
       return textDecorationText
     }
+    if name == FontSynthesisShorthand.name {
+      return fontSynthesisText
+    }
     return PropertyID(rawValue: name).map(serializedValue)
   }
 
@@ -52,6 +55,8 @@ extension ComputedStyle {
     case .fontSize: fontSizeText
     case .fontWeight: CSSText.fontWeight(fontWeight)
     case .fontStyle: CSSText.fontStyle(fontStyle)
+    case .fontSynthesisWeight: fontSynthesisWeight.rawValue
+    case .fontSynthesisStyle: fontSynthesisStyle.rawValue
     case .writingMode: writingMode.rawValue
     case .color: colorMissing.map(CSSText.color) ?? CSSText.color(color)
     case .fill: paintText(fill)
@@ -156,6 +161,18 @@ extension ComputedStyle {
     if textDecorationThickness != .auto { parts.append(CSSText.textDecorationThickness(textDecorationThickness)) }
     if textDecorationStyle != .solid { parts.append(textDecorationStyle.rawValue) }
     if textDecorationColor != .currentColor { parts.append(colorText(textDecorationColor)) }
+    return parts.isEmpty ? "none" : parts.joined(separator: " ")
+  }
+
+  /// The shorthand `font-synthesis`, from the longhands that SVGUIView has.
+  private var fontSynthesisText: String {
+    var parts = [String]()
+    if fontSynthesisWeight == .auto { parts.append("weight") }
+    switch fontSynthesisStyle {
+    case .auto: parts.append("style")
+    case .obliqueOnly: parts.append("oblique-only")
+    case .none: break
+    }
     return parts.isEmpty ? "none" : parts.joined(separator: " ")
   }
 
