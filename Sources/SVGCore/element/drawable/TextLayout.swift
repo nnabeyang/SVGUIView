@@ -448,7 +448,9 @@ struct TextLayout {
     var crosses = [CGFloat](repeating: 0, count: characters.count)
     var ys = [CGFloat](repeating: 0, count: characters.count)
     var chunkOfCharacter = [Int](repeating: 0, count: characters.count)
-    var offset: CGFloat = 0
+    // Text starts at 0 unless its first character has a position. The position of that character in the line isn't 0
+    // where it goes from right to left.
+    var offset = -(positions.first ?? 0)
     var y: CGFloat = 0
     // How far `dy`, or `dx` in vertical text, has moved the characters of a `<textPath>` across its path.
     var pathY: CGFloat = 0

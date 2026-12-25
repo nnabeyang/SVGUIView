@@ -838,6 +838,41 @@ struct RenderTreeBuilderTests {
     }
   }
 
+  /// Text without a position along the line, whose first character goes from right to left, and the attribute that
+  /// puts it at 0.
+  private static let textsWithoutPosition: [(attributes: String, content: String, position: String)] = [
+    ("", "אבג a", "x"),
+    (#"text-anchor="middle""#, "אבג a", "x"),
+    (#"text-anchor="end""#, "אבג a", "x"),
+    (#"direction="rtl""#, "a אבג", "x"),
+    (#"direction="rtl" text-anchor="middle""#, "אבג a", "x"),
+    (#"direction="rtl" text-anchor="end""#, "a אבג", "x"),
+    // The characters that embed and override the direction.
+    ("", "\u{202E}Text\u{202C} a", "x"),
+    (#"direction="rtl""#, "\u{202B}Text\u{202C} a", "x"),
+    (#"dx="3""#, "אבג", "x"),
+    (#"textLength="20""#, "אבג", "x"),
+    (#"textLength="20" lengthAdjust="spacingAndGlyphs""#, "אבג", "x"),
+    ("", #"אב<tspan x="12">גד</tspan>"#, "x"),
+    (#"writing-mode="vertical-rl""#, "אבג", "y"),
+    (#"writing-mode="vertical-rl" text-anchor="middle""#, "אבג", "y"),
+  ]
+
+  @Test("text without a position starts at 0 from right to left too", arguments: textsWithoutPosition)
+  func textWithoutPosition(attributes: String, content: String, position: String) async throws {
+    func glyphBounds(_ attributes: String) async throws -> CGRect {
+      let tree = try await renderTree(#"<g font-size="4"><text \#(attributes)>\#(content)</text></g>"#)
+      return try shapes(of: children(of: tree)).compactMap { $0.geometry?.path.cgPath.boundingBoxOfPath }
+        .reduce(CGRect.null) { $0.union($1) }
+    }
+    let actual = try await glyphBounds(attributes)
+    let expected = try await glyphBounds(#"\#(attributes) \#(position)="0""#)
+    #expect(!actual.isEmpty)
+    for (a, e) in [(actual.minX, expected.minX), (actual.minY, expected.minY), (actual.maxX, expected.maxX), (actual.maxY, expected.maxY)] {
+      #expect(abs(a - e) < 0.001, "\(actual) isn't \(expected)")
+    }
+  }
+
   /// Text with two spans, and whether the first span is left of the second one.
   private static let spanOrders: [(String, Bool)] = [
     // The paragraph is in the direction of the text, also if it starts with a right-to-left character.

@@ -164,8 +164,9 @@ enum PathSegmentType: UInt8, Equatable, Sendable {
 
 // for d attribute of path tag
 extension SVGAttributeScanner {
-  /// The commands of path data, up to the first command without a complete group of numbers. A group that isn't
-  /// complete is dropped, and the data goes on at the next command.
+  /// The commands of path data, up to the first error, as SVG draws path data with an error: a group of numbers that
+  /// isn't complete is dropped with everything after it. Data that doesn't start with a moveto has its error at the
+  /// start, and no commands.
   ///
   /// - Returns: The commands, and whether the data has no error: it starts with a moveto, every group is complete,
   ///   and nothing follows the last command.
@@ -177,13 +178,15 @@ extension SVGAttributeScanner {
         if reader.consumeWhitespace() != nil { isValid = false }
         break
       }
-      guard let segment = scanPathSegment(of: type, isValid: &isValid) else {
+      guard !commands.isEmpty || type == .M || type == .m,
+        let segment = scanPathSegment(of: type, isValid: &isValid)
+      else {
         isValid = false
         break
       }
       commands += segment
+      if !isValid { break }
     }
-    if let first = commands.first, first.type != .M, first.type != .m { isValid = false }
     return (commands, isValid)
   }
 
@@ -228,11 +231,12 @@ extension SVGAttributeScanner {
     }
     var values = [Double]()
     for index in 0..<count {
+      let isAfterComma = reader.consumeWhitespace() == UInt8(ascii: ",")
       consumeWhitespaceIfNext(UInt8(ascii: ","))
       // The flags of an arc are a single digit.
       let isFlag = (type == .A || type == .a) && (index == 3 || index == 4)
       guard let value = isFlag ? scanBool().map({ $0 ? 1 : 0 }) : scanNumber() else {
-        if !values.isEmpty || isFlag { isValid = false }
+        if !values.isEmpty || isFlag || isAfterComma { isValid = false }
         return nil
       }
       values.append(value)

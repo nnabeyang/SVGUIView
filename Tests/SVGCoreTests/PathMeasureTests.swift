@@ -93,7 +93,8 @@ struct PathMeasureTests {
     #expect(PathMeasure(PathData("M0 0 L10 0 L10 20 Z")).vertexDistances.map { $0.rounded() } == [0, 10, 30, 52])
     // An arc is one command, although it's drawn as curves.
     #expect(PathMeasure(PathData("M0 0 A10 10 0 0 1 0 20 L5 20")).vertexDistances.count == 3)
-    #expect(PathMeasure(PathData("L5 5 M0 0 L3 4")).vertexDistances == [0, 5])
+    // Path data that doesn't start with a moveto draws nothing.
+    #expect(PathMeasure(PathData("L5 5 M0 0 L3 4")).vertexDistances.isEmpty)
   }
 
   @Test(

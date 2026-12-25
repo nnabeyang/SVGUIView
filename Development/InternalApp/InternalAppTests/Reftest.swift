@@ -316,8 +316,9 @@ private func screenshot(of url: URL, sourceLocation: SourceLocation) async -> Sc
     return nil
   }
   let scripts = WPTScripts(url: url) ?? WPTScripts()
-  // The document is placed at the top left at its size, as a page places it, instead of being scaled to the view.
-  view.contentMode = .topLeft
+  // The document is placed at the top left at its size, as a page places it, instead of being scaled to the view. A
+  // document without a size fills the page, which its viewBox is fitted to.
+  view.contentMode = RootReader.fillsPage(url) ? .scaleAspectFit : .topLeft
   view.configuration = SVGUIViewConfiguration(
     timeoutDuration: renderingPatience, animation: scripts.isEmpty ? .play : .paused,
     externalResources: .folder(TestSuite.bundle.bundleURL))
@@ -342,5 +343,26 @@ private func screenshot(of url: URL, sourceLocation: SourceLocation) async -> Sc
   } catch {
     Issue.record("Rendering \(url.lastPathComponent) failed: \(error)", sourceLocation: sourceLocation)
     return nil
+  }
+}
+
+/// Reads whether the root element of a document has a `viewBox`, and neither a `width` nor a `height`.
+private final class RootReader: NSObject, XMLParserDelegate {
+  private var fillsPage = false
+
+  static func fillsPage(_ url: URL) -> Bool {
+    let reader = RootReader()
+    guard let parser = XMLParser(contentsOf: url) else { return false }
+    parser.delegate = reader
+    parser.parse()
+    return reader.fillsPage
+  }
+
+  func parser(
+    _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+    attributes: [String: String]
+  ) {
+    fillsPage = attributes["viewBox"] != nil && attributes["width"] == nil && attributes["height"] == nil
+    parser.abortParsing()
   }
 }
