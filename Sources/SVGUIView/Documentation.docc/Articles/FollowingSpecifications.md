@@ -235,6 +235,9 @@ browsers don't:
   in their places, and are a pixel wider or narrower than one another. Browsers
   repeat such tiles every whole number of pixels, which moves the tiles further
   from their places one after another.
+- Path data is drawn up to its first error, as SVG 2 says. A comma before the
+  next command, such as in `M0 0 H10, V10`, is an error in its grammar, so the
+  path ends at the comma, as in Firefox. Chrome and Safari go on after it.
 - An additive or by SMIL animation of path data, in `d` or the `path` of a
   `<textPath>`, whose commands don't have the same structure as the path data
   under it has no effect, as SVG 2 says, so the element keeps the path data

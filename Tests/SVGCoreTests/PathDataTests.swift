@@ -41,13 +41,30 @@ struct PathDataTests {
     #expect(PathData(text) == PathData(commands: commands))
   }
 
+  @Test(
+    "path data ends before its first error",
+    arguments: [
+      "M0 0 l-9 11 -123 z", "M0 0 l-9 11 -123 M5 5 L6 6", "M0 0 l-9 11, z", "M0 0 l-9 11 # z", "M0 0 l-9 11 l z",
+      "M0 0 l-9 11 L M5 5 L6 6",
+    ])
+  func error(text: String) {
+    #expect(PathData(text) == PathData(commands: [command(.M, 0, 0), command(.l, -9, 11)]))
+    #expect(PathData(validating: text) == nil)
+  }
+
+  @Test(
+    "path data that doesn't start with a moveto has no commands",
+    arguments: ["L5 5 M1 1 L2 2", "H5 M1 1 L2 2", "z M1 1 L2 2", ", M1 1 L2 2", "M", "M1"])
+  func missingMoveto(text: String) {
+    #expect(PathData(text) == .none)
+    #expect(PathData(validating: text) == nil)
+  }
+
   /// Path data, and points that its path ends at or passes.
   private static let shapes: [(String, CGPoint, CGRect)] = [
     ("M10 10 l10 0 0 10 z", CGPoint(x: 10, y: 10), CGRect(x: 10, y: 10, width: 10, height: 10)),
     ("M0 0 H10 V5 h-10", CGPoint(x: 0, y: 5), CGRect(x: 0, y: 0, width: 10, height: 5)),
     ("M0 0 C0 10 10 10 10 0 S20 -10 20 0", CGPoint(x: 20, y: 0), CGRect(x: 0, y: -7.5, width: 20, height: 15)),
-    // Commands before the first moveto draw nothing.
-    ("L5 5 M1 1 L2 2", CGPoint(x: 2, y: 2), CGRect(x: 1, y: 1, width: 1, height: 1)),
   ]
 
   @Test("the path of path data ends where its commands end", arguments: shapes)
