@@ -394,6 +394,42 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
+  func testSelectingTextKeepsItsStyle() throws {
+    openDemo()
+    let picture = app.otherElements["Picture"]
+    let outline = app.buttons["Outline"].exists ? app.buttons["Outline"] : app.switches["Outline"]
+    var document: String { picture.value as? String ?? "" }
+    let original = document
+    XCTAssertTrue(original.contains(#"<text fill="white" font-size="24""#), original)
+
+    // The controls show the style of the selected text, which stays as it is.
+    onArc(-20).tap()
+    XCTAssertTrue(app.staticTexts["Drag the handle along the path, or tap the text to type."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["24"].waitForExistence(timeout: 5))
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+    XCTAssertEqual(document, original)
+    XCTAssertFalse(outline.isSelected)
+    snap("selected")
+
+    // A control changes only its part of the style.
+    outline.tap()
+    XCTAssertTrue(waitUntil { document.contains("stroke: black") }, document)
+    XCTAssertTrue(document.contains(#"<text fill="white" font-size="24""#), document)
+    snap("outlined")
+    outline.tap()
+    XCTAssertTrue(waitUntil { !document.contains("stroke: black") }, document)
+    app.buttons["Increment"].firstMatch.tap()
+    XCTAssertTrue(waitUntil { document.contains(#"<text fill="white" font-size="28""#) }, document)
+
+    // A new text gets the style of the controls.
+    onArc(0, radius: 0).tap()
+    XCTAssertTrue(app.staticTexts["Tap to add text, drag to add a box of text, or tap a text to select it."].waitForExistence(timeout: 5))
+    onArc(180, radius: 150).tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Adding a text begins its editing.")
+    XCTAssertTrue(waitUntil { document.contains(#"<text fill="rgb(255, 255, 255)" font-size="28""#) }, document)
+  }
+
+  @MainActor
   func testSharingPicture() throws {
     openDemo()
     for item in ["SVG File", "SVG File with Paths"] {
