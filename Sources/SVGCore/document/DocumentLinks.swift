@@ -12,13 +12,24 @@ package struct DocumentLink: Equatable, Sendable {
   package let animation: ElementID?
 }
 
+/// The elements that an event on a shape bubbles to, from the shape to the root element.
+package struct EventPath {
+  /// The elements in the content of each `<use>` element that shows the shape, from the innermost one, and then the
+  /// ones that aren't in such content. Each part is from the shape or the `<use>` element outwards.
+  fileprivate var parts = [[DocumentElement]]()
+
+  /// The elements of the path.
+  package var elements: Set<ElementID> {
+    Set(parts.joined().map(\.id))
+  }
+}
+
 extension DocumentTree {
-  /// The link that a shape at a point is in, or `nil` if it's in none.
+  /// The path of an event on a shape at a point.
   ///
-  /// A link in another link isn't active, as SVG 2 defines, so that the outermost one is found. A shape in the content
-  /// of a `<use>` element is in the links of that content first, and otherwise in the ones that the `<use>` element is
-  /// in. The ancestors of the element that a `<use>` element shows aren't in its content.
-  package func link(of hit: RenderID) -> DocumentLink? {
+  /// An event on a shape in the content of a `<use>` element bubbles through that content, and then to the `<use>`
+  /// element and its ancestors. The ancestors of the element that a `<use>` element shows aren't in its content.
+  package func eventPath(of hit: RenderID) -> EventPath {
     var uses = [(id: ElementID, target: String)]()
     var element = hit.element
     for id in hit.instance where id.rawValue >= 0 {
@@ -30,11 +41,30 @@ extension DocumentTree {
       }
       uses.append((id, target))
     }
+    var path = EventPath()
     for use in uses.reversed() {
-      if let link = outermostLink(of: element, inContentOf: use.target) { return link }
+      path.parts.append(ancestors(of: element, inContentOf: use.target))
       element = use.id
     }
-    return outermostLink(of: element, inContentOf: nil)
+    path.parts.append(ancestors(of: element, inContentOf: nil))
+    return path
+  }
+
+  /// The link that an event on a shape follows, or `nil` if the shape is in none.
+  ///
+  /// A link in another link isn't active, as SVG 2 defines, so that the outermost one is found. A shape in the content
+  /// of a `<use>` element is in the links of that content first, and otherwise in the ones that the `<use>` element is
+  /// in.
+  package func link(in path: EventPath) -> DocumentLink? {
+    for elements in path.parts {
+      guard let link = elements.last(where: { $0.name == .a && $0.writtenAttributes.href != nil }),
+        let href = link.writtenAttributes.href
+      else { continue }
+      return DocumentLink(
+        element: link.id, href: href, target: link.writtenAttributes["target"],
+        animation: fragmentID(of: href).flatMap(animationElement(id:)))
+    }
+    return nil
   }
 
   /// Whether a tap can do something in the document: it has a link to an animation of the document, or any link.
@@ -67,23 +97,19 @@ extension DocumentTree {
     return !targets.isDisjoint(with: animations)
   }
 
-  /// The outermost link among an element and its ancestors.
+  /// An element and its ancestors, from the element outwards.
   ///
-  /// - Parameter target: The `id` of the element that a `<use>` element shows, whose ancestors aren't looked at, or
-  ///   `nil` to look at every ancestor.
-  private func outermostLink(of id: ElementID, inContentOf target: String?) -> DocumentLink? {
-    var found: DocumentElement?
+  /// - Parameter target: The `id` of the element that a `<use>` element shows, which is the last one, or `nil` for
+  ///   every ancestor.
+  private func ancestors(of id: ElementID, inContentOf target: String?) -> [DocumentElement] {
+    var elements = [DocumentElement]()
     var cursor = cursor(at: id)
     while let current = cursor {
-      let element = current.element
-      if element.name == .a, element.writtenAttributes.href != nil { found = element }
-      if let target, element.writtenAttributes["id"]?.trimmingCharacters(in: .whitespaces) == target { break }
+      elements.append(current.element)
+      if let target, current.element.writtenAttributes["id"]?.trimmingCharacters(in: .whitespaces) == target { break }
       cursor = current.parent
     }
-    guard let found, let href = found.writtenAttributes.href else { return nil }
-    return DocumentLink(
-      element: found.id, href: href, target: found.writtenAttributes["target"],
-      animation: fragmentID(of: href).flatMap(animationElement(id:)))
+    return elements
   }
 
   /// The SMIL animation element that is the first element of the document with an `id`, or `nil` if that element is

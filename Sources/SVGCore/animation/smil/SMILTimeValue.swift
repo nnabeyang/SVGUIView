@@ -8,8 +8,11 @@ enum SMILTimeValue: Sendable, Equatable {
   case syncbase(id: String, event: SMILSyncbaseEvent, offset: Double)
   /// A time that never comes without the document API, such as `indefinite`.
   case indefinite
-  /// A time that depends on what SVGUIView doesn't have: user events such as `click`, access keys, repeats of other
-  /// animations and wall-clock times. It doesn't come, as `indefinite` doesn't.
+  /// A time in seconds after a click on the element with the ID, such as `button.click+1s`, or on the element that
+  /// the animation changes for `nil`, which a tap makes.
+  case click(id: String?, offset: Double)
+  /// A time that depends on what SVGUIView doesn't have: user events other than `click`, access keys, repeats of
+  /// other animations and wall-clock times. It doesn't come, as `indefinite` doesn't.
   case unresolved
 
   /// The values of a `begin` or `end` list, separated by semicolons, or `nil` if any of them is invalid, which makes
@@ -81,6 +84,8 @@ enum SMILTimeValue: Sendable, Equatable {
       self = .syncbase(id: String(id), event: .begin, offset: offset)
     case (let id?, "end"):
       self = .syncbase(id: String(id), event: .end, offset: offset)
+    case (_, "click"):
+      self = .click(id: id.map(String.init), offset: offset)
     default:
       self = .unresolved
     }

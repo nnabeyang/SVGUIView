@@ -99,12 +99,41 @@ struct SMILAnimation: Sendable {
   /// The path data of the `<path>` that the `<mpath>` child references: the computed value of its `d` property,
   /// without animations, or with them at the time of an effect of the animation.
   var motionPathData: PathData?
-  /// The times in seconds that the document API begins the animation at, which SMIL adds to the times of the
+  /// The times in seconds that the document API and clicks begin the animation at, which SMIL adds to the times of the
   /// `begin` list as `beginElement()` does.
   var addedBegins = [Double]()
   /// The times in seconds that the document API ends the animation at, which SMIL adds to the times of the `end`
   /// list as `endElement()` does.
   var addedEnds = [Double]()
+  /// The ends that clicks give the animation.
+  var clickEnds = [ClickEnd]()
+
+  /// An end that a click gives an animation while it's active.
+  struct ClickEnd: Sendable, Equatable {
+    /// The time in seconds that the interval that was active at the click began at. The end is only for that interval,
+    /// since SMIL forgets the times of events when an animation begins again.
+    let intervalBegin: Double
+    /// The time in seconds that the animation ends at.
+    let time: Double
+  }
+
+  /// Whether a click on an element can begin or end the animation.
+  var respondsToClicks: Bool {
+    (begin + (end ?? [])).contains { if case .click = $0 { true } else { false } }
+  }
+
+  /// Adds the times that a click ends the active interval at.
+  mutating func end(intervalFrom begin: Double, at times: [Double]) {
+    clickEnds += times.map { ClickEnd(intervalBegin: begin, time: $0) }
+  }
+
+  /// Takes the times that the document API and clicks begin and end the animation at from the animation of the same
+  /// element in the document before a change.
+  mutating func keepAddedTimes(of animation: SMILAnimation) {
+    addedBegins = animation.addedBegins
+    addedEnds = animation.addedEnds
+    clickEnds = animation.clickEnds
+  }
 }
 
 extension SMILAnimation {

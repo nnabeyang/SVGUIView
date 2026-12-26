@@ -969,7 +969,7 @@ extension SVGDocument.Element {
   /// `<animate>`, at the current time, as the DOM's `beginElement()` does.
   ///
   /// The animation begins whatever its `begin` attribute is, such as
-  /// `indefinite` or an event that SVGUIView doesn't have, and as its
+  /// `indefinite` or an event such as `click`, and as its
   /// `restart` attribute allows. Other elements do nothing.
   public func beginElement() {
     document.host?.beginSMILAnimation(id)

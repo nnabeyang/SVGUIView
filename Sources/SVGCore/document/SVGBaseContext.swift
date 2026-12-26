@@ -211,6 +211,77 @@ package struct SVGBaseContext: Sendable {
     return context
   }
 
+  /// Whether a click on an element can begin or end a SMIL animation of the document.
+  package var respondsToClicks: Bool {
+    animations.smil.contains(where: \.respondsToClicks)
+  }
+
+  /// The context with the SMIL animations that a click begins and ends, or `nil` if it does neither.
+  ///
+  /// As SMIL Animation defines the sensitivity to events, a click begins or ends an animation, and never does both. It
+  /// ends one that is active, unless it begins it again, which `restart` can keep it from, and otherwise only begins it.
+  /// Clicks can come at the same time of the document, since its clock stops where the animations end.
+  ///
+  /// - Parameters:
+  ///   - elements: The elements that the click is on: the clicked one, and the ones that the event bubbles to.
+  ///   - time: The time of the document in seconds.
+  package func clicking(_ elements: Set<ElementID>, at time: Double) -> SVGBaseContext? {
+    /// The first element with each ID, which is found once for all the animations.
+    var identified: [String: ElementID]?
+    func element(id: String) -> ElementID? {
+      if let identified { return identified[id] }
+      var elements = [String: ElementID]()
+      func visit(_ element: DocumentElement) {
+        if let id = element.attributes["id"]?.trimmingCharacters(in: .whitespaces), elements[id] == nil {
+          elements[id] = element.id
+        }
+        element.children.forEach(visit)
+      }
+      document.root.map(visit)
+      identified = elements
+      return elements[id]
+    }
+    /// The times that the click gives an animation by a `begin` or `end` list.
+    func times(of values: [SMILTimeValue], for animation: SMILAnimation) -> [Double] {
+      values.compactMap { value in
+        guard case .click(let id, let offset) = value else { return nil }
+        let clicked = if let id { element(id: id) } else { animation.target as ElementID? }
+        guard let clicked, elements.contains(clicked) else { return nil }
+        return time + offset
+      }
+    }
+    var context = self
+    var schedule: SMILSchedule?
+    for (index, animation) in animations.smil.enumerated() where animation.respondsToClicks {
+      let begins = times(of: animation.begin, for: animation)
+      let ends = times(of: animation.end ?? [], for: animation)
+      guard !begins.isEmpty || !ends.isEmpty else { continue }
+      // The click finds every animation as it was before the click.
+      let current = schedule ?? SMILSchedule(animations: animations.smil, until: time)
+      schedule = current
+      let active = current.intervals[index].last.flatMap { $0.begin <= time && time < $0.end ? $0 : nil }
+      if let active, animation.restart != .always {
+        if ends.isEmpty {
+          // An active animation that doesn't begin again keeps when it began.
+          context.animations.smil[index].addedBegins += begins.filter { $0 > active.begin }
+        } else {
+          context.animations.smil[index].end(intervalFrom: active.begin, at: ends)
+        }
+      } else if let active, begins.isEmpty {
+        context.animations.smil[index].end(intervalFrom: active.begin, at: ends)
+      } else {
+        // An interval that began and ended at the time of this click begins there again, without its end.
+        if animation.restart != .never {
+          context.animations.smil[index].clickEnds.removeAll { begins.contains($0.intervalBegin) }
+        }
+        context.animations.smil[index].addedBegins += begins
+      }
+    }
+    guard schedule != nil else { return nil }
+    context.animations.findSMILStartedAnimations(in: document, stylesheet: stylesheet)
+    return context
+  }
+
   /// The context with the computed values at the given time, or the context itself if they don't change with the
   /// time.
   ///

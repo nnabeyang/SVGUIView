@@ -22,11 +22,12 @@ extension SVGUIView {
     public let target: String?
   }
 
-  /// Does what a tap at a point of the view does: begins the animation that a link there refers to, or tells the app
-  /// about the link. An animation that has a time that it begins at isn't begun again: the timeline moves to that time,
-  /// as SMIL Animation defines for links.
+  /// Does what a tap at a point of the view does: begins and ends the animations that wait for a click there, and then
+  /// begins the animation that a link there refers to, or tells the app about the link. An animation that has a time
+  /// that it begins at isn't begun again by a link: the timeline moves to that time, as SMIL Animation defines for links.
   ///
-  /// The link is the one of the frontmost shape at the point, at the time of the tap.
+  /// The tap is on the frontmost shape at the point, at the time of the tap, and on nothing where there is none, since
+  /// the root element is never the target of a pointer event, as SVG 2 defines.
   func tap(at point: CGPoint) async {
     guard textEditing == nil else { return }
     let tapped = document
@@ -35,10 +36,13 @@ extension SVGUIView {
     // The view can show other data, or edit a text, since the tap.
     guard document === tapped, textEditing == nil else { return }
     applyDocumentChanges()
-    guard let link = baseContext.document.link(of: hit) else { return }
+    let path = baseContext.document.eventPath(of: hit)
+    // A view that shows time zero is a still image, which an animation that begins there would change.
+    let animates = configuration.animation != .none && !isHeldByReduceMotion
+    if animates { click(path.elements, at: time) }
+    guard let link = baseContext.document.link(in: path) else { return }
     if let animation = link.animation {
-      // A view that shows time zero is a still image, which an animation that begins there would change.
-      guard configuration.animation != .none, !isHeldByReduceMotion else { return }
+      guard animates else { return }
       if let begin = baseContext.hyperlinkTime(of: animation, at: time.seconds) {
         seek(to: .seconds(begin))
       } else {
@@ -56,7 +60,7 @@ extension SVGUIView {
   var respondsToTaps: Bool {
     guard textEditing == nil else { return false }
     applyDocumentChanges()
-    return baseContext.document.hasLinks(includingAll: onLinkTap != nil)
+    return baseContext.respondsToClicks || baseContext.document.hasLinks(includingAll: onLinkTap != nil)
   }
 
   private static func url(of href: String, relativeTo base: URL?) -> URL? {
@@ -68,11 +72,11 @@ extension SVGUIView {
   }
 }
 
-/// The recognition of taps on the links of a view.
+/// The recognition of taps on the links of a view, and on the shapes whose clicks begin and end animations.
 ///
-/// Whether a point is on a link is found off the main actor, after the gesture ends, so the gesture can't keep a tap
-/// on a link from the other gestures. It leaves every touch to them and to the views, and gets none in a document
-/// without links that do something.
+/// Whether a point is on one of them is found off the main actor, after the gesture ends, so the gesture can't keep a tap
+/// on it from the other gestures. It leaves every touch to them and to the views, and gets none in a document where a
+/// tap does nothing.
 @MainActor
 final class LinkTapRecognition: NSObject, UIGestureRecognizerDelegate {
   private weak var view: SVGUIView?
