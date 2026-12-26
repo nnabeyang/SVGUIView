@@ -14,5 +14,11 @@ extension SnapshotTests {
     func animations1_1F2(_ file: SVGFile, at time: Duration) async throws {
       try await assertSVGSnapshot(of: file, at: time)
     }
+
+    /// The files whose links begin animations, after the taps that their tests ask for.
+    @Test(arguments: SVGFile.tapped(in: "1.1F2"))
+    func links1_1F2(_ file: SVGFile, tapping taps: [LinkTap]) async throws {
+      try await assertSVGSnapshots(of: file, tapping: taps)
+    }
   }
 }

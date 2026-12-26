@@ -53,11 +53,68 @@ func assertSVGSnapshot(
   view.frame = CGRect(origin: .zero, size: atIntrinsicSize ? view.intrinsicContentSize : UIScreen.main.bounds.size)
   view.layoutIfNeeded()
   change?(view.document)
+  try await assertSVGSnapshot(
+    of: view, showing: file, at: time ?? .zero,
+    named: time.map { "\(file.name)-\(milliseconds(of: $0))ms" } ?? file.name,
+    fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+}
+
+/// Taps links of an SVG file one after another, and compares the images at times after each tap with their reference
+/// images, whose names end with the number of the tap and the time after it, such as `-tap2-1500ms`.
+///
+/// Each link is tapped at its center, at the last time after the tap before it.
+@MainActor
+func assertSVGSnapshots(
+  of file: SVGFile,
+  tapping taps: [LinkTap],
+  fileID: StaticString = #fileID,
+  filePath: StaticString = #filePath,
+  testName: String = #function,
+  line: UInt = #line,
+  column: UInt = #column
+) async throws {
+  let sourceLocation = SourceLocation(
+    fileID: "\(fileID)", filePath: "\(filePath)", line: Int(line), column: Int(column))
+  try SnapshotEnvironment.requireExpected(sourceLocation: sourceLocation)
+
+  let view = try #require(SVGUIView(contentsOf: file.url), sourceLocation: sourceLocation)
+  view.contentMode = .scaleAspectFit
+  view.configuration = SVGUIViewConfiguration(
+    timeoutDuration: renderingPatience, playsWithReduceMotion: true, externalResources: NetworkCopies.resources)
+  view.frame = CGRect(origin: .zero, size: UIScreen.main.bounds.size)
+  view.layoutIfNeeded()
+  for (index, tap) in taps.enumerated() {
+    let links = try view.document.querySelectorAll("a").filter {
+      ($0.attribute("href") ?? $0.attribute("xlink:href")) == tap.href
+    }
+    let link = try #require(links.first, sourceLocation: sourceLocation)
+    let box = try #require(await link.boundingBox(), sourceLocation: sourceLocation)
+    let transform = try #require(await link.transformToView(), sourceLocation: sourceLocation)
+    await view.tap(at: CGPoint(x: box.midX, y: box.midY).applying(transform))
+    // A tap can move the timeline.
+    let tapped = view.currentTime
+    for milliseconds in tap.times {
+      view.seek(to: tapped + .milliseconds(milliseconds))
+      try await assertSVGSnapshot(
+        of: view, showing: file, at: view.currentTime, named: "\(file.name)-tap\(index + 1)-\(milliseconds)ms",
+        fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
+    }
+  }
+}
+
+/// Compares the image of a view at a time with the reference image of a name.
+@MainActor
+private func assertSVGSnapshot(
+  of view: SVGUIView, showing file: SVGFile, at time: Duration, named name: String,
+  fileID: StaticString, filePath: StaticString, testName: String, line: UInt, column: UInt
+) async throws {
+  let sourceLocation = SourceLocation(
+    fileID: "\(fileID)", filePath: "\(filePath)", line: Int(line), column: Int(column))
   // The resources of the network are read from their copies in the test suite.
   let rendered: Result<UIImage, SVGRenderingError> = await RenderingLimiter.shared.run {
     await SVGUIView.$resourceFetch.withValue(NetworkCopies.fetch) {
       do throws(SVGRenderingError) {
-        return .success(try await view.takeSnapshot(at: time ?? .zero))
+        return .success(try await view.takeSnapshot(at: time))
       } catch {
         return .failure(error)
       }
@@ -90,7 +147,7 @@ func assertSVGSnapshot(
   let failure = verifySnapshot(
     of: image,
     as: .wideGamutImage(precision: 0.999, perceptualPrecision: 0.98),
-    named: time.map { "\(file.name)-\(milliseconds(of: $0))ms" } ?? file.name,
+    named: name,
     record: recordMode,
     snapshotDirectory: snapshotDirectory(filePath: filePath),
     fileID: fileID,

@@ -32,7 +32,7 @@ public class SVGUIView: UIView {
       contextGeneration += 1
     }
   }
-  private var baseContext: SVGBaseContext {
+  private(set) var baseContext: SVGBaseContext {
     get { loaded.context }
     set { loaded = LoadedDocument(context: newValue) }
   }
@@ -273,6 +273,7 @@ public class SVGUIView: UIView {
       view.textEditing.map(view.updateMarkColor(of:))
     }
     document.host = self
+    linkTaps.attach(to: self)
     setNeedsDisplay()
   }
 
@@ -349,6 +350,26 @@ public class SVGUIView: UIView {
   private var resourceCache = ExternalResourceCache()
   /// The text element that a person types into, and where the caret is, or `nil` if no text is edited.
   var textEditing: TextEditingSession?
+  /// Called when a person taps a link of the document, or `nil`, the
+  /// default, to do nothing.
+  ///
+  /// The view never opens a link itself, since a document can link to
+  /// anything. Check the link in the handler, and open it if your app should:
+  ///
+  /// ```swift
+  /// view.onLinkTap = { link in
+  ///   guard let url = link.url, url.scheme == "https" else { return }
+  ///   UIApplication.shared.open(url)
+  /// }
+  /// ```
+  ///
+  /// The handler isn't called for a link to an animation of the document,
+  /// such as `<a href="#fade">` for an `<animate id="fade">`. A tap on it
+  /// plays the animation, with or without a handler. See
+  /// <doc:RespondingToLinks>.
+  public var onLinkTap: ((Link) -> Void)?
+  /// The gesture that finds the taps on links.
+  let linkTaps = LinkTapRecognition()
   /// The object that the view tells when the editing of text begins, changes the text and ends.
   public weak var textEditingDelegate: (any SVGUIViewTextEditingDelegate)?
   /// Whether a person can change the attributes of the text that is edited with the edit menu and the keyboard, such
@@ -543,7 +564,7 @@ public class SVGUIView: UIView {
   }
 
   /// Makes the context of the document with the changes that the view hasn't rendered yet.
-  private func applyDocumentChanges() {
+  func applyDocumentChanges() {
     let (tree, changes) = document.takeChanges()
     guard !changes.isEmpty else { return }
     // The CSS animations and the transitions that the changes start start at the time that the view displays. A view
@@ -805,12 +826,12 @@ public class SVGUIView: UIView {
   }
 
   /// Whether Reduce Motion holds the animations at time zero.
-  private var isHeldByReduceMotion: Bool {
+  var isHeldByReduceMotion: Bool {
     configuration.animation != .none && !configuration.playsWithReduceMotion && isReduceMotionEnabled()
   }
 
   /// The time of the animations that the view displays.
-  private var displayedTime: Duration {
+  var displayedTime: Duration {
     configuration.animation == .none || isHeldByReduceMotion ? .zero : currentTime
   }
 
@@ -1489,8 +1510,13 @@ extension SVGUIView: DocumentHost {
   }
 
   func beginSMILAnimation(_ element: ElementID) {
+    beginSMILAnimation(element, at: displayedTime)
+  }
+
+  /// Begins the SMIL animation of an animation element at a time of the timeline.
+  func beginSMILAnimation(_ element: ElementID, at time: Duration) {
     applyDocumentChanges()
-    guard let context = baseContext.beginningSMILAnimation(element, at: displayedTime.seconds) else { return }
+    guard let context = baseContext.beginningSMILAnimation(element, at: time.seconds) else { return }
     animationsDidChange(context)
   }
 
@@ -1536,6 +1562,22 @@ extension SVGUIView: DocumentHost {
   }
 
   func hits(at point: CGPoint, tolerance: CGFloat) async -> [ElementID] {
+    // The document is rendered into the bounds of the view.
+    let origin = bounds.origin
+    guard let tree = await sharedHitTestingTree() else { return [] }
+    return await Self.hits(in: tree, at: CGPoint(x: point.x - origin.x, y: point.y - origin.y), tolerance: tolerance)
+  }
+
+  /// The frontmost shape at a point of the view, with the `<use>` elements that show it, or `nil` if there is none.
+  func frontmostHit(at point: CGPoint) async -> RenderID? {
+    let origin = bounds.origin
+    guard let tree = await sharedHitTestingTree() else { return nil }
+    return await Self.frontmostHit(in: tree, at: CGPoint(x: point.x - origin.x, y: point.y - origin.y))
+  }
+
+  /// The render tree for hit testing of the document with its changes, at the time that the view displays, or `nil`
+  /// if building it is cancelled.
+  private func sharedHitTestingTree() async -> RenderTree? {
     applyDocumentChanges()
     let rect = bounds
     let inputs = HitTestingInputs(
@@ -1568,14 +1610,13 @@ extension SVGUIView: DocumentHost {
     guard let tree = await task.value else {
       // A tree that wasn't built is built again for the next hit test.
       if hitTesting?.key == key { hitTesting = nil }
-      return []
+      return nil
     }
     // The nodes are kept once the tree is built, unless a newer tree started meanwhile.
     if let hitTesting, hitTesting.key == key {
       hitTestingNodes = (inputs, hitTesting.context, tree.reusableNodes)
     }
-    // The document is rendered into the bounds of the view.
-    return await Self.hits(in: tree, at: CGPoint(x: point.x - rect.minX, y: point.y - rect.minY), tolerance: tolerance)
+    return tree
   }
 
   /// What the render trees for hit testing are built for besides the document and the time, whose trees can reuse
@@ -1625,6 +1666,12 @@ extension SVGUIView: DocumentHost {
   @concurrent
   private static func hits(in tree: RenderTree, at point: CGPoint, tolerance: CGFloat) async -> [ElementID] {
     tree.hits(at: point, tolerance: tolerance)
+  }
+
+  /// The frontmost shape at a point of a render tree for hit testing, found off the main actor.
+  @concurrent
+  private static func frontmostHit(in tree: RenderTree, at point: CGPoint) async -> RenderID? {
+    tree.frontmostHit(at: point)
   }
 
   func snapshot(of element: ElementID, scale: CGFloat?) async throws(SVGRenderingError) -> SVGDocument.ElementSnapshot? {

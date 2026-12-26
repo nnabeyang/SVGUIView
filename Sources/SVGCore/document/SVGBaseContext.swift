@@ -183,6 +183,22 @@ package struct SVGBaseContext: Sendable {
     return context
   }
 
+  /// The time in seconds that a link to a SMIL animation moves the timeline to, or `nil` if the animation has no time
+  /// that it begins at, such as with `begin="indefinite"`, or the element isn't an animation that changes an element.
+  ///
+  /// As SMIL Animation defines the timing of hyperlinks, it's the time that the current interval of an active
+  /// animation began at, and otherwise the earliest time that the animation begins at.
+  ///
+  /// - Parameter time: The time of the document in seconds that the link is followed at.
+  package func hyperlinkTime(of element: ElementID, at time: Double) -> Double? {
+    guard let index = animations.smil.firstIndex(where: { $0.elementID == element }) else { return nil }
+    let current = SMILSchedule(animations: animations.smil, until: time).intervals[index]
+    if let active = current.last(where: { $0.begin <= time }), time < active.end { return active.begin }
+    if let first = current.first { return first.begin }
+    return SMILSchedule(animations: animations.smil, until: .infinity, passes: Self.endPasses)
+      .intervals[index].first?.begin
+  }
+
   /// The context with a SMIL animation ending at a time, as `endElement()` makes it, or `nil` if the element isn't
   /// an animation that changes an element.
   ///

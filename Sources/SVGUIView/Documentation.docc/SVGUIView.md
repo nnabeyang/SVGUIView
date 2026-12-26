@@ -249,6 +249,12 @@ of those rules and for the features that SVGUIView doesn't support.
 - ``SVGTextPathPosition``
 - ``SVGDocument/Animation``
 
+### Responding to taps
+
+- <doc:RespondingToLinks>
+- ``SVGUIView/SVGUIView/onLinkTap``
+- ``SVGUIView/SVGUIView/Link``
+
 ### Configuring rendering
 
 - ``SVGUIViewConfiguration``

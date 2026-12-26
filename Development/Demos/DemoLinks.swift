@@ -11,6 +11,9 @@ struct DemoLinks: View {
       NavigationLink(value: HitTestDemo()) {
         Label("Hit Testing", systemImage: "hand.tap")
       }
+      NavigationLink(value: LinkDemo()) {
+        Label("Links", systemImage: "link")
+      }
       NavigationLink(value: DrawDemo()) {
         Label("Draw and Share", systemImage: "scribble")
       }
@@ -27,6 +30,7 @@ extension View {
     self
       .navigationDestination(for: DragDemo.self) { _ in DragDemoView() }
       .navigationDestination(for: HitTestDemo.self) { _ in HitTestDemoView() }
+      .navigationDestination(for: LinkDemo.self) { _ in LinkDemoView() }
       .navigationDestination(for: DrawDemo.self) { _ in DrawDemoView() }
       .navigationDestination(for: TextDemo.self) { _ in TextDemoView() }
   }

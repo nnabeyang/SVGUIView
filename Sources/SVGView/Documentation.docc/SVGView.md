@@ -41,6 +41,31 @@ ContentView()
   .environment(\.svgViewConfiguration, SVGUIViewConfiguration(animation: .none))
 ```
 
+### Opening links
+
+Tapping a link of a document, an `<a>` element, does nothing by default. Add an
+action with ``SwiftUICore/View/onSVGLinkTap(_:)``, and open the link in it if
+your app should. The link is a type of the `SVGUIView` module, so import it too.
+
+```swift
+import SVGUIView
+import SVGView
+import SwiftUI
+
+struct DiagramView: View {
+  @Environment(\.openURL) private var openURL
+  let url: URL
+
+  var body: some View {
+    SVGView(contentsOf: url)
+      .onSVGLinkTap { link in
+        guard let url = link.url, url.scheme == "https" else { return }
+        openURL(url)
+      }
+  }
+}
+```
+
 ## Topics
 
 ### Displaying SVG
@@ -50,3 +75,7 @@ ContentView()
 ### Configuring Rendering
 
 - ``SwiftUICore/EnvironmentValues/svgViewConfiguration``
+
+### Opening Links
+
+- ``SwiftUICore/View/onSVGLinkTap(_:)``

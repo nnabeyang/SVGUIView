@@ -1,0 +1,82 @@
+import SVGUIView
+import SVGView
+import SwiftUI
+
+/// The demonstration of tapping the links of a document, as an app opens them.
+struct LinkDemo: Hashable {}
+
+/// Shows a document with links in a list that scrolls: alone, and with a tap gesture of the app. The counts
+/// under each of them tell what a tap does, which the UI tests read.
+struct LinkDemoView: View {
+  @State private var taps = [String: Int]()
+  @State private var last = "None"
+
+  var body: some View {
+    List {
+      Section("Links and an animation") {
+        document("Alone")
+        Text("Links: \(taps["Alone", default: 0])")
+          .accessibilityIdentifier("Alone Links")
+        Text(last)
+          .font(.footnote.monospaced())
+          .accessibilityIdentifier("Last Link")
+      }
+      Section("With a tap gesture") {
+        document("Gesture")
+          .onTapGesture { taps["Gesture View", default: 0] += 1 }
+        counts("Gesture")
+      }
+      Section("To scroll") {
+        ForEach(0..<20) { Text("Row \($0)") }
+      }
+    }
+    .navigationTitle("Links")
+    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  /// The document with an action that counts the taps on its links under a name.
+  private func document(_ name: String) -> some View {
+    SVGView(data: Data(Self.svg.utf8))
+      .onSVGLinkTap { link in
+        taps[name, default: 0] += 1
+        last = link.url?.absoluteString ?? link.href
+      }
+      .frame(height: 120)
+      .accessibilityElement()
+      .accessibilityIdentifier("\(name) Document")
+  }
+
+  private func counts(_ name: String) -> some View {
+    VStack(alignment: .leading) {
+      Text("Links: \(taps[name, default: 0])")
+        .accessibilityIdentifier("\(name) Links")
+      Text("View: \(taps["\(name) View", default: 0])")
+        .accessibilityIdentifier("\(name) View")
+    }
+  }
+
+  /// A document whose left third is a link to a page, whose middle is no link, and whose right third fades in the
+  /// circle in the middle.
+  private static let svg = ##"""
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-family="sans-serif" font-size="16">
+      <rect width="300" height="100" fill="#eee"/>
+      <circle cx="150" cy="50" r="35" fill="seagreen" fill-opacity="0.1">
+        <animate id="fade" attributeName="fill-opacity" from="0.1" to="1" begin="indefinite" dur="1s" fill="freeze"/>
+      </circle>
+      <a href="https://example.com/page">
+        <rect x="5" y="5" width="90" height="90" rx="10" fill="royalblue"/>
+        <text x="50" y="56" text-anchor="middle" fill="white">Page</text>
+      </a>
+      <a href="#fade">
+        <rect x="205" y="5" width="90" height="90" rx="10" fill="seagreen"/>
+        <text x="250" y="56" text-anchor="middle" fill="white">Fade in</text>
+      </a>
+    </svg>
+    """##
+}
+
+#Preview {
+  NavigationStack {
+    LinkDemoView()
+  }
+}
