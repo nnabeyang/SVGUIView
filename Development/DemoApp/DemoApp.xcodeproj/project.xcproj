@@ -41,6 +41,10 @@
           "product-name": "SVGUIView",
           "build-phase": { "build-phase": "frameworks" },
         },
+        {
+          "product-name": "SVGView",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "CODE_SIGN_STYLE": "Automatic",

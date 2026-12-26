@@ -35,6 +35,20 @@ struct SVGViewTests {
     return view.subviews.lazy.compactMap(svgUIView(in:)).first
   }
 
+  @Test("the action for link taps is the handler of the view, which has none without it")
+  func linkTaps() throws {
+    func handler(in rootView: some View) throws -> ((SVGUIView.Link) -> Void)? {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+      window.rootViewController = UIHostingController(rootView: rootView)
+      window.makeKeyAndVisible()
+      defer { window.isHidden = true }
+      window.layoutIfNeeded()
+      return try #require(Self.svgUIView(in: window)).onLinkTap
+    }
+    #expect(try handler(in: SVGView(data: Self.document)) == nil)
+    #expect(try handler(in: VStack { SVGView(data: Self.document) }.onSVGLinkTap { _ in }) != nil)
+  }
+
   @Test("a view takes the size of a frame smaller or larger than its document", arguments: [CGFloat(80), 150, 300])
   func takesFrameSize(side: CGFloat) async throws {
     let size = try await sizeOfSVGUIView(in: SVGView(data: Self.document).frame(width: side, height: side))

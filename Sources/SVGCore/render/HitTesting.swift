@@ -33,11 +33,22 @@ extension RenderTree {
   ///   - point: The point, in the coordinates that the tree is rendered in.
   ///   - tolerance: How far from a shape the point can be, in the same coordinates, which widens the areas.
   package func hits(at point: CGPoint, tolerance: CGFloat = 0) -> [ElementID] {
-    guard let root else { return [] }
+    hitTest(at: point, tolerance: tolerance).elements
+  }
+
+  /// The frontmost shape at a point, with the `<use>` elements that show it, or `nil` if there is none.
+  ///
+  /// - Parameter point: The point, in the coordinates that the tree is rendered in.
+  package func frontmostHit(at point: CGPoint) -> RenderID? {
+    hitTest(at: point, tolerance: 0).frontmost
+  }
+
+  private func hitTest(at point: CGPoint, tolerance: CGFloat) -> HitTest {
     var test = HitTest(point: point, tolerance: max(tolerance, 0))
+    guard let root else { return test }
     let transform = rootTransforms.reversed().reduce(CGAffineTransform.identity) { $0.concatenating($1) }
     test.visit(root, transform: transform)
-    return test.elements
+    return test
   }
 }
 
@@ -46,6 +57,8 @@ private struct HitTest {
   let point: CGPoint
   let tolerance: CGFloat
   private(set) var elements = [ElementID]()
+  /// The first shape at the point, which is the frontmost one.
+  private(set) var frontmost: RenderID?
   private var found = Set<ElementID>()
 
   init(point: CGPoint, tolerance: CGFloat) {
@@ -149,6 +162,7 @@ private struct HitTest {
   /// Adds the element of a shape: the outermost `<use>` element of the shapes in the content of `<use>` elements,
   /// and the element of the others.
   private mutating func add(_ id: RenderID) {
+    if frontmost == nil { frontmost = id }
     let element = id.instance.first { $0.rawValue >= 0 } ?? id.element
     if found.insert(element).inserted {
       elements.append(element)
