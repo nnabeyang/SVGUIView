@@ -1,5 +1,6 @@
 import SVGUIView
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The demonstration of typing text onto a picture, as Markup of the Photos app adds text to photos.
 struct TextDemo: Hashable {}
@@ -17,6 +18,9 @@ struct TextDemo: Hashable {}
 ///
 /// The controls change the fill, the size, the alignment and the outline of the selected text. While a text is
 /// edited, the picture keeps its size, and moves up only where the keyboard would cover the text.
+///
+/// The share menu writes the picture to an SVG file with `writeSVG(to:options:)`: as the document is, or with the circle
+/// that a text follows as a path, since Chrome doesn't draw text on a circle.
 struct TextDemoView: View {
   @State private var model = TextDemoModel()
 
@@ -72,10 +76,51 @@ struct TextDemoView: View {
     .ignoresSafeArea(.keyboard)
     .navigationTitle("Type Text")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu("Share", systemImage: "square.and.arrow.up") {
+          shareLink("SVG File", options: [])
+          shareLink("SVG File with Paths", options: .textShapesAsPaths)
+        }
+      }
+    }
     .onChange(of: model.fill) { model.applyFill() }
     .onChange(of: model.fontSize) { model.applyStyle() }
     .onChange(of: model.anchor) { model.applyStyle() }
     .onChange(of: model.outlined) { model.applyStyle() }
+  }
+
+  private func shareLink(_ title: LocalizedStringKey, options: SVGDocument.WritingOptions) -> some View {
+    ShareLink(
+      item: PictureFile(model: model, options: options),
+      preview: SharePreview("Picture.svg", image: Image(systemName: "photo"))
+    ) {
+      Text(title)
+    }
+  }
+}
+
+/// An SVG file of the picture with its texts, which is written when the share sheet asks for it, not at every change.
+private struct PictureFile: Transferable {
+  let model: TextDemoModel
+  let options: SVGDocument.WritingOptions
+
+  static var transferRepresentation: some TransferRepresentation {
+    FileRepresentation(exportedContentType: .svg) { file in
+      SentTransferredFile(try await file.write())
+    }
+    .suggestedFileName("Picture.svg")
+  }
+
+  /// Writes the document as it is now, and returns the URL of the file. The next file with the same options replaces it.
+  @MainActor
+  private func write() async throws -> URL {
+    guard let document = model.editor?.document else { throw CocoaError(.fileNoSuchFile) }
+    let directory = URL.temporaryDirectory.appending(path: "Picture-\(options.rawValue)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "Picture.svg")
+    try await document.writeSVG(to: url, options: options)
+    return url
   }
 }
 

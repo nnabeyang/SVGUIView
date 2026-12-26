@@ -393,6 +393,24 @@ final class TextEditingUITests: XCTestCase {
     snap("undone")
   }
 
+  @MainActor
+  func testSharingPicture() throws {
+    openDemo()
+    for item in ["SVG File", "SVG File with Paths"] {
+      app.buttons["Share"].firstMatch.tap()
+      let button = app.buttons[item].firstMatch
+      XCTAssertTrue(button.waitForExistence(timeout: 5), item)
+      button.tap()
+      let sheet = app.otherElements["ActivityListView"].firstMatch
+      XCTAssertTrue(sheet.waitForExistence(timeout: 20), "The share sheet shows for \(item).")
+      XCTAssertTrue(sheet.navigationBars["Picture.svg"].waitForExistence(timeout: 5), "The sheet shares the file for \(item).")
+      snap("share sheet of \(item)")
+      // A tap on the picture, below the sheet, closes it.
+      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+      XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The share sheet closes for \(item).")
+    }
+  }
+
   // MARK: - Driving the demo
 
   /// A keyboard of the screen that a test types with.
