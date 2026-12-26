@@ -27,17 +27,17 @@ struct TextDemoView: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack {
-        ColorPicker("Fill", selection: $model.fill, supportsOpacity: false)
+        ColorPicker("Fill", selection: control(\.fill) { model.applyFill() }, supportsOpacity: false)
           .labelsHidden()
-        Stepper("\(model.fontSize)", value: $model.fontSize, in: 8...120, step: 4)
+        Stepper("\(model.fontSize)", value: control(\.fontSize) { model.applyFontSize() }, in: 8...120, step: 4)
           .fixedSize()
-        Picker("Alignment", selection: $model.anchor) {
+        Picker("Alignment", selection: control(\.anchor) { model.applyAnchor() }) {
           Image(systemName: "text.alignleft").tag("start")
           Image(systemName: "text.aligncenter").tag("middle")
           Image(systemName: "text.alignright").tag("end")
         }
         .pickerStyle(.segmented)
-        Toggle("Outline", isOn: $model.outlined)
+        Toggle("Outline", isOn: control(\.outlined) { model.applyOutline() })
           .toggleStyle(.button)
       }
       .padding(.horizontal)
@@ -84,10 +84,19 @@ struct TextDemoView: View {
         }
       }
     }
-    .onChange(of: model.fill) { model.applyFill() }
-    .onChange(of: model.fontSize) { model.applyStyle() }
-    .onChange(of: model.anchor) { model.applyStyle() }
-    .onChange(of: model.outlined) { model.applyStyle() }
+  }
+
+  /// A value of a control, which changes the text only when a person changes the control, not when the control shows the
+  /// style of the text that was selected.
+  private func control<Value>(
+    _ value: ReferenceWritableKeyPath<TextDemoModel, Value>, apply: @escaping () -> Void
+  ) -> Binding<Value> {
+    Binding {
+      model[keyPath: value]
+    } set: {
+      model[keyPath: value] = $0
+      apply()
+    }
   }
 
   private func shareLink(_ title: LocalizedStringKey, options: SVGDocument.WritingOptions) -> some View {
@@ -226,7 +235,8 @@ final class TextDemoModel {
     var green: CGFloat = 0
     var blue: CGFloat = 0
     color.getRed(&red, green: &green, blue: &blue, alpha: nil)
-    return "rgb(\(Int(red * 255)), \(Int(green * 255)), \(Int(blue * 255)))"
+    let values = [red, green, blue].map { String(Int(($0 * 255).rounded())) }
+    return "rgb(\(values.joined(separator: ", ")))"
   }
 
   /// Sets the fill of the selection while a text is edited, or of the selected text otherwise.
@@ -234,7 +244,32 @@ final class TextDemoModel {
     if let editor, editor.editedTextElement != nil {
       editor.setTextAttribute("fill", to: fillValue)
     } else {
-      applyStyle()
+      element?.setAttribute("fill", to: fillValue)
+    }
+  }
+
+  /// Sets the size of the selected text.
+  func applyFontSize() {
+    element?.setAttribute("font-size", to: "\(fontSize)")
+    styleDidChange?()
+  }
+
+  /// Sets the alignment of the selected text.
+  func applyAnchor() {
+    element?.setAttribute("text-anchor", to: anchor)
+    styleDidChange?()
+  }
+
+  /// Outlines the selected text, or removes its outline.
+  func applyOutline() {
+    guard let element else { return }
+    let outline = [("stroke", "black"), ("stroke-width", "4"), ("stroke-linejoin", "round"), ("paint-order", "stroke")]
+    for (name, value) in outline {
+      if outlined {
+        element.style.setProperty(name, to: value)
+      } else {
+        element.style.removeProperty(name)
+      }
     }
   }
 
@@ -258,29 +293,29 @@ final class TextDemoModel {
     }
   }
 
-  /// Sets the style of the controls on the selected text.
-  func applyStyle() {
-    guard let element else { return }
-    element.setAttribute("fill", to: fillValue)
-    element.setAttribute("font-size", to: "\(fontSize)")
-    element.setAttribute("text-anchor", to: anchor)
-    if outlined {
-      element.style.setProperty("stroke", to: "black")
-      element.style.setProperty("stroke-width", to: "4")
-      element.style.setProperty("stroke-linejoin", to: "round")
-      element.style.setProperty("paint-order", to: "stroke")
-    } else {
-      for name in ["stroke", "stroke-width", "stroke-linejoin", "paint-order"] {
-        element.style.removeProperty(name)
-      }
-    }
-    styleDidChange?()
+  /// Gives a text that was added the style of the controls.
+  func applyStyle(to text: SVGDocument.Element) {
+    element = text
+    text.setAttribute("fill", to: fillValue)
+    applyFontSize()
+    applyAnchor()
+    applyOutline()
   }
 
-  /// Shows the style of a text in the controls.
+  /// Shows the style of a text in the controls, which leaves the text as it is.
   func read(_ element: SVGDocument.Element) {
     fontSize = Int(element.attribute("font-size") ?? "") ?? fontSize
     anchor = element.attribute("text-anchor") ?? anchor
+    outlined = element.computedStyle.property("stroke") != "none"
+    // The computed value of a color is such as `rgb(255, 255, 255)`.
+    if let value = element.computedStyle.property("fill"), value.hasPrefix("rgb(") {
+      let numbers = value.dropFirst(4).dropLast().split(separator: ",").compactMap {
+        Double($0.trimmingCharacters(in: .whitespaces))
+      }
+      if numbers.count == 3 {
+        fill = Color(red: numbers[0] / 255, green: numbers[1] / 255, blue: numbers[2] / 255)
+      }
+    }
   }
 }
 
@@ -482,8 +517,13 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
         guard let path = self?.model.element?.textPath else { return "no path" }
         return "\(Int((path.startOffset * 100).rounded()))% \(path.side)"
       })
-    // The UI tests find the text on the path where the picture is.
-    svgView.addSubview(AccessibilityProbe(name: "Picture") { [weak self] in self?.svgView.bounds })
+    // The UI tests find the text on the path where the picture is, and read the document as SVG.
+    svgView.addSubview(
+      AccessibilityProbe(name: "Picture") { [weak self] in
+        self?.svgView.bounds
+      } value: { [weak self] in
+        (self?.svgView.document.svgData()).map { String(decoding: $0, as: UTF8.self) }
+      })
     // The UI tests read the edited characters and the selection, such as `Red cat receive` and `0..<3`, which a change
     // that the keyboard makes, such as an autocorrection, can change.
     svgView.addSubview(
@@ -832,8 +872,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     text.setAttribute("y", to: "\(Int(location.y))")
     try? root.append(text)
     model.registerAdding(text)
+    model.applyStyle(to: text)
     select(text)
-    model.applyStyle()
     text.inlineSize = width
     await svgView.beginTextEditing(of: text)
   }
