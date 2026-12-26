@@ -54,6 +54,32 @@ struct SVGFile: Sendable, CustomTestStringConvertible {
   }
 }
 
+/// A tap on a link of an SVG file of the test suite.
+struct LinkTap: Decodable, Sendable {
+  /// The `href` of the link as written.
+  let href: String
+  /// The times after the tap to render the file at, in milliseconds.
+  let times: [Int]
+}
+
+extension SVGFile {
+  /// The SVG files under `<root>/<components>` of the test suite whose links are tapped, sorted by path, each with the
+  /// taps in order.
+  ///
+  /// The taps come from `link-taps.json` at the top of the test suite, which maps the paths of the files from the top
+  /// to them.
+  static func tapped(root: String = "w3c", in components: String...) -> [(SVGFile, [LinkTap])] {
+    let top = TestSuite.bundle.bundleURL
+    guard let data = try? Data(contentsOf: top.appending(component: "link-taps.json")),
+      let taps = try? JSONDecoder().decode([String: [LinkTap]].self, from: data)
+    else { return [] }
+    let prefix = ([root] + components).joined(separator: "/") + "/"
+    return taps.filter { $0.key.hasPrefix(prefix) }
+      .sorted { $0.key < $1.key }
+      .map { (SVGFile(url: top.appending(path: $0.key)), $0.value) }
+  }
+}
+
 /// The device, OS and language that the reference images are recorded with.
 ///
 /// The language matters because it decides the fallback fonts for text, such as the font for Han characters.
