@@ -157,11 +157,8 @@ struct ResolveContext: GeometryContext {
   /// The path of a `<textPath>` in its direction: its `path` attribute if it has a segment, or the path of the
   /// `<path>` or the basic shape that it references.
   private func unsidedPath(of textPath: SVGTSpanElement) -> PathMeasure? {
-    if let data = textPath.pathData {
-      let measure = PathMeasure(data)
-      if measure.vertexDistances.count > 1 { return measure }
-    }
-    guard let id = textPath.pathID, let shape = base[id] as? any ShapeGeometry else { return nil }
+    if let measure = textPath.ownPath { return measure }
+    guard let shape = base.shape(followedBy: textPath) else { return nil }
     let context = styled(by: shape)
     // Text and images have no path data.
     guard let data = shape.markerPath(in: context) else { return nil }

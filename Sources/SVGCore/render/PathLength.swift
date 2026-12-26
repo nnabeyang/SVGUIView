@@ -27,7 +27,7 @@ extension RenderTreeBuilder {
   }
 
   /// An element of the document, and the context that its lengths are resolved in.
-  private func resolved(_ id: ElementID) -> (element: any SVGElement, context: ResolveContext)? {
+  func resolved(_ id: ElementID) -> (element: any SVGElement, context: ResolveContext)? {
     guard let svg = base.root, let chain = Self.chain(to: id, from: svg), let element = chain.last else { return nil }
     var context = ResolveContext(
       base: base, viewPort: viewPort, scale: scale, viewBox: svg.getViewBox(size: viewPort.size))

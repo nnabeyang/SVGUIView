@@ -68,8 +68,17 @@ public final class SVGDocument {
   /// name that isn't a name of XML, with their descendants. References to
   /// other files, such as the `href` of an `image`, are written as they are,
   /// so a relative one refers to a file next to where the data is saved.
-  public func svgData() -> Data {
-    tree.xmlData()
+  ///
+  /// - Parameter options: What to write differently, such as for browsers
+  ///   that don't draw everything that SVG defines. The document doesn't
+  ///   change.
+  public func svgData(options: WritingOptions = []) -> Data {
+    tree.xmlData(textShapes: textShapes(for: options))
+  }
+
+  /// The basic shapes that are written as `path` elements with the options.
+  private func textShapes(for options: WritingOptions) -> [ElementID: TextShape] {
+    options.contains(.textShapesAsPaths) ? host?.textShapes() ?? [:] : [:]
   }
 
   /// The root `svg` element, or `nil` if the document has no element.
@@ -173,7 +182,7 @@ public final class SVGDocument {
   /// - Parameter localName: The name of the element, such as `rect`. An
   ///   element with a name that SVGUIView doesn't know isn't rendered. An
   ///   element with a name that isn't a name of XML, such as `foo:bar` or
-  ///   `has space`, isn't rendered either, and ``svgData()`` doesn't write it
+  ///   `has space`, isn't rendered either, and ``svgData(options:)`` doesn't write it
   ///   or its descendants, so that the SVG can be read again. Its
   ///   ``Element/localName`` is the name as it's given.
   public func createElement(_ localName: String) -> Element {
@@ -446,8 +455,8 @@ public final class SVGDocument {
     }
   }
 
-  fileprivate func svgData(of id: ElementID) -> Data {
-    tree(containing: id)?.xmlData(of: id) ?? Data()
+  fileprivate func svgData(of id: ElementID, options: WritingOptions) -> Data {
+    tree(containing: id)?.xmlData(of: id, textShapes: textShapes(for: options)) ?? Data()
   }
 
   /// Inserts the elements of SVG data among the children of an element, before one of them or after the last one,
@@ -555,6 +564,9 @@ protocol DocumentHost: AnyObject {
   /// that the text goes and at the time that the view displays, and the distance along it that the text starts at, or
   /// `nil` if the document has no such element or it has no path.
   func textPath(of element: ElementID) -> (measure: PathMeasure, startOffset: Double)?
+  /// The basic shapes of the document with its changes that text follows, with the path data of the same shapes without
+  /// the animations of the document. A shape whose path data depends on the size of a view that has none is left out.
+  func textShapes() -> [ElementID: TextShape]
   /// The characters that text or a span of text of the document with its changes renders, and where each of them is
   /// in the user space of the text, at the time that the view displays, or `nil` if the document has no such element,
   /// it isn't text or a span of text, or the task is cancelled.
@@ -771,7 +783,7 @@ extension SVGDocument.Element {
   ///
   /// ``insert(svgData:before:)`` describes the data.
   ///
-  /// - Parameter svgData: An SVG document, such as one that ``svgData()``
+  /// - Parameter svgData: An SVG document, such as one that ``svgData(options:)``
   ///   writes, or SVG elements.
   /// - Returns: The inserted elements, in order.
   /// - Throws: ``SVGDocument/SVGDataError`` if the data isn't well-formed
@@ -785,7 +797,7 @@ extension SVGDocument.Element {
   /// pasting does, and returns them.
   ///
   /// The data is either an SVG document whose root is an `svg` element, such
-  /// as one that ``svgData()`` writes, whose children are inserted, or SVG
+  /// as one that ``svgData(options:)`` writes, whose children are inserted, or SVG
   /// elements written one after another, such as `<rect/><circle/>`, which
   /// are inserted. The elements don't have to declare the SVG namespace, or
   /// the XLink namespace for an `xlink:href`.
@@ -852,14 +864,18 @@ extension SVGDocument.Element {
   /// and the elements that the element is in, or that it has, aren't written
   /// again.
   ///
-  /// The element is written as ``SVGDocument/svgData()`` writes it: with its
+  /// The element is written as ``SVGDocument/svgData(options:)`` writes it: with its
   /// attributes as written, and in the user space of its parent, without the
   /// transforms of its ancestors. The rules of the style sheets aren't
   /// written, so the values that they give apply only where the same rules
-  /// do. The root element is written as ``SVGDocument/svgData()`` writes the
+  /// do. The root element is written as ``SVGDocument/svgData(options:)`` writes the
   /// document.
-  public func svgData() -> Data {
-    document.svgData(of: id)
+  ///
+  /// - Parameter options: What to write differently. With
+  ///   ``SVGDocument/WritingOptions/textShapesAsPaths``, a basic shape is
+  ///   written as a `path` element if text that's written too follows it.
+  public func svgData(options: SVGDocument.WritingOptions = []) -> Data {
+    document.svgData(of: id, options: options)
   }
 
   /// Removes the element from its parent, with its descendants, as the DOM's

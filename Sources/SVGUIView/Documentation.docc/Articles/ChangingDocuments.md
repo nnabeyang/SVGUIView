@@ -643,7 +643,7 @@ standIn.removeFromSuperlayer()
 
 ### Saving a document
 
-``SVGDocument/svgData()`` writes the document with every change made so far
+``SVGDocument/svgData(options:)`` writes the document with every change made so far
 as SVG, which an app saves to a file or shares, and which a view shows again as
 it shows the document now.
 
@@ -666,7 +666,7 @@ it is, so a relative one refers to a file next to where the document is saved.
 
 ### Copying and pasting elements
 
-``SVGDocument/Element/svgData()`` writes an element and its descendants as an
+``SVGDocument/Element/svgData(options:)`` writes an element and its descendants as an
 SVG document that renders them alone, which an app puts on the pasteboard.
 ``SVGDocument/Element/append(svgData:)`` and
 ``SVGDocument/Element/insert(svgData:before:)`` insert the elements of SVG

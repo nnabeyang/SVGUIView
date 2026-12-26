@@ -237,8 +237,8 @@ Design notes:
 
 ## Writing documents
 
-``SVGDocument/svgData()`` writes the tree as SVG, and
-``SVGDocument/Element/svgData()`` writes an element as a document of its own.
+``SVGDocument/svgData(options:)`` writes the tree as SVG, and
+``SVGDocument/Element/svgData(options:)`` writes an element as a document of its own.
 
 - What's written is what rendering uses, and the namespaces: the elements with
   their attributes as written, in the order of their names, the style sheets,

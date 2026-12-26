@@ -12,10 +12,15 @@ extension DocumentTree {
   /// are written as they are. An element whose name isn't a name of XML Namespaces (`NCName`), which only an element
   /// created with a name such as `foo:bar` or `has space` has, isn't written, and neither are its descendants, so that
   /// the XML is always read again.
-  package func xmlData() -> Data {
+  ///
+  /// - Parameter textShapes: The basic shapes that are written as `<path>` elements, with the path data in place of the
+  ///   attributes of their geometry.
+  package func xmlData(textShapes: [ElementID: TextShape] = [:]) -> Data {
     var xml = #"<?xml version="1.0" encoding="UTF-8"?>"# + "\n"
     if let root {
-      Self.write(root, parentNamespace: nil, isRoot: true, declaresXLink: Self.hasXLinkAttribute(root), into: &xml)
+      Self.write(
+        root, parentNamespace: nil, isRoot: true, declaresXLink: Self.hasXLinkAttribute(root),
+        textShapes: textShapes, into: &xml)
     }
     return Data(xml.utf8)
   }
@@ -32,10 +37,13 @@ extension DocumentTree {
   /// the referenced elements are in document order. The root element of the document is written as ``xmlData()``
   /// writes it, when it's an `svg` element. The attributes are written as ``xmlData()`` writes them, and an element
   /// whose name isn't a name of XML isn't written, as ``xmlData()`` doesn't write it.
-  package func xmlData(of id: ElementID) -> Data? {
+  ///
+  /// - Parameter textShapes: The basic shapes that are written as `<path>` elements where a `<textPath>` that follows
+  ///   them is written too.
+  package func xmlData(of id: ElementID, textShapes: [ElementID: TextShape] = [:]) -> Data? {
     guard let root, let element = cursor(at: id)?.element else { return nil }
     if element === root, root.name == .svg {
-      return xmlData()
+      return xmlData(textShapes: textShapes)
     }
     // The first element of each identifier in document order, which a reference finds.
     var identified = [String: DocumentElement]()
@@ -67,6 +75,11 @@ extension DocumentTree {
       element.children.forEach(collect)
     }
     collect(root)
+    let textShapes = textShapes.filter { shape in
+      shape.value.textPaths.contains { textPath in
+        isElement(textPath, inSubtreeOf: id) || definitions.contains { isElement(textPath, inSubtreeOf: $0.id) }
+      }
+    }
     var xml = #"<?xml version="1.0" encoding="UTF-8"?>"# + "\n"
     xml += #"<svg xmlns=""# + Self.svgNamespace + #"""#
     if Self.hasXLinkAttribute(element) || definitions.contains(where: Self.hasXLinkAttribute) {
@@ -82,11 +95,11 @@ extension DocumentTree {
     if !definitions.isEmpty {
       xml += "<defs>"
       for definition in definitions {
-        Self.write(definition, parentNamespace: Self.svgNamespace, isRoot: false, into: &xml)
+        Self.write(definition, parentNamespace: Self.svgNamespace, isRoot: false, textShapes: textShapes, into: &xml)
       }
       xml += "</defs>"
     }
-    Self.write(element, parentNamespace: Self.svgNamespace, isRoot: false, into: &xml)
+    Self.write(element, parentNamespace: Self.svgNamespace, isRoot: false, textShapes: textShapes, into: &xml)
     xml += "</svg>"
     return Data(xml.utf8)
   }
@@ -140,19 +153,26 @@ extension DocumentTree {
 
   private static func write(
     _ element: DocumentElement, parentNamespace: String?, isRoot: Bool, declaresXLink: Bool = false,
-    into xml: inout String
+    textShapes: [ElementID: TextShape], into xml: inout String
   ) {
     // A name that isn't a name of XML would make the XML unreadable.
     guard AttributeName.isNCName(Substring(element.localName)) else { return }
     let namespace = element.namespace ?? svgNamespace
-    xml += "<" + element.localName
+    var localName = element.localName
+    var attributes = element.writtenAttributes
+    if let shape = textShapes[element.id], let replaced = element.name.shapeAttributes {
+      localName = "path"
+      attributes = attributes.filter { !replaced.contains($0.key) }
+      attributes["d"] = shape.pathData
+    }
+    xml += "<" + localName
     if isRoot || namespace != (parentNamespace ?? svgNamespace) {
       xml += #" xmlns=""# + escapedAttribute(namespace) + #"""#
     }
     if declaresXLink {
       xml += #" xmlns:xlink="http://www.w3.org/1999/xlink""#
     }
-    for (name, value) in element.writtenAttributes.sorted(by: { $0.key < $1.key }) {
+    for (name, value) in attributes.sorted(by: { $0.key < $1.key }) {
       xml += " " + name + #"=""# + escapedAttribute(value) + #"""#
     }
     guard !element.children.isEmpty || element.texts.contains(where: { !$0.isEmpty }) else {
@@ -162,10 +182,10 @@ extension DocumentTree {
     xml += ">"
     for (index, child) in element.children.enumerated() {
       xml += escapedText(element.texts[index])
-      write(child, parentNamespace: namespace, isRoot: false, into: &xml)
+      write(child, parentNamespace: namespace, isRoot: false, textShapes: textShapes, into: &xml)
     }
     xml += escapedText(element.texts[element.children.count])
-    xml += "</" + element.localName + ">"
+    xml += "</" + localName + ">"
   }
 
   /// The value of an attribute, with the characters that would end it or that XML normalizes escaped.
