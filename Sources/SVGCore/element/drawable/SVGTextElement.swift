@@ -478,67 +478,135 @@ final class SVGTextElement: ShapeGeometry {
       }
       embeddings.append(levels)
     }
+    // The features of the fonts, which few elements set.
+    let variants = owners.map(\.style.fontVariants)
+    let hasVariants = variants.contains { $0 != .initial }
     var characterOfIndex = [Int]()
     var kerns = [CGFloat](repeating: 0, count: characters.count)
-    CFAttributedStringBeginEditing(text)
-    for (index, character) in characters.enumerated() {
-      guard let font = fonts[character.owner] else { continue }
-      // A combining mark that starts an element, which splits a grapheme between elements, is a glyph of its own, as
-      // Chrome and Firefox draw it, instead of joining the glyph of the character before it in the other element. A
-      // zero width space before the mark keeps Core Text from composing them, and belongs to the mark.
-      let splits = TextLayout.isSplitMark(index, in: characters)
-      let string = (splits ? "\u{200B}" : "") + String(character.character)
-      let location = characterOfIndex.count
-      let length = string.utf16.count
-      CFAttributedStringReplaceString(text, CFRange(location: location, length: 0), string as CFString)
-      characterOfIndex += Array(repeating: index, count: length)
-      var attributes: [CFString: Any] = [kCTFontAttributeName: font]
-      // The vertical forms of a font turn Latin letters, so only the characters that stand upright in mixed text
-      // take them.
-      if uprights.indices.contains(index) && uprights[index] && Self.isEastAsian(character.character) {
-        attributes[kCTVerticalFormsAttributeName] = true
+    /// Sets the text to the characters, each in the font of its element, or in its shape.
+    func setText(shapes: [CharacterShape?]? = nil) {
+      CFAttributedStringBeginEditing(text)
+      CFAttributedStringReplaceString(text, CFRange(location: 0, length: characterOfIndex.count), "" as CFString)
+      characterOfIndex.removeAll(keepingCapacity: true)
+      for (index, character) in characters.enumerated() {
+        guard let elementFont = fonts[character.owner] else { continue }
+        let shape = shapes?[index]
+        let font = shape?.font ?? elementFont
+        // A combining mark that starts an element, which splits a grapheme between elements, is a glyph of its own, as
+        // Chrome and Firefox draw it, instead of joining the glyph of the character before it in the other element. A
+        // zero width space before the mark keeps Core Text from composing them, and belongs to the mark.
+        let splits = TextLayout.isSplitMark(index, in: characters)
+        let string = (splits ? "\u{200B}" : "") + (shape?.text ?? String(character.character))
+        let location = characterOfIndex.count
+        let length = string.utf16.count
+        CFAttributedStringReplaceString(text, CFRange(location: location, length: 0), string as CFString)
+        characterOfIndex += Array(repeating: index, count: length)
+        var attributes: [CFString: Any] = [kCTFontAttributeName: font]
+        // The vertical forms of a font turn Latin letters, so only the characters that stand upright in mixed text
+        // take them.
+        if uprights.indices.contains(index) && uprights[index] && Self.isEastAsian(character.character) {
+          attributes[kCTVerticalFormsAttributeName] = true
+        }
+        if !embeddings[character.owner].isEmpty {
+          attributes[kCTWritingDirectionAttributeName] = embeddings[character.owner]
+        }
+        // The language chooses the glyphs of the language in a font, such as the forms of Han characters.
+        if let language = languages[character.owner] {
+          attributes[kCTLanguageAttributeName] = language
+        }
+        // A kern of 0 turns the kerning of the font off, so text without spacings has no kern. word-spacing applies to
+        // the spaces that separate words.
+        let (letter, word) = spacings[character.owner]
+        let isCursive = Self.isCursive(character.character)
+        let kern =
+          (isCursive ? 0 : letter)
+          + (character.character == " " || character.character == "\u{A0}" ? word : 0)
+        let isKerned = !hasVariants || variants[character.owner].isKerned
+        if kern != 0 {
+          attributes[isKerned ? kCTKernAttributeName : kCTTrackingAttributeName] = kern
+          kerns[index] = kern
+        }
+        if !isKerned { attributes[kCTKernAttributeName] = 0 }
+        // Letters that are spaced aren't joined by ligatures, unless `font-feature-settings` turns them on.
+        if letter != 0, !isCursive, !hasVariants || !variants[character.owner].setsLigatures {
+          attributes[kCTLigatureAttributeName] = 0
+        }
+        // Characters added to the string take the attributes of the character before them, which are replaced.
+        CFAttributedStringSetAttributes(
+          text, CFRange(location: location, length: length), attributes as CFDictionary, true)
+        if splits {
+          // The space adds no spacing of its own.
+          CFAttributedStringRemoveAttribute(text, CFRange(location: location, length: 1), kCTKernAttributeName)
+          CFAttributedStringRemoveAttribute(text, CFRange(location: location, length: 1), kCTTrackingAttributeName)
+        } else if shape?.isSmallCapital == true, kern != 0, length > 1 {
+          // A letter whose capital is more letters, such as SS for ß, is spaced once, after them.
+          let start = CFRange(location: location, length: length - 1)
+          CFAttributedStringRemoveAttribute(text, start, isKerned ? kCTKernAttributeName : kCTTrackingAttributeName)
+        }
       }
-      if !embeddings[character.owner].isEmpty {
-        attributes[kCTWritingDirectionAttributeName] = embeddings[character.owner]
+      var direction = owners[0].style.direction == .rtl ? CTWritingDirection.rightToLeft : .leftToRight
+      let paragraph = withUnsafeBytes(of: &direction) { bytes in
+        var setting = CTParagraphStyleSetting(
+          spec: .baseWritingDirection, valueSize: MemoryLayout<CTWritingDirection>.size, value: bytes.baseAddress!)
+        return CTParagraphStyleCreate(&setting, 1)
       }
-      // The language chooses the glyphs of the language in a font, such as the forms of Han characters.
-      if let language = languages[character.owner] {
-        attributes[kCTLanguageAttributeName] = language
-      }
-      // A kern of 0 turns the kerning of the font off, so text without spacings has no kern. word-spacing applies to
-      // the spaces that separate words.
-      let (letter, word) = spacings[character.owner]
-      let isCursive = Self.isCursive(character.character)
-      let kern =
-        (isCursive ? 0 : letter)
-        + (character.character == " " || character.character == "\u{A0}" ? word : 0)
-      if kern != 0 {
-        attributes[kCTKernAttributeName] = kern
-        kerns[index] = kern
-      }
-      // Letters that are spaced aren't joined by ligatures.
-      if letter != 0, !isCursive { attributes[kCTLigatureAttributeName] = 0 }
-      // Characters added to the string take the attributes of the character before them, which are replaced.
-      CFAttributedStringSetAttributes(
-        text, CFRange(location: location, length: length), attributes as CFDictionary, true)
-      if splits {
-        // The space adds no spacing of its own.
-        CFAttributedStringRemoveAttribute(text, CFRange(location: location, length: 1), kCTKernAttributeName)
-      }
+      CFAttributedStringSetAttribute(
+        text, CFRange(location: 0, length: characterOfIndex.count), kCTParagraphStyleAttributeName, paragraph)
+      CFAttributedStringEndEditing(text)
     }
-    var direction = owners[0].style.direction == .rtl ? CTWritingDirection.rightToLeft : .leftToRight
-    let paragraph = withUnsafeBytes(of: &direction) { bytes in
-      var setting = CTParagraphStyleSetting(
-        spec: .baseWritingDirection, valueSize: MemoryLayout<CTWritingDirection>.size, value: bytes.baseAddress!)
-      return CTParagraphStyleCreate(&setting, 1)
-    }
-    CFAttributedStringSetAttribute(
-      text, CFRange(location: 0, length: characterOfIndex.count), kCTParagraphStyleAttributeName, paragraph)
-    CFAttributedStringEndEditing(text)
+    setText()
     guard !characterOfIndex.isEmpty else { return nil }
+    var line = CTLineCreateWithAttributedString(text)
+    var smallCapitals = Set<Int>()
+    var movesGlyphs = false
+    if hasVariants {
+      let features = owners.indices.map { owner in
+        variants[owner].features(isSpaced: spacings[owner].letter != 0, isVertical: !uprights.isEmpty)
+      }
+      if let shapes = shapes(
+        of: characters, in: line, characterOfIndex: characterOfIndex, variants: variants, features: features,
+        languages: languages)
+      {
+        setText(shapes: shapes)
+        line = CTLineCreateWithAttributedString(text)
+        smallCapitals = Set(shapes.indices.filter { shapes[$0]?.isSmallCapital == true })
+        movesGlyphs = features.contains { features in
+          FontVariants.placingTags.contains { features[$0] ?? 0 > 0 }
+        }
+      }
+    }
     return TextLine(
-      line: CTLineCreateWithAttributedString(text), characters: characterOfIndex, spacings: kerns,
-      syntheses: fontsAndSyntheses.map { $0?.synthesis })
+      line: line, characters: characterOfIndex, spacings: kerns, syntheses: fontsAndSyntheses.map { $0?.synthesis },
+      smallCapitals: smallCapitals, movesGlyphs: movesGlyphs)
+  }
+
+  /// How the characters whose elements set features of fonts are drawn, or `nil` if none of them do.
+  ///
+  /// Core Text doesn't carry the features of a font over to the fonts that it finds for the characters that the font has
+  /// no glyphs for, such as Japanese in Helvetica. So the features are set in the fonts of the line that it made.
+  private static func shapes(
+    of characters: [TextCharacter], in line: CTLine, characterOfIndex: [Int], variants: [FontVariants],
+    features: [[String: Int]], languages: [String?]
+  ) -> [CharacterShape?]? {
+    var shapes: [CharacterShape?]?
+    for run in TextLayout.fontRanges(of: line) {
+      var members = [Int: [Int]]()
+      for index in run.range {
+        let character = characterOfIndex[index]
+        let owner = characters[character].owner
+        guard !features[owner].isEmpty || variants[owner].caps != .normal, members[owner]?.last != character else { continue }
+        members[owner, default: []].append(character)
+      }
+      for (owner, members) in members {
+        let found = variants[owner].shapes(
+          of: members.map { characters[$0].character }, in: run.font, features: features[owner],
+          language: languages[owner])
+        var all = shapes ?? [CharacterShape?](repeating: nil, count: characters.count)
+        for (character, shape) in zip(members, found) { all[character] = shape }
+        shapes = all
+      }
+    }
+    return shapes
   }
 
   /// Whether a character stands upright in vertical text, by the `text-orientation` of its element, or by its
@@ -554,7 +622,7 @@ final class SVGTextElement: ShapeGeometry {
 
   /// Whether a character is of the scripts and the symbols of East Asia, whose Vertical_Orientation of Unicode is
   /// mostly U, Tu or Tr.
-  private static func isEastAsian(_ character: Character) -> Bool {
+  static func isEastAsian(_ character: Character) -> Bool {
     guard let scalar = character.unicodeScalars.first?.value else { return false }
     let ranges: [ClosedRange<UInt32>] = [
       0x1100...0x11FF, 0x2E80...0x2FFF, 0x3000...0x303F, 0x3040...0x30FF, 0x3100...0x318F, 0x3190...0x31FF,

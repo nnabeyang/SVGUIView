@@ -36,6 +36,10 @@ struct SMILEffect: Sendable {
     if name == TextDecorationShorthand.name {
       return animation.kind == .animate || animation.kind == .set ? .textDecorationLine : nil
     }
+    // So is `font-variant`, and an animation of it changes its capitals, which are the values that it had in SVG 1.1.
+    if name == FontVariantShorthand.name {
+      return animation.kind == .animate || animation.kind == .set ? .fontVariantCaps : nil
+    }
     guard let id = PropertyID(rawValue: name), id.isAnimatable else { return nil }
     switch animation.kind {
     case .animateTransform:

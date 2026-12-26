@@ -46,6 +46,9 @@ extension ComputedStyle {
     if name == FontSynthesisShorthand.name {
       return fontSynthesisText
     }
+    if name == FontVariantShorthand.name {
+      return fontVariantText
+    }
     return PropertyID(rawValue: name).map(serializedValue)
   }
 
@@ -57,6 +60,14 @@ extension ComputedStyle {
     case .fontStyle: CSSText.fontStyle(fontStyle)
     case .fontSynthesisWeight: fontSynthesisWeight.rawValue
     case .fontSynthesisStyle: fontSynthesisStyle.rawValue
+    case .fontSynthesisSmallCaps: fontVariants.synthesisSmallCaps.rawValue
+    case .fontKerning: fontVariants.kerning.rawValue
+    case .fontVariantLigatures: CSSText.fontVariant(fontVariants.ligatures)
+    case .fontVariantCaps: fontVariants.caps.rawValue
+    case .fontVariantNumeric: CSSText.fontVariant(fontVariants.numeric)
+    case .fontVariantEastAsian: CSSText.fontVariant(fontVariants.eastAsian)
+    case .fontVariantPosition: fontVariants.position.rawValue
+    case .fontFeatureSettings: CSSText.fontFeatureSettings(fontVariants.settings)
     case .writingMode: writingMode.rawValue
     case .color: colorMissing.map(CSSText.color) ?? CSSText.color(color)
     case .fill: paintText(fill)
@@ -173,7 +184,22 @@ extension ComputedStyle {
     case .obliqueOnly: parts.append("oblique-only")
     case .none: break
     }
+    if fontVariants.synthesisSmallCaps == .auto { parts.append("small-caps") }
     return parts.isEmpty ? "none" : parts.joined(separator: " ")
+  }
+
+  /// The shorthand `font-variant`: the values of its longhands that aren't `normal`, or an empty string if it can't have
+  /// them, since `none` comes alone.
+  private var fontVariantText: String {
+    let variants = fontVariants
+    var parts = [String]()
+    if !variants.ligatures.isEmpty { parts.append(CSSText.fontVariant(variants.ligatures)) }
+    if variants.caps != .normal { parts.append(variants.caps.rawValue) }
+    if !variants.numeric.isEmpty { parts.append(CSSText.fontVariant(variants.numeric)) }
+    if !variants.eastAsian.isEmpty { parts.append(CSSText.fontVariant(variants.eastAsian)) }
+    if variants.position != .normal { parts.append(variants.position.rawValue) }
+    if variants.ligatures == [.noLigatures], parts.count > 1 { return "" }
+    return parts.isEmpty ? "normal" : parts.joined(separator: " ")
   }
 
   /// A color with `currentcolor` resolved, and with its missing components, as browsers give it.
@@ -526,6 +552,19 @@ enum CSSText {
     case .bold, .bolder: "700"
     case .number(let value): number(value)
     }
+  }
+
+  static func fontVariant(_ keywords: [FontVariantKeyword]) -> String {
+    keywords.isEmpty ? "normal" : keywords.map(\.rawValue).joined(separator: " ")
+  }
+
+  /// The settings of `font-feature-settings`, without the value 1, as browsers write them.
+  static func fontFeatureSettings(_ settings: [FontFeatureSetting]) -> String {
+    guard !settings.isEmpty else { return "normal" }
+    return settings.map { setting in
+      let tag = setting.tag.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+      return "\"\(tag)\"" + (setting.value == 1 ? "" : " \(setting.value)")
+    }.joined(separator: ", ")
   }
 
   static func fontStyle(_ style: FontStyle) -> String {

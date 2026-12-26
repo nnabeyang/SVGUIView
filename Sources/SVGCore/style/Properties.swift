@@ -286,6 +286,124 @@ enum FontSynthesisStyleProperty: StyleProperty {
   }
 }
 
+/// A property that chooses glyphs by the features of fonts. Its values are kept apart from the ones that most elements
+/// have, and only `font-variant`, the shorthand of some of them, is a presentation attribute.
+protocol FontVariantProperty: StyleProperty {}
+
+extension FontVariantProperty {
+  static var isInherited: Bool { true }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  /// Most elements and their parents have none of the values.
+  static func inherit(in resolver: inout StyleResolver) {
+    guard resolver.style.hasRareValues || resolver.parent.hasRareValues else { return }
+    resolver.style[keyPath: computed] = resolver.parent[keyPath: computed]
+  }
+}
+
+extension FontVariantProperty where Specified: RawRepresentable & CaseIterable, Specified.RawValue == String {
+  static func parse(_ text: String, origin: DeclarationOrigin) -> Specified? {
+    keyword(text, origin: origin)
+  }
+}
+
+/// `font-synthesis-small-caps`, whether small capitals are synthesized for a font without them.
+enum FontSynthesisSmallCapsProperty: FontVariantProperty {
+  static let id = PropertyID.fontSynthesisSmallCaps
+  static let initial = FontSynthesisSmallCaps.auto
+  static var computed: WritableKeyPath<ComputedStyle, FontSynthesisSmallCaps> & Sendable { \.fontVariants.synthesisSmallCaps }
+}
+
+enum FontKerningProperty: FontVariantProperty {
+  static let id = PropertyID.fontKerning
+  static let initial = FontKerning.auto
+  static var computed: WritableKeyPath<ComputedStyle, FontKerning> & Sendable { \.fontVariants.kerning }
+}
+
+enum FontVariantLigaturesProperty: FontVariantProperty {
+  static let id = PropertyID.fontVariantLigatures
+  static let initial: [FontVariantKeyword] = []
+  static var computed: WritableKeyPath<ComputedStyle, [FontVariantKeyword]> & Sendable { \.fontVariants.ligatures }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> [FontVariantKeyword]? {
+    FontVariantKeyword.value(of: text.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }, property: .ligatures)
+  }
+}
+
+enum FontVariantCapsProperty: FontVariantProperty {
+  static let id = PropertyID.fontVariantCaps
+  static let initial = FontVariantCaps.normal
+  static var computed: WritableKeyPath<ComputedStyle, FontVariantCaps> & Sendable { \.fontVariants.caps }
+}
+
+enum FontVariantNumericProperty: FontVariantProperty {
+  static let id = PropertyID.fontVariantNumeric
+  static let initial: [FontVariantKeyword] = []
+  static var computed: WritableKeyPath<ComputedStyle, [FontVariantKeyword]> & Sendable { \.fontVariants.numeric }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> [FontVariantKeyword]? {
+    FontVariantKeyword.value(of: text.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }, property: .numeric)
+  }
+}
+
+enum FontVariantEastAsianProperty: FontVariantProperty {
+  static let id = PropertyID.fontVariantEastAsian
+  static let initial: [FontVariantKeyword] = []
+  static var computed: WritableKeyPath<ComputedStyle, [FontVariantKeyword]> & Sendable { \.fontVariants.eastAsian }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> [FontVariantKeyword]? {
+    FontVariantKeyword.value(of: text.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }, property: .eastAsian)
+  }
+}
+
+enum FontVariantPositionProperty: FontVariantProperty {
+  static let id = PropertyID.fontVariantPosition
+  static let initial = FontVariantPosition.normal
+  static var computed: WritableKeyPath<ComputedStyle, FontVariantPosition> & Sendable { \.fontVariants.position }
+}
+
+/// `font-feature-settings`, OpenType tags with their values.
+enum FontFeatureSettingsProperty: FontVariantProperty {
+  static let id = PropertyID.fontFeatureSettings
+  static let initial: [FontFeatureSetting] = []
+  static var computed: WritableKeyPath<ComputedStyle, [FontFeatureSetting]> & Sendable { \.fontVariants.settings }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> [FontFeatureSetting]? {
+    var input = _CSSParser.Parser(input: ParserInput(input: text))
+    return parse(css: &input)
+  }
+
+  static func parse(css input: inout _CSSParser.Parser) -> [FontFeatureSetting]? {
+    let isNormal = attempt(&input) { input -> Bool? in
+      guard case .success(.ident(let name)) = input.next(), name.lowercased() == "normal" else { return nil }
+      return input.isExhausted() ? true : nil
+    }
+    if isNormal != nil { return [] }
+    var values = [String: Int]()
+    repeat {
+      guard case .success(.quotedString(let tag)) = input.next(), tag.unicodeScalars.count == 4,
+        tag.unicodeScalars.allSatisfy({ (0x20...0x7E).contains($0.value) })
+      else { return nil }
+      // The last value of a tag is the one that it has.
+      values[tag] = attempt(&input, value) ?? 1
+    } while input.tryParse({ $0.expectComma() }).isSuccess
+    guard input.isExhausted() else { return nil }
+    return values.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }.map(FontFeatureSetting.init)
+  }
+
+  private static func value(_ input: inout _CSSParser.Parser) -> Int? {
+    switch input.next() {
+    case .success(.number(let number)): number.intValue.flatMap { $0 >= 0 ? Int($0) : nil }
+    case .success(.ident(let name)) where name.lowercased() == "on": 1
+    case .success(.ident(let name)) where name.lowercased() == "off": 0
+    default: nil
+    }
+  }
+}
+
 enum WritingModeProperty: StyleProperty {
   static let id = PropertyID.writingMode
   static let isInherited = true
@@ -1412,6 +1530,7 @@ enum FontShorthand {
 
   static var longhands: [any StyleProperty.Type] {
     [FontStyleProperty.self, FontWeightProperty.self, FontSizeProperty.self, FontFamilyProperty.self]
+      + FontVariantShorthand.longhands + [FontKerningProperty.self, FontFeatureSettingsProperty.self]
   }
 
   private static let systemFonts: Set<String> = [
@@ -1436,7 +1555,7 @@ enum FontShorthand {
       return input.isExhausted() ? true : nil
     }
     if isSystemFont != nil {
-      return declarations(style: .normal, weight: .normal, size: .medium, family: "system-ui")
+      return declarations(style: .normal, caps: .normal, weight: .normal, size: .medium, family: "system-ui")
     }
     var prefix = Prefix()
     while prefix.read(&input) {}
@@ -1446,19 +1565,25 @@ enum FontShorthand {
     }
     guard let family = family(&input) else { return nil }
     return declarations(
-      style: prefix.style ?? .normal, weight: prefix.weight ?? .normal, size: size, family: family)
+      style: prefix.style ?? .normal, caps: prefix.hasVariant ? .smallCaps : .normal, weight: prefix.weight ?? .normal,
+      size: size, family: family)
   }
 
   private static func declarations(
-    style: FontStyle, weight: SVGUIFont.Weight, size: SVGUIFont.Size, family: String
+    style: FontStyle, caps: FontVariantCaps, weight: SVGUIFont.Weight, size: SVGUIFont.Size, family: String
   ) -> [PropertyDeclaration] {
-    [
+    // The shorthand sets the other properties of glyphs to their initial values too.
+    keywordDeclarations(.initial, of: longhands.filter { !Self.values.contains($0.id) }) + [
       PropertyDeclaration(FontStyleProperty.self, .value(style)),
       PropertyDeclaration(FontWeightProperty.self, .value(weight)),
       PropertyDeclaration(FontSizeProperty.self, .value(size)),
       PropertyDeclaration(FontFamilyProperty.self, .value(family)),
+      PropertyDeclaration(FontVariantCapsProperty.self, .value(caps)),
     ]
   }
+
+  /// The longhands that the shorthand has values for.
+  private static let values: Set<PropertyID> = [.fontStyle, .fontWeight, .fontSize, .fontFamily, .fontVariantCaps]
 
   /// The style, the variant, the weight and the width before the size, which come in any order, each at most once.
   /// `normal` is one of them that hasn't come yet.
@@ -1567,12 +1692,12 @@ enum FontShorthand {
 /// The shorthand `font-synthesis`, which lists what is synthesized for the faces that a font doesn't have. It's a
 /// property of CSS only, and the shorthand `font` doesn't reset it, as CSS Fonts 4 says.
 ///
-/// `small-caps` and `position` are read but not kept, since SVGUIView doesn't have the properties that use them.
+/// `position` is read but not kept, since SVGUIView doesn't synthesize the glyphs of `font-variant-position`.
 enum FontSynthesisShorthand {
   static let name = "font-synthesis"
 
   static var longhands: [any StyleProperty.Type] {
-    [FontSynthesisWeightProperty.self, FontSynthesisStyleProperty.self]
+    [FontSynthesisWeightProperty.self, FontSynthesisStyleProperty.self, FontSynthesisSmallCapsProperty.self]
   }
 
   /// The declarations of the longhands, or `nil` if the value is invalid.
@@ -1596,6 +1721,82 @@ enum FontSynthesisShorthand {
     return [
       PropertyDeclaration(FontSynthesisWeightProperty.self, .value(values.contains("weight") ? .auto : .none)),
       PropertyDeclaration(FontSynthesisStyleProperty.self, .value(style)),
+      PropertyDeclaration(FontSynthesisSmallCapsProperty.self, .value(values.contains("small-caps") ? .auto : .none)),
+    ]
+  }
+}
+
+/// The shorthand `font-variant`, whose values choose glyphs by the features of fonts. SVG 2 makes it a presentation
+/// attribute, which takes the values that style sheets do.
+///
+/// The values of `font-variant-alternates` and `font-variant-emoji` aren't supported, and make the shorthand invalid.
+enum FontVariantShorthand {
+  static let name = "font-variant"
+
+  static var longhands: [any StyleProperty.Type] {
+    [
+      FontVariantLigaturesProperty.self, FontVariantCapsProperty.self, FontVariantNumericProperty.self,
+      FontVariantEastAsianProperty.self, FontVariantPositionProperty.self,
+    ]
+  }
+
+  /// The declarations of the longhands, or `nil` if the value is invalid.
+  static func declarations(css input: inout _CSSParser.Parser) -> [PropertyDeclaration]? {
+    if let keyword = wideKeyword(&input) {
+      return keywordDeclarations(keyword, of: longhands)
+    }
+    var names = [String]()
+    while !input.isExhausted() {
+      guard case .success(.ident(let name)) = input.next() else { return nil }
+      names.append(name.lowercased())
+    }
+    return declarations(names)
+  }
+
+  /// The declarations of the longhands of the presentation attribute, or `nil` if the value is invalid.
+  static func declarations(attribute text: String) -> [PropertyDeclaration]? {
+    if keyword(text) == "inherit" {
+      return keywordDeclarations(.inherit, of: longhands)
+    }
+    if containsVariable(text) {
+      let value = UnparsedValue(text: text, shorthand: name)
+      return longhands.map { PropertyDeclaration($0.id, unparsed: value) }
+    }
+    return declarations(text.split(whereSeparator: \.isWhitespace).map { $0.lowercased() })
+  }
+
+  /// The longhands of the values, which come in any order, each at most once. `normal` and `none` come alone.
+  private static func declarations(_ names: [String]) -> [PropertyDeclaration]? {
+    var caps: FontVariantCaps?
+    var position: FontVariantPosition?
+    var keywords = [FontVariantKeyword]()
+    if names != ["normal"] {
+      for name in names {
+        if name == "normal" {
+          return nil
+        } else if let value = FontVariantCaps(rawValue: name), caps == nil {
+          caps = value
+        } else if let value = FontVariantPosition(rawValue: name), position == nil {
+          position = value
+        } else if let value = FontVariantKeyword(rawValue: name), value != .noLigatures || names.count == 1,
+          !keywords.contains(where: { $0.group == value.group })
+        {
+          keywords.append(value)
+        } else {
+          return nil
+        }
+      }
+      guard !names.isEmpty else { return nil }
+    }
+    func values(_ property: FontVariantKeyword.Property) -> [FontVariantKeyword] {
+      FontVariantKeyword.sorted(keywords.filter { $0.property == property })
+    }
+    return [
+      PropertyDeclaration(FontVariantLigaturesProperty.self, .value(values(.ligatures))),
+      PropertyDeclaration(FontVariantCapsProperty.self, .value(caps ?? .normal)),
+      PropertyDeclaration(FontVariantNumericProperty.self, .value(values(.numeric))),
+      PropertyDeclaration(FontVariantEastAsianProperty.self, .value(values(.eastAsian))),
+      PropertyDeclaration(FontVariantPositionProperty.self, .value(position ?? .normal)),
     ]
   }
 }
