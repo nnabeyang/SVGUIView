@@ -508,13 +508,16 @@ final class SVGTextElement: ShapeGeometry {
       // A kern of 0 turns the kerning of the font off, so text without spacings has no kern. word-spacing applies to
       // the spaces that separate words.
       let (letter, word) = spacings[character.owner]
+      let isCursive = Self.isCursive(character.character)
       let kern =
-        (Self.isCursive(character.character) ? 0 : letter)
+        (isCursive ? 0 : letter)
         + (character.character == " " || character.character == "\u{A0}" ? word : 0)
       if kern != 0 {
         attributes[kCTKernAttributeName] = kern
         kerns[index] = kern
       }
+      // Letters that are spaced aren't joined by ligatures.
+      if letter != 0, !isCursive { attributes[kCTLigatureAttributeName] = 0 }
       // Characters added to the string take the attributes of the character before them, which are replaced.
       CFAttributedStringSetAttributes(
         text, CFRange(location: location, length: length), attributes as CFDictionary, true)
