@@ -372,7 +372,7 @@ Design notes:
 
 - `.play` is the default. What is safe works without being asked for, and
   only what can do harm, such as opening an external link, waits until an app
-  turns it on. Playing animations does no harm, and Reduce Motion still holds
+  turns it on, as <doc:RespondingToLinks> describes. Playing animations does no harm, and Reduce Motion still holds
   them at time zero unless
   ``SVGUIViewConfiguration/playsWithReduceMotion`` is `true`.
 - With `.none`, a document that contains animations is drawn as it looks at time
