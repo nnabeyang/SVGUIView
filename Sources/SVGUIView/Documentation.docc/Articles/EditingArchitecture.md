@@ -237,8 +237,10 @@ Design notes:
 
 ## Writing documents
 
-``SVGDocument/svgData()`` writes the tree as SVG, and
-``SVGDocument/Element/svgData()`` writes an element as a document of its own.
+``SVGDocument/svgData(options:)`` writes the tree as SVG, and
+``SVGDocument/Element/svgData(options:)`` writes an element as a document of its
+own. ``SVGDocument/writeSVG(to:options:)`` and
+``SVGDocument/Element/writeSVG(to:options:)`` write the same to a file.
 
 - What's written is what rendering uses, and the namespaces: the elements with
   their attributes as written, in the order of their names, the style sheets,
@@ -250,9 +252,17 @@ Design notes:
   gradient of its fill or the content of a `<use>`, in a `<defs>` element,
   so that it renders the same in another document. The identifiers stay as
   they are, as the DOM keeps them.
+- With ``SVGDocument/WritingOptions/textShapesAsPaths``, the basic shapes that
+  text follows are written as `<path>` elements, for Chrome. The path data is
+  the one that the text is laid out along, from the values without animations.
 
 Design notes:
 
+- The same code writes the data and the file, as UTF-8 into a buffer. The buffer
+  is the data, or goes to the file each time that it's full, so the size of the
+  document doesn't matter to the memory that writing a file takes.
+- The tree is a value, so a file is written off the main actor from the tree at
+  the time of the call, while the document changes.
 - A written document, read again, renders as the document that was written.
   This was checked by writing every document of the test suite, reading it
   again and comparing the renderings, and the tests of the package check the

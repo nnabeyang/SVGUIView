@@ -1513,6 +1513,20 @@ extension SVGUIView: DocumentHost {
     measuringBuilder().textPath(of: element)
   }
 
+  func textShapes() -> [ElementID: TextShape] {
+    applyDocumentChanges()
+    func shapes(in size: CGSize) -> [ElementID: TextShape] {
+      RenderTreeBuilder(
+        base: baseContext, viewPort: CGRect(origin: .zero, size: size), scale: displayScale,
+        resources: resourceLoader
+      ).textShapes()
+    }
+    guard bounds.isEmpty else { return shapes(in: bounds.size) }
+    // Only the shapes that are the same in views of different sizes are known before the view has a size.
+    let others = shapes(in: CGSize(width: 200, height: 300))
+    return shapes(in: CGSize(width: 100, height: 70)).filter { others[$0.key] == $0.value }
+  }
+
   /// The builder that measures the document with its changes at the time that the view displays.
   private func measuringBuilder() -> RenderTreeBuilder {
     applyDocumentChanges()

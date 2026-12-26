@@ -38,6 +38,13 @@ final class SVGTSpanElement: SVGDrawableElement {
     base.attributes["path"].map(PathData.init)
   }
 
+  /// The path of the `path` attribute of a `<textPath>`, or `nil` if the attribute has no segment, so that the element
+  /// follows the shape that it references.
+  var ownPath: PathMeasure? {
+    guard let measure = pathData.map({ PathMeasure($0) }), measure.vertexDistances.count > 1 else { return nil }
+    return measure
+  }
+
   /// Whether a `<textPath>` places its characters on the right side of its path, which reverses the path.
   var isOnRightSide: Bool {
     base.attributes["side"]?.trimmingCharacters(in: .whitespaces) == "right"

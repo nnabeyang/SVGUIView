@@ -12,12 +12,25 @@ extension DocumentTree {
   /// are written as they are. An element whose name isn't a name of XML Namespaces (`NCName`), which only an element
   /// created with a name such as `foo:bar` or `has space` has, isn't written, and neither are its descendants, so that
   /// the XML is always read again.
-  package func xmlData() -> Data {
-    var xml = #"<?xml version="1.0" encoding="UTF-8"?>"# + "\n"
+  ///
+  /// - Parameter textShapes: The basic shapes that are written as `<path>` elements, with the path data in place of the
+  ///   attributes of their geometry.
+  package func xmlData(textShapes: [ElementID: TextShape] = [:]) -> Data {
+    var xml = XMLOutput()
+    writeXML(textShapes: textShapes, into: &xml)
+    return xml.buffer
+  }
+
+  /// Writes what ``xmlData(textShapes:)`` returns.
+  package func writeXML<Failure>(
+    textShapes: [ElementID: TextShape] = [:], into xml: inout XMLOutput<Failure>
+  ) throws(Failure) {
+    try xml.append(#"<?xml version="1.0" encoding="UTF-8"?>"# + "\n")
     if let root {
-      Self.write(root, parentNamespace: nil, isRoot: true, declaresXLink: Self.hasXLinkAttribute(root), into: &xml)
+      try Self.write(
+        root, parentNamespace: nil, isRoot: true, declaresXLink: Self.hasXLinkAttribute(root),
+        textShapes: textShapes, into: &xml)
     }
-    return Data(xml.utf8)
   }
 
   /// An element and its descendants as an SVG document that renders them alone, as UTF-8 XML, or `nil` if the document
@@ -32,10 +45,22 @@ extension DocumentTree {
   /// the referenced elements are in document order. The root element of the document is written as ``xmlData()``
   /// writes it, when it's an `svg` element. The attributes are written as ``xmlData()`` writes them, and an element
   /// whose name isn't a name of XML isn't written, as ``xmlData()`` doesn't write it.
-  package func xmlData(of id: ElementID) -> Data? {
-    guard let root, let element = cursor(at: id)?.element else { return nil }
+  ///
+  /// - Parameter textShapes: The basic shapes that are written as `<path>` elements where a `<textPath>` that follows
+  ///   them is written too.
+  package func xmlData(of id: ElementID, textShapes: [ElementID: TextShape] = [:]) -> Data? {
+    var xml = XMLOutput()
+    return writeXML(of: id, textShapes: textShapes, into: &xml) ? xml.buffer : nil
+  }
+
+  /// Writes what ``xmlData(of:textShapes:)`` returns, and returns whether the document has the element.
+  package func writeXML<Failure>(
+    of id: ElementID, textShapes: [ElementID: TextShape] = [:], into xml: inout XMLOutput<Failure>
+  ) throws(Failure) -> Bool {
+    guard let root, let element = cursor(at: id)?.element else { return false }
     if element === root, root.name == .svg {
-      return xmlData()
+      try writeXML(textShapes: textShapes, into: &xml)
+      return true
     }
     // The first element of each identifier in document order, which a reference finds.
     var identified = [String: DocumentElement]()
@@ -67,28 +92,33 @@ extension DocumentTree {
       element.children.forEach(collect)
     }
     collect(root)
-    var xml = #"<?xml version="1.0" encoding="UTF-8"?>"# + "\n"
-    xml += #"<svg xmlns=""# + Self.svgNamespace + #"""#
+    let textShapes = textShapes.filter { shape in
+      shape.value.textPaths.contains { textPath in
+        isElement(textPath, inSubtreeOf: id) || definitions.contains { isElement(textPath, inSubtreeOf: $0.id) }
+      }
+    }
+    try xml.append(#"<?xml version="1.0" encoding="UTF-8"?>"# + "\n")
+    try xml.append(#"<svg xmlns=""# + Self.svgNamespace + #"""#)
     if Self.hasXLinkAttribute(element) || definitions.contains(where: Self.hasXLinkAttribute) {
-      xml += #" xmlns:xlink="http://www.w3.org/1999/xlink""#
+      try xml.append(#" xmlns:xlink="http://www.w3.org/1999/xlink""#)
     }
     if root.name == .svg {
       for name in ["height", "preserveAspectRatio", "viewBox", "width"] {
         guard let value = root.writtenAttributes[name] else { continue }
-        xml += " " + name + #"=""# + Self.escapedAttribute(value) + #"""#
+        try xml.append(attribute: name, value: value)
       }
     }
-    xml += ">"
+    try xml.append(">")
     if !definitions.isEmpty {
-      xml += "<defs>"
+      try xml.append("<defs>")
       for definition in definitions {
-        Self.write(definition, parentNamespace: Self.svgNamespace, isRoot: false, into: &xml)
+        try Self.write(definition, parentNamespace: Self.svgNamespace, isRoot: false, textShapes: textShapes, into: &xml)
       }
-      xml += "</defs>"
+      try xml.append("</defs>")
     }
-    Self.write(element, parentNamespace: Self.svgNamespace, isRoot: false, into: &xml)
-    xml += "</svg>"
-    return Data(xml.utf8)
+    try Self.write(element, parentNamespace: Self.svgNamespace, isRoot: false, textShapes: textShapes, into: &xml)
+    try xml.append("</svg>")
+    return true
   }
 
   /// The fragment identifiers that an element and its descendants reference with `url()` in their attributes and
@@ -138,71 +168,40 @@ extension DocumentTree {
     element.writtenAttributes.keys.contains { $0.hasPrefix("xlink:") } || element.children.contains(where: hasXLinkAttribute)
   }
 
-  private static func write(
+  private static func write<Failure>(
     _ element: DocumentElement, parentNamespace: String?, isRoot: Bool, declaresXLink: Bool = false,
-    into xml: inout String
-  ) {
+    textShapes: [ElementID: TextShape], into xml: inout XMLOutput<Failure>
+  ) throws(Failure) {
     // A name that isn't a name of XML would make the XML unreadable.
     guard AttributeName.isNCName(Substring(element.localName)) else { return }
     let namespace = element.namespace ?? svgNamespace
-    xml += "<" + element.localName
+    var localName = element.localName
+    var attributes = element.writtenAttributes
+    if let shape = textShapes[element.id], let replaced = element.name.shapeAttributes {
+      localName = "path"
+      attributes = attributes.filter { !replaced.contains($0.key) }
+      attributes["d"] = shape.pathData
+    }
+    try xml.append("<" + localName)
     if isRoot || namespace != (parentNamespace ?? svgNamespace) {
-      xml += #" xmlns=""# + escapedAttribute(namespace) + #"""#
+      try xml.append(attribute: "xmlns", value: namespace)
     }
     if declaresXLink {
-      xml += #" xmlns:xlink="http://www.w3.org/1999/xlink""#
+      try xml.append(#" xmlns:xlink="http://www.w3.org/1999/xlink""#)
     }
-    for (name, value) in element.writtenAttributes.sorted(by: { $0.key < $1.key }) {
-      xml += " " + name + #"=""# + escapedAttribute(value) + #"""#
+    for (name, value) in attributes.sorted(by: { $0.key < $1.key }) {
+      try xml.append(attribute: name, value: value)
     }
     guard !element.children.isEmpty || element.texts.contains(where: { !$0.isEmpty }) else {
-      xml += "/>"
+      try xml.append("/>")
       return
     }
-    xml += ">"
+    try xml.append(">")
     for (index, child) in element.children.enumerated() {
-      xml += escapedText(element.texts[index])
-      write(child, parentNamespace: namespace, isRoot: false, into: &xml)
+      try xml.append(text: element.texts[index])
+      try write(child, parentNamespace: namespace, isRoot: false, textShapes: textShapes, into: &xml)
     }
-    xml += escapedText(element.texts[element.children.count])
-    xml += "</" + element.localName + ">"
-  }
-
-  /// The value of an attribute, with the characters that would end it or that XML normalizes escaped.
-  private static func escapedAttribute(_ value: String) -> String {
-    var escaped = ""
-    escaped.reserveCapacity(value.utf8.count)
-    for character in value.unicodeScalars {
-      switch character {
-      case "&": escaped += "&amp;"
-      case "<": escaped += "&lt;"
-      case ">": escaped += "&gt;"
-      case "\"": escaped += "&quot;"
-      case "\t": escaped += "&#9;"
-      case "\n": escaped += "&#10;"
-      case "\r": escaped += "&#13;"
-      default: escaped.unicodeScalars.append(character)
-      }
-    }
-    return escaped
-  }
-
-  /// Character data, with the characters that would start markup escaped, and a carriage return kept as it is.
-  private static func escapedText(_ text: String) -> String {
-    guard text.unicodeScalars.contains(where: { $0 == "&" || $0 == "<" || $0 == ">" || $0 == "\r" }) else {
-      return text
-    }
-    var escaped = ""
-    escaped.reserveCapacity(text.utf8.count)
-    for character in text.unicodeScalars {
-      switch character {
-      case "&": escaped += "&amp;"
-      case "<": escaped += "&lt;"
-      case ">": escaped += "&gt;"
-      case "\r": escaped += "&#13;"
-      default: escaped.unicodeScalars.append(character)
-      }
-    }
-    return escaped
+    try xml.append(text: element.texts[element.children.count])
+    try xml.append("</" + localName + ">")
   }
 }
