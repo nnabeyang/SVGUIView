@@ -1,7 +1,8 @@
 import Foundation
 
 extension SVGDocument {
-  /// What ``SVGDocument/svgData(options:)`` writes differently from the
+  /// What ``SVGDocument/svgData(options:)`` and
+  /// ``SVGDocument/writeSVG(to:options:)`` write differently from the
   /// document.
   public struct WritingOptions: OptionSet, Sendable {
     public let rawValue: Int

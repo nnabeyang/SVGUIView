@@ -76,6 +76,31 @@ public final class SVGDocument {
     tree.xmlData(textShapes: textShapes(for: options))
   }
 
+  /// Writes the document to an SVG file, with every change made to it so
+  /// far, without the whole of the data in memory.
+  ///
+  /// The file has what ``svgData(options:)`` returns. A document can be
+  /// large, such as one with images in `data` URLs, and the file is written
+  /// a part at a time, and not on the main actor.
+  ///
+  /// ```swift
+  /// try await view.document.writeSVG(to: url)
+  /// ```
+  ///
+  /// It writes the document as it is when the method starts, and the
+  /// document can change while the file is written. A file at the URL is
+  /// replaced when the new one is complete, so it stays as it is if writing
+  /// fails or the task is cancelled.
+  ///
+  /// - Parameters:
+  ///   - url: The URL of the file, in a directory that exists.
+  ///   - options: What to write differently, as for ``svgData(options:)``.
+  /// - Throws: An error of the file system, such as one for a disk that is
+  ///   full, or `CancellationError` if the task is cancelled.
+  public func writeSVG(to url: URL, options: WritingOptions = []) async throws {
+    try await SVGFileWriter(tree: tree, element: nil, textShapes: textShapes(for: options)).write(to: url)
+  }
+
   /// The basic shapes that are written as `path` elements with the options.
   private func textShapes(for options: WritingOptions) -> [ElementID: TextShape] {
     options.contains(.textShapesAsPaths) ? host?.textShapes() ?? [:] : [:]
@@ -457,6 +482,11 @@ public final class SVGDocument {
 
   fileprivate func svgData(of id: ElementID, options: WritingOptions) -> Data {
     tree(containing: id)?.xmlData(of: id, textShapes: textShapes(for: options)) ?? Data()
+  }
+
+  fileprivate func writeSVG(of id: ElementID, to url: URL, options: WritingOptions) async throws {
+    try await SVGFileWriter(tree: tree(containing: id), element: id, textShapes: textShapes(for: options))
+      .write(to: url)
   }
 
   /// Inserts the elements of SVG data among the children of an element, before one of them or after the last one,
@@ -876,6 +906,23 @@ extension SVGDocument.Element {
   ///   written as a `path` element if text that's written too follows it.
   public func svgData(options: SVGDocument.WritingOptions = []) -> Data {
     document.svgData(of: id, options: options)
+  }
+
+  /// Writes the element and its descendants to an SVG file that renders them
+  /// alone, without the whole of the data in memory.
+  ///
+  /// The file has what ``svgData(options:)`` returns, and is written as
+  /// ``SVGDocument/writeSVG(to:options:)`` writes a document: a part at a
+  /// time, not on the main actor, and in place of a file at the URL when it's
+  /// complete.
+  ///
+  /// - Parameters:
+  ///   - url: The URL of the file, in a directory that exists.
+  ///   - options: What to write differently, as for ``svgData(options:)``.
+  /// - Throws: An error of the file system, such as one for a disk that is
+  ///   full, or `CancellationError` if the task is cancelled.
+  public func writeSVG(to url: URL, options: SVGDocument.WritingOptions = []) async throws {
+    try await document.writeSVG(of: id, to: url, options: options)
   }
 
   /// Removes the element from its parent, with its descendants, as the DOM's
