@@ -156,6 +156,47 @@ struct TextOnPathEditingTests {
     }
   }
 
+  @Test(
+    "all the characters around the start offset on a closed path are rendered, and carets stand at them",
+    arguments: [
+      // How many of the characters are before the start offset, where the circle goes up to its right.
+      ("", 0), (##"text-anchor="middle""##, 2), (##"text-anchor="end""##, 4),
+      (##"direction="rtl""##, 4), (##"direction="rtl" text-anchor="end""##, 0),
+      (##"text-anchor="middle" writing-mode="vertical-rl""##, 2),
+    ])
+  func anchorsOnClosedPath(attributes: String, before: Int) async throws {
+    let view = view(##"<text id="t" \##(attributes)><textPath href="#circle">nnnn</textPath></text>"##)
+    let session = try await session(of: view)
+    let layout = try #require(await text(in: view).textLayout())
+    #expect(layout.characters.map(\.isRendered) == [true, true, true, true])
+    #expect(layout.characters.filter { ($0.start.y + $0.end.y) / 2 < 150 }.count == before)
+    for offset in 0...4 {
+      let found = view.closestPosition(to: center(offset, in: session)) as? TextEditingPosition
+      #expect(found?.offset == offset)
+    }
+  }
+
+  @Test(
+    "text that's longer than a closed path goes around it once, around its start offset",
+    arguments: [("start", 0.0...1.0), ("middle", -0.5...0.5), ("end", -1.0...0.0)])
+  func longTextOnClosedPath(anchor: String, turn: ClosedRange<Double>) async throws {
+    let count = 60
+    let view = view(
+      ##"<text id="t" text-anchor="\##(anchor)"><textPath href="#circle" startOffset="25%">"##
+        + String(repeating: "n", count: count) + "</textPath></text>")
+    let characters = try #require(await text(in: view).textLayout()).characters
+    let length = 2 * Double.pi * 80
+    let advance = 20 * 0.556
+    // Where the middle of each character is from the start offset.
+    let first = anchor == "start" ? 0 : -Double(count) * advance * (anchor == "middle" ? 0.5 : 1)
+    for (index, character) in characters.enumerated() {
+      let middle = (first + (Double(index) + 0.5) * advance) / length
+      // The edges of the turn are left out, where rounding decides.
+      guard abs(middle - turn.lowerBound) > 0.002, abs(middle - turn.upperBound) > 0.002 else { continue }
+      #expect(character.isRendered == turn.contains(middle), "\(index)")
+    }
+  }
+
   @Test("the selection of characters where the path is straight is one rectangle, also on a turned text")
   func straightPath() async throws {
     let view = view(

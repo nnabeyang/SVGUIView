@@ -603,6 +603,9 @@ struct TextLayout {
     where index + 1 == lineGlyphs.count || lineGlyphs[index + 1].character != glyph.character {
       lastGlyphs.insert(index)
     }
+    func pathTurn(of character: TextCharacter) -> ClosedRange<CGFloat> {
+      Self.turn(anchor: anchors[character.owner], direction: directions?[character.owner] ?? .ltr)
+    }
     var unplacedCharacters = Set<Int>()
     glyphs = lineGlyphs.enumerated().compactMap { index, glyph in
       let character = characters[glyph.character]
@@ -669,8 +672,8 @@ struct TextLayout {
           let middle = path.startOffset + x + stretch * glyph.inlineAdvance / textScale / 2
           guard
             let onPath = Self.place(
-              at: middle, on: path, advance: glyph.inlineAdvance, stretch: stretch, frame: frame.concatenating(toPath),
-              outline: outline?.concatenating(toPath), textScale: textScale)
+              at: middle, on: path, within: pathTurn(of: character), advance: glyph.inlineAdvance, stretch: stretch,
+              frame: frame.concatenating(toPath), outline: outline?.concatenating(toPath), textScale: textScale)
           else {
             unplacedCharacters.insert(glyph.character)
             return nil
@@ -686,8 +689,8 @@ struct TextLayout {
         let middle = path.startOffset + x + stretch * glyph.advance / textScale / 2
         guard
           let onPath = Self.place(
-            at: middle, on: path, advance: glyph.advance, stretch: stretch, transform: local, y: ys[glyph.character],
-            textScale: textScale)
+            at: middle, on: path, within: pathTurn(of: character), advance: glyph.advance, stretch: stretch,
+            transform: local, y: ys[glyph.character], textScale: textScale)
         else {
           unplacedCharacters.insert(glyph.character)
           return nil
@@ -842,16 +845,18 @@ struct TextLayout {
   /// A glyph placed with its middle at a distance along a path, or `nil` if the middle isn't on the path.
   ///
   /// - Parameters:
+  ///   - turn: The part of a closed path that the glyphs are on, as ``turn(anchor:direction:)`` finds it.
   ///   - advance: The advance of the glyph, in the coordinates of the line.
   ///   - stretch: How much the transform stretches the glyph along the line.
   ///   - transform: The transform of the glyph in the coordinates of the line, with the origin at its origin.
   ///   - y: How far across the path the baseline is.
   private static func place(
-    at middle: CGFloat, on path: TextPathLayout, advance: CGFloat, stretch: CGFloat, transform: CGAffineTransform,
-    y: CGFloat, textScale: CGFloat
+    at middle: CGFloat, on path: TextPathLayout, within turn: ClosedRange<CGFloat>, advance: CGFloat, stretch: CGFloat,
+    transform: CGAffineTransform, y: CGFloat, textScale: CGFloat
   ) -> PlacedGlyph? {
     let measure = path.measure
-    guard let distance = distance(of: middle, on: path), let (point, angle) = measure.point(onPathAt: distance)
+    guard let distance = distance(of: middle, on: path, within: turn),
+      let (point, angle) = measure.point(onPathAt: distance)
     else { return nil }
     let halfAdvance = stretch * advance / textScale / 2
     return PlacedGlyph(
@@ -960,13 +965,15 @@ struct TextLayout {
   /// path. Its glyph isn't bent.
   ///
   /// - Parameters:
+  ///   - turn: The part of a closed path that the glyphs are on, as ``turn(anchor:direction:)`` finds it.
   ///   - stretch: How much the frame stretches the glyph along the line.
   ///   - outline: The transform of the outline of a glyph that stands upright, or `nil` if it's in the line.
   private static func place(
-    at middle: CGFloat, on path: TextPathLayout, advance: CGFloat, stretch: CGFloat, frame: CGAffineTransform,
-    outline: CGAffineTransform?, textScale: CGFloat
+    at middle: CGFloat, on path: TextPathLayout, within turn: ClosedRange<CGFloat>, advance: CGFloat, stretch: CGFloat,
+    frame: CGAffineTransform, outline: CGAffineTransform?, textScale: CGFloat
   ) -> PlacedGlyph? {
-    guard let distance = distance(of: middle, on: path), let (point, angle) = path.measure.point(onPathAt: distance)
+    guard let distance = distance(of: middle, on: path, within: turn),
+      let (point, angle) = path.measure.point(onPathAt: distance)
     else { return nil }
     let along = CGAffineTransform(translationX: -stretch * advance / textScale / 2, y: 0)
       .concatenating(CGAffineTransform(rotationAngle: angle * .pi / 180))
@@ -977,15 +984,27 @@ struct TextLayout {
 
   /// The distance along a path where the middle of a glyph is, or `nil` if the middle isn't on the path.
   ///
-  /// For a path that's one closed subpath, the glyphs go around it once from the start offset.
-  private static func distance(of middle: CGFloat, on path: TextPathLayout) -> CGFloat? {
+  /// For a path that's one closed subpath, the glyphs go around it once, over its start, in the turn around the start
+  /// offset.
+  private static func distance(
+    of middle: CGFloat, on path: TextPathLayout, within turn: ClosedRange<CGFloat>
+  ) -> CGFloat? {
     let measure = path.measure
     guard measure.isClosed else { return middle }
-    guard measure.length > 0, middle - path.startOffset >= 0, middle - path.startOffset <= measure.length else {
-      return nil
-    }
+    guard measure.length > 0, turn.contains((middle - path.startOffset) / measure.length) else { return nil }
     let distance = middle.truncatingRemainder(dividingBy: measure.length)
     return distance < 0 ? distance + measure.length : distance
+  }
+
+  /// The turn around a closed path that text is on, from the start offset in lengths of the path: the one after it for
+  /// text that starts there, the one before it for text that ends there, and a half on both sides of it for text whose
+  /// middle is there.
+  private static func turn(anchor: TextAnchor, direction: TextDirection) -> ClosedRange<CGFloat> {
+    switch (anchor, direction) {
+    case (.start, .ltr), (.end, .rtl): 0...1
+    case (.middle, _): -0.5...0.5
+    case (.end, .ltr), (.start, .rtl): -1...0
+    }
   }
 
   /// Whether a character is a combining mark that starts an element after a character of another element, which
