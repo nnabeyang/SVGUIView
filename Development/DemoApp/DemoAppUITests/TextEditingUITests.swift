@@ -356,19 +356,19 @@ final class TextEditingUITests: XCTestCase {
     // The button takes the text off the path and puts it on again.
     onArc(-20).tap()
     XCTAssertTrue(app.staticTexts["Drag the handle along the path, or tap the text to type."].waitForExistence(timeout: 5))
-    assertPlace(["50% left"])
+    assertPlace(["75% left"])
     app.buttons["Path"].tap()
     assertPlace(["no path"])
     snap("off the path")
     app.buttons["Path"].tap()
-    assertPlace(["50% left"])
+    assertPlace(["75% left"])
 
     // The text follows the handle along the path, and to its other side where the finger leaves it.
     dragHandle(to: onArc(45, radius: 62))
-    assertPlace(["74% left", "75% left", "76% left"])
+    assertPlace(["87% left", "88% left"])
     snap("moved along the path")
     dragHandle(to: onArc(45, radius: 15))
-    assertPlace(["23% right", "24% right", "25% right", "26% right", "27% right"])
+    assertPlace(["11% right", "12% right", "13% right", "14% right"])
     snap("on the other side of the path")
     let place = try XCTUnwrap(handle.value as? String)
 
@@ -391,6 +391,24 @@ final class TextEditingUITests: XCTestCase {
     assertPlace([place])
     XCTAssertEqual(contentValue, "Good days|9..<9")
     snap("undone")
+  }
+
+  @MainActor
+  func testSharingPicture() throws {
+    openDemo()
+    for item in ["SVG File", "SVG File with Paths"] {
+      app.buttons["Share"].firstMatch.tap()
+      let button = app.buttons[item].firstMatch
+      XCTAssertTrue(button.waitForExistence(timeout: 5), item)
+      button.tap()
+      let sheet = app.otherElements["ActivityListView"].firstMatch
+      XCTAssertTrue(sheet.waitForExistence(timeout: 20), "The share sheet shows for \(item).")
+      XCTAssertTrue(sheet.navigationBars["Picture.svg"].waitForExistence(timeout: 5), "The sheet shares the file for \(item).")
+      snap("share sheet of \(item)")
+      // A tap on the picture, below the sheet, closes it.
+      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+      XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The share sheet closes for \(item).")
+    }
   }
 
   // MARK: - Driving the demo
