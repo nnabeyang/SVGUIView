@@ -486,7 +486,8 @@ Browsers draw two kinds of text on a path differently, which matters to an app
 that writes documents for them:
 
 - Chrome doesn't draw text on a basic shape, such as a `<circle>`. Firefox and
-  Safari draw it. A `<path>` element of the same shape works in all of them.
+  Safari draw it. A `<path>` element of the same shape works in all of them, and
+  <doc:#Saving-a-document> can write the shape as one.
 - Safari ignores `side="right"`. It draws the text on the left side of the path,
   and measures `startOffset` from the start of the path, so the text is at another
   place too. Chrome and Firefox draw it on the right side, and measure from the
@@ -663,6 +664,36 @@ namespaces, such as the ones that an editor adds. The values that SMIL
 animations give attributes aren't written, while the animation elements are.
 A reference to another file, such as the `href` of an `<image>`, is written as
 it is, so a relative one refers to a file next to where the document is saved.
+
+``SVGDocument/writeSVG(to:options:)`` writes the same to a file. The whole of the
+data is never in memory, and the main actor doesn't wait for the file, so use it
+for documents that can be large, such as ones with images in `data` URLs:
+
+```swift
+// Saves the drawing, which can change meanwhile.
+try await view.document.writeSVG(to: url)
+```
+
+The file is replaced when the new one is complete. It stays as it is if writing
+fails, or if the task is cancelled.
+
+Chrome doesn't draw text on a basic shape, such as a `<circle>`. An app that
+shares its documents can write such shapes as `<path>` elements, which every
+browser draws text on:
+
+```swift
+let data = view.document.svgData(options: .textShapesAsPaths)
+```
+
+Only the shapes that text follows are written so, with their other attributes and
+their children, and the document of the view keeps its shapes. Leave the option
+out for the file that the app itself opens again, since the shapes are paths there
+and no longer have a center or a radius to edit. Some shapes look different or
+stay as they are, which
+``SVGDocument/WritingOptions/textShapesAsPaths`` describes: a rule such as
+`circle { fill: red }` doesn't apply to a path, percentages get the size that
+they have in the view, and a shape whose geometry is animated isn't written as a
+path.
 
 ### Copying and pasting elements
 

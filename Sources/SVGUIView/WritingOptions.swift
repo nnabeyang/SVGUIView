@@ -31,6 +31,9 @@ extension SVGDocument {
     /// - A rule of a style sheet that selects the shape by its name or by an
     ///   attribute of its geometry, such as `circle { fill: red }`, doesn't
     ///   apply to the `path` element, and a rule for `path` elements does.
+    /// - Browsers draw the markers of a `path` element, such as its
+    ///   `marker-start`, and don't draw the ones of a `circle`, an `ellipse`
+    ///   or a `rect` element, which SVG 2 draws and a view does too.
     /// - A percentage is written as the length that it has in the view. A
     ///   shape with percentages of a view that has no size yet is written as
     ///   it is, and so are the shapes of a document that no view shows.
