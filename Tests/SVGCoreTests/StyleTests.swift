@@ -278,10 +278,11 @@ struct StyleTests {
     #expect(parent.fontStyle == .italic)
     #expect(style([], parent: parent).fontStyle == .italic)
     #expect(ComputedStyle.initial.fontStyle == .normal)
-    // Italic and oblique faces are chosen by the slope of italic faces, and an oblique angle by its angle.
+    // Italic and oblique faces are chosen by the slope of italic faces, also at an angle to the right.
     #expect(FontStyle.italic.slope == .italicValue)
     #expect(FontStyle.oblique(nil).slope == .italicValue)
-    #expect(FontStyle.oblique(10).slope == FontSelectionValue(10))
+    #expect(FontStyle.oblique(10).slope == .italicValue)
+    #expect(FontStyle.oblique(-10).slope == nil)
     #expect(FontStyle.normal.slope == nil)
     #expect(FontSelectionValue.isItalic(slope: FontStyle.italic.slope))
   }

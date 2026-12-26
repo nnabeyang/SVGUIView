@@ -27,6 +27,9 @@ struct FontFaceRule: Sendable, Equatable {
   /// The weights that the font has.
   let weight: ClosedRange<Double>
   let style: Style
+  /// Whether the rule has a valid weight or style, instead of leaving it to the font.
+  let declaresWeight: Bool
+  let declaresStyle: Bool
 
   /// The formats of fonts that Core Text reads.
   static let supportedFormats: Set<String> = ["woff", "woff2", "truetype", "opentype", "collection"]
@@ -41,9 +44,13 @@ struct FontFaceRule: Sendable, Equatable {
     guard !sources.isEmpty else { return nil }
     self.family = family
     self.sources = sources
-    weight = descriptors["font-weight"].flatMap(Self.weight) ?? 400...400
+    let weight = descriptors["font-weight"].flatMap(Self.weight)
+    self.weight = weight ?? 400...400
+    declaresWeight = weight != nil
+    let styleKeyword = descriptors["font-style"]?.split(whereSeparator: \.isWhitespace).first?.lowercased()
+    declaresStyle = ["normal", "italic", "oblique"].contains(styleKeyword)
     style =
-      switch descriptors["font-style"]?.split(whereSeparator: \.isWhitespace).first?.lowercased() {
+      switch styleKeyword {
       case "italic": .italic
       case "oblique": .oblique
       default: .normal
@@ -168,24 +175,62 @@ final class DocumentFonts: Sendable {
     let weight: ClosedRange<Double>
     let style: FontFaceRule.Style
     let descriptor: CTFontDescriptor
+    /// Whether the rule leaves the weight or the style to a font with an axis for it. Its glyphs aren't synthesized, as
+    /// CSS gives the axis the value, though the font is drawn at the default values of its axes so far.
+    var variesWeight = false
+    var variesSlant = false
+
+    /// Whether the font isn't slanted by synthesis: the rule says that it's italic or oblique, or the font has an
+    /// axis for it.
+    var isSlanted: Bool { style != .normal || variesSlant }
+    /// Whether the font isn't made bold by synthesis: the rule says that it has a bold weight, or the font has an
+    /// axis for it.
+    var isBold: Bool { weight.upperBound >= FontSelectionValue.boldThreshold.double || variesWeight }
   }
 
   let faces: [Face]
+
+  /// The face of a rule in the font that one of its sources gives.
+  static func face(of rule: FontFaceRule, descriptor: CTFontDescriptor) -> Face {
+    var face = Face(family: rule.family.lowercased(), weight: rule.weight, style: rule.style, descriptor: descriptor)
+    guard !rule.declaresWeight || !rule.declaresStyle else { return face }
+    let axes = variationAxes(of: descriptor)
+    face.variesWeight = !rule.declaresWeight && axes.contains("wght")
+    face.variesSlant = !rule.declaresStyle && !axes.isDisjoint(with: ["slnt", "ital"])
+    return face
+  }
+
+  /// The tags of the axes that a variable font varies on.
+  private static func variationAxes(of descriptor: CTFontDescriptor) -> Set<String> {
+    let axes = CTFontCopyVariationAxes(CTFontCreateWithFontDescriptor(descriptor, 0, nil)) as? [[CFString: Any]] ?? []
+    return Set(
+      axes.compactMap { axis in
+        (axis[kCTFontVariationAxisIdentifierKey] as? NSNumber).map { number in
+          let tag = number.uint32Value
+          return String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: tag >> $0) }, as: UTF8.self)
+        }
+      })
+  }
 
   init(faces: [Face]) {
     self.faces = faces
   }
 
   /// The font of a family at a size that best matches a request of a weight and a style, as CSS Fonts 4 matches
-  /// fonts, or `nil` if no rule reads a font of the family.
-  func font(family: String, request: FontSelectionRequest, size: Double) -> CTFont? {
+  /// fonts, and its face, or `nil` if no rule reads a font of the family.
+  ///
+  /// - Parameter skipsObliqueFaces: Whether an oblique face is chosen like an upright one, and not for an italic one.
+  func font(
+    family: String, request: FontSelectionRequest, skipsObliqueFaces: Bool = false, size: Double
+  ) -> (font: CTFont, face: Face)? {
     let family = family.lowercased()
     let candidates = faces.filter { $0.family == family }
     guard !candidates.isEmpty else { return nil }
     let capabilities = candidates.map { face in
       let capabilities = FontSelectionCapabilities()
       capabilities.weight = FontSelectionValue(face.weight.lowerBound)...FontSelectionValue(face.weight.upperBound)
-      let slope = face.style == .normal ? FontSelectionValue.normalItalicValue : .italicValue
+      let isUpright = face.style == .normal || skipsObliqueFaces && face.style == .oblique
+      let slope = isUpright ? FontSelectionValue.normalItalicValue : .italicValue
       capabilities.slope = slope...slope
       return capabilities
     }
@@ -197,7 +242,7 @@ final class DocumentFonts: Sendable {
     }
     let algorithm = FontSelectionAlgorithm(request: request, capabilities: capabilities, capabilitiesBounds: bounds)
     guard let index = algorithm.indexOfBestCapabilities(), index < candidates.count else { return nil }
-    return CTFontCreateWithFontDescriptor(candidates[index].descriptor, size, nil)
+    return (CTFontCreateWithFontDescriptor(candidates[index].descriptor, size, nil), candidates[index])
   }
 
   /// The font that a source gives, or `nil` if Core Text doesn't read it.
@@ -223,11 +268,14 @@ final class DocumentFontSelector: CSSFontSelector {
   }
 
   override func fontRangesForFamily(fontDescription: FontDescription, familyName: String) -> FontRanges {
-    if let font = fonts.font(
-      family: familyName, request: fontDescription.fontSelectionRequest, size: fontDescription.computedSize)
+    if let (font, face) = fonts.font(
+      family: familyName, request: fontDescription.fontSelectionRequest,
+      skipsObliqueFaces: fontDescription.skipsObliqueFaces, size: fontDescription.computedSize)
     {
       return FontRanges(
-        font: Font(platformData: FontPlatformData(font: font, size: fontDescription.computedSize), origin: .remote))
+        font: Font(
+          platformData: FontPlatformData(font: font, size: fontDescription.computedSize), origin: .remote,
+          documentFace: face))
     }
     return super.fontRangesForFamily(fontDescription: fontDescription, familyName: familyName)
   }

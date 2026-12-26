@@ -442,7 +442,8 @@ final class SVGTextElement: ShapeGeometry {
     of characters: [TextCharacter], owners: [any SVGDrawableElement], parents: [Int?], uprights: [Bool],
     context: any SVGLengthContext
   ) -> TextLine? {
-    let fonts = owners.map { font(of: $0.style, context: context) }
+    let fontsAndSyntheses = owners.map { fontAndSynthesis(of: $0.style, context: context) }
+    let fonts = fontsAndSyntheses.map(\.?.font)
     let languages = owners.map { $0.style.language?.tag }
     guard let text = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0) else { return nil }
     if characters.isEmpty {
@@ -532,7 +533,9 @@ final class SVGTextElement: ShapeGeometry {
       text, CFRange(location: 0, length: characterOfIndex.count), kCTParagraphStyleAttributeName, paragraph)
     CFAttributedStringEndEditing(text)
     guard !characterOfIndex.isEmpty else { return nil }
-    return TextLine(line: CTLineCreateWithAttributedString(text), characters: characterOfIndex, spacings: kerns)
+    return TextLine(
+      line: CTLineCreateWithAttributedString(text), characters: characterOfIndex, spacings: kerns,
+      syntheses: fontsAndSyntheses.map { $0?.synthesis })
   }
 
   /// Whether a character stands upright in vertical text, by the `text-orientation` of its element, or by its
@@ -573,6 +576,14 @@ final class SVGTextElement: ShapeGeometry {
 
   /// The font of a style, scaled by the text scale, or `nil` if its text isn't drawn.
   private static func font(of style: ComputedStyle, context: any SVGLengthContext) -> CTFont? {
+    fontAndSynthesis(of: style, context: context)?.font
+  }
+
+  /// The font of a style, scaled by the text scale, and what to synthesize for the glyphs of the fonts of its text, or
+  /// `nil` if its text isn't drawn.
+  private static func fontAndSynthesis(
+    of style: ComputedStyle, context: any SVGLengthContext
+  ) -> (font: CTFont, synthesis: FontSynthesis?)? {
     let font = style.font
     let modifiedFont: SVGUIFont? = {
       switch font.size {
@@ -583,6 +594,7 @@ final class SVGTextElement: ShapeGeometry {
         if value < 0 {
           return SVGUIFont(
             name: style.fontFamily, size: .medium, weight: style.fontWeight, style: style.fontStyle,
+            synthesisWeight: style.fontSynthesisWeight, synthesisStyle: style.fontSynthesisStyle,
             language: style.language?.tag)
         }
       default:
@@ -591,7 +603,7 @@ final class SVGTextElement: ShapeGeometry {
       return font
     }()
     guard let modifiedFont = modifiedFont else { return nil }
-    return modifiedFont.ctFont(context: context, textScale: context.textScale)
+    return modifiedFont.fontAndSynthesis(context: context, textScale: context.textScale)
   }
 
   /// The bounds of the lines of text, which are larger than the bounds of its glyphs.
@@ -683,6 +695,11 @@ final class SVGTextElement: ShapeGeometry {
     }
     let geometry = layout.characterGeometry(count: content.characters.count)
     return (text, Array(geometry[range]))
+  }
+
+  /// How each glyph of the text is synthesized, or `nil` if the text isn't drawn, which tests read.
+  func glyphSyntheses(in context: any GeometryContext) -> [GlyphSynthesis?]? {
+    layout(context: context)?.layout.glyphs.map(\.synthesis)
   }
 
   /// The outlines of the glyphs of the text and its `<tspan>` descendants, each glyph apart, and then the lines of

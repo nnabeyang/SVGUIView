@@ -12,6 +12,8 @@ enum PropertyID: String, CaseIterable, Sendable {
   case fontSize = "font-size"
   case fontWeight = "font-weight"
   case fontStyle = "font-style"
+  case fontSynthesisWeight = "font-synthesis-weight"
+  case fontSynthesisStyle = "font-synthesis-style"
   case writingMode = "writing-mode"
   case color
   case fill
@@ -110,6 +112,8 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .fontSize: visitor.visit(FontSizeProperty.self)
     case .fontWeight: visitor.visit(FontWeightProperty.self)
     case .fontStyle: visitor.visit(FontStyleProperty.self)
+    case .fontSynthesisWeight: visitor.visit(FontSynthesisWeightProperty.self)
+    case .fontSynthesisStyle: visitor.visit(FontSynthesisStyleProperty.self)
     case .writingMode: visitor.visit(WritingModeProperty.self)
     case .color: visitor.visit(ColorProperty.self)
     case .fill: visitor.visit(FillProperty.self)
@@ -212,6 +216,8 @@ struct ComputedStyle: Sendable, Equatable {
   var fontSize: SVGUIFont.Size
   var fontWeight: SVGUIFont.Weight
   var fontStyle = FontStyle.normal
+  var fontSynthesisWeight = FontSynthesisWeight.auto
+  var fontSynthesisStyle = FontSynthesisStyle.auto
   /// The language of the element, from `xml:lang` or `lang` of it or of its nearest ancestor that has one, which
   /// chooses the fonts and the glyphs of text, or `nil` if it's unknown. It isn't a property of CSS.
   var language: Language? = nil
@@ -692,7 +698,9 @@ struct ComputedStyle: Sendable, Equatable {
 
   /// The font, with its size resolved except for viewport units.
   var font: SVGUIFont {
-    SVGUIFont(name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, language: language?.tag)
+    SVGUIFont(
+      name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, synthesisWeight: fontSynthesisWeight,
+      synthesisStyle: fontSynthesisStyle, language: language?.tag)
   }
 
   /// The paint with `currentColor` resolved.

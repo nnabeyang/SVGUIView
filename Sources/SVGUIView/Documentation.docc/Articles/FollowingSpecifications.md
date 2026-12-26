@@ -235,6 +235,24 @@ browsers don't:
   in their places, and are a pixel wider or narrower than one another. Browsers
   repeat such tiles every whole number of pixels, which moves the tiles further
   from their places one after another.
+- The glyphs of a font without an italic or oblique face are slanted for
+  `font-style`: by the angle of `oblique`, such as 30 degrees or 5 degrees to
+  the left, and by 14 degrees without an angle and for `italic`, as CSS Fonts 4
+  says and Firefox draws them. Chrome and Safari slant them by 14 degrees for
+  every angle from 14 degrees, and leave them upright for the angles under it.
+  The right side of a glyph that stands upright in vertical text moves down
+  about its center, as in Firefox, while Chrome and Safari slant it as in
+  horizontal text. With `font-synthesis-style: oblique-only`, `italic` slants
+  nothing, as in Firefox, while Chrome and Safari slant it.
+- `font-style: oblique` uses the italic face of a font that has one, at any
+  angle to the right, as Chrome and Firefox do, though CSS Fonts 4 slants the
+  upright face by the angle. At an angle to the left, the upright face is
+  slanted, as CSS Fonts 4 says, while Chrome and Firefox use the italic face,
+  and Safari slants the upright face to the right.
+- The glyphs of a font without a bold face are made bold for a weight of 600 or
+  more, by an amount that CSS leaves to user agents. They grow on every side,
+  as in Chrome, and keep their advances. Firefox and Safari make them bold to
+  the right only, and move the next glyphs a little.
 - Path data is drawn up to its first error, as SVG 2 says. A comma before the
   next command, such as in `M0 0 H10, V10`, is an error in its grammar, so the
   path ends at the comma, as in Firefox. Chrome and Safari go on after it.
@@ -258,7 +276,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- Font features such as `font-variant` and `font-stretch`.
-- Synthetic bold and italic glyphs for fonts that don't have them.
+- Font features such as `font-variant` and `font-stretch`. The values
+  `small-caps` and `position` of `font-synthesis` are read and have no effect.
 - The pseudo-elements `::first-letter` and `::first-line` of text.
 - Colors wider than Display P3.

@@ -176,7 +176,7 @@ struct ExternalStyleSheetTests {
     let request = FontSelectionRequest(
       weight: FontSelectionValue(weight), width: .normalStretchValue, slope: .normalItalicValue)
     let font = try #require(fonts.font(family: "Test", request: request, size: 10))
-    #expect(CTFontCopyPostScriptName(font) as String == expected)
+    #expect(CTFontCopyPostScriptName(font.font) as String == expected)
     #expect(fonts.font(family: "other", request: request, size: 10) == nil)
   }
 

@@ -644,6 +644,8 @@ struct CSSDeclarationParser: DeclarationParser {
       FontShorthand.declarations(css: &input)
     } else if name == TextDecorationShorthand.name {
       TextDecorationShorthand.declarations(css: &input)
+    } else if name == FontSynthesisShorthand.name {
+      FontSynthesisShorthand.declarations(css: &input)
     } else {
       nil
     }
@@ -730,6 +732,7 @@ struct CSSDeclarationParser: DeclarationParser {
     case MarkerShorthand.name: MarkerShorthand.longhands
     case FontShorthand.name: FontShorthand.longhands
     case TextDecorationShorthand.name: TextDecorationShorthand.longhands
+    case FontSynthesisShorthand.name: FontSynthesisShorthand.longhands
     default: nil
     }
   }

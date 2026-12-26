@@ -12,20 +12,13 @@ class FontDescription {
     slope: FontCascadeDescription.initialItalic
   )
 
-  var hasAutoFontSynthesisStyle: Bool {
-    fontSynthesisStyle == .auto
-  }
-
-  var hasAutoFontSynthesisWeight: Bool {
-    fontSynthesisWeight == .auto
-  }
-
+  /// Whether the oblique faces of `@font-face` rules aren't italic faces, which `font-synthesis-style: oblique-only`
+  /// asks for where the style is `italic`.
+  var skipsObliqueFaces = false
   var computedSize: Double = 0
   var orientation: FontOrientation = .horizontal
   var widthVariant: FontWidthVariant = .regular
   var script: UScriptCode = .common
-  var fontSynthesisWeight: FontSynthesisLonghandValue = .auto
-  var fontSynthesisStyle: FontSynthesisLonghandValue = .auto
   var fontStyleAxis: FontStyleAxis = FontCascadeDescription.initialFontStyleAxis
   var shouldAllowUserInstalledFonts: AllowUserInstalledFonts = .yes
   var italic: FontSelectionValue? { fontSelectionRequest.slope }

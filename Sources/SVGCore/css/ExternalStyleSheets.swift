@@ -165,9 +165,7 @@ struct StyleSheetSources: Sendable, Equatable {
             descriptor = DocumentFonts.descriptor(ofLocal: name)
           }
           if let descriptor {
-            faces.append(
-              DocumentFonts.Face(
-                family: rule.family.lowercased(), weight: rule.weight, style: rule.style, descriptor: descriptor))
+            faces.append(DocumentFonts.face(of: rule, descriptor: descriptor))
             break
           }
         }

@@ -118,6 +118,8 @@ struct TextLine {
   /// The space that `letter-spacing` and `word-spacing` add after each character of the text, in the coordinates of
   /// the line.
   let spacings: [CGFloat]
+  /// What to synthesize for the glyphs of the characters of each element of the text, or `nil` if nothing is.
+  var syntheses: [FontSynthesis?] = []
 }
 
 /// Where a typographic character of text is, in the user space, as the SVG DOM finds it.
@@ -151,6 +153,11 @@ struct PlacedGlyph {
   var isRightToLeft = false
   var font: CTFont? = nil
   var glyph = CGGlyph()
+  /// How the glyph is synthesized, or `nil` if it's drawn as it is in the font.
+  var synthesis: GlyphSynthesis? = nil
+  /// How far from its origin the center of a glyph is that stands upright in vertical text, or `nil` for a glyph that's
+  /// in the line.
+  var uprightCenter: CGFloat? = nil
   /// The transform from the coordinates of the line, with the origin at the origin of the glyph, to the user space.
   /// In vertical text, the line is turned clockwise, and the bounds and the lines of `text-decoration` of the glyph
   /// are in it.
@@ -165,6 +172,14 @@ struct PlacedGlyph {
   /// Whether the glyph is on a line of the text with its baseline horizontal, so that the lines of `text-decoration`
   /// of the glyphs next to it go on as one line.
   var isStraight = false
+
+  /// The outline of the glyph in the coordinates of the line, with the origin at the origin of the glyph, or `nil` if
+  /// it has none.
+  var letter: CGPath? {
+    guard let font else { return nil }
+    if let synthesis { return synthesis.outline(of: glyph, in: font, uprightCenter: uprightCenter) }
+    return CTFontCreatePathForGlyph(font, glyph, nil)
+  }
 
   /// Adds a path in the coordinates of the line, with the origin at the origin of the glyph, to a path in the user
   /// space.
@@ -345,6 +360,7 @@ struct TextLayout {
       var inlineStart: CGFloat
       var inlineAdvance: CGFloat
       var isUpright = false
+      var synthesis: GlyphSynthesis?
     }
     var lineGlyphs = [LineGlyph]()
     var metrics = [Int: (ascent: CGFloat, descent: CGFloat, textDescent: CGFloat)]()
@@ -353,6 +369,8 @@ struct TextLayout {
     var markShifts = [Int: CGFloat]()
     var added: CGFloat = 0
     for run in Self.glyphRuns(of: line.line) {
+      // What is synthesized in the font of the run for each of its elements.
+      var syntheses = [Int: GlyphSynthesis?]()
       for index in run.glyphs.indices {
         let character = line.characters[run.stringIndices[index]]
         var advance = run.advances[index].width
@@ -380,6 +398,11 @@ struct TextLayout {
             font: run.font, glyph: run.glyphs[index], position: run.positions[index], advance: advance,
             character: character, isRightToLeft: run.isRightToLeft, inlineStart: start, inlineAdvance: advance))
         let owner = characters[character].owner
+        if line.syntheses.indices.contains(owner), let synthesis = line.syntheses[owner] {
+          let glyphs = syntheses[owner] ?? synthesis.glyphs(of: run.font)
+          syntheses[owner] = .some(glyphs)
+          lineGlyphs[lineGlyphs.count - 1].synthesis = glyphs
+        }
         // The bounds of a line go down by the leading below the descent, and a caret goes down to the descent.
         let current = metrics[owner] ?? (0, 0, 0)
         metrics[owner] = (
@@ -553,6 +576,7 @@ struct TextLayout {
           rotation.concatenating(stretching).concatenating(CGAffineTransform(translationX: 0, y: glyph.position.y))
         }
       var placed: PlacedGlyph
+      var uprightCenter: CGFloat?
       let scale = CGAffineTransform(scaleX: 1.0 / textScale, y: -1.0 / textScale)
       if isVertical {
         // The line is turned clockwise, and the baselines move the glyphs left. A glyph that stands upright has its
@@ -580,6 +604,7 @@ struct TextLayout {
           var verticalGlyph = glyph.glyph
           var translation = CGSize.zero
           CTFontGetVerticalTranslationsForGlyphs(glyph.font, &verticalGlyph, &translation, 1)
+          uprightCenter = -translation.width
           let central = centralBaselines.indices.contains(character.owner) ? centralBaselines[character.owner] : 0
           let origin = CGPoint(x: central - baseline, y: 0).applying(along)
           // The outline is stretched down the line from its vertical origin, and turned about its vertical origin,
@@ -630,6 +655,8 @@ struct TextLayout {
       placed.isRightToLeft = glyph.isRightToLeft
       placed.font = glyph.font
       placed.glyph = glyph.glyph
+      placed.synthesis = glyph.synthesis
+      placed.uprightCenter = uprightCenter
       return placed
     }
     self.unplacedCharacters = unplacedCharacters
@@ -928,7 +955,7 @@ struct TextLayout {
   func path(of owners: Set<Int>? = nil) -> CGPath {
     let path = CGMutablePath()
     for glyph in glyphs where owners?.contains(glyph.owner) ?? true {
-      guard let font = glyph.font, let letter = CTFontCreatePathForGlyph(font, glyph.glyph, nil) else { continue }
+      guard let letter = glyph.letter else { continue }
       glyph.add(letter, to: path)
     }
     return path
@@ -942,14 +969,16 @@ struct TextLayout {
         CTFontCreatePathForGlyph(font, glyph.glyph, nil) == nil
       else { return nil }
       // A bent glyph is placed on its path unbent, as a bitmap doesn't bend.
-      return ColorGlyph(font: font, glyph: glyph.glyph, transform: glyph.outline ?? glyph.transform)
+      let transform = glyph.outline ?? glyph.transform
+      let slant = glyph.synthesis?.transform(uprightCenter: glyph.uprightCenter)
+      return ColorGlyph(font: font, glyph: glyph.glyph, transform: slant?.concatenating(transform) ?? transform)
     }
   }
 
   /// The outline of each glyph that has one, in the user space.
   func glyphPaths() -> [CGPath] {
     glyphs.compactMap { glyph in
-      guard let font = glyph.font, let letter = CTFontCreatePathForGlyph(font, glyph.glyph, nil) else { return nil }
+      guard let letter = glyph.letter else { return nil }
       let path = CGMutablePath()
       glyph.add(letter, to: path)
       return path

@@ -252,6 +252,40 @@ enum FontStyleProperty: StyleProperty {
   }
 }
 
+/// `font-synthesis-weight`, whether bold glyphs are synthesized for a font without a bold face. It isn't a presentation
+/// attribute, as SVG 2 doesn't list it.
+enum FontSynthesisWeightProperty: StyleProperty {
+  static let id = PropertyID.fontSynthesisWeight
+  static let isInherited = true
+  static let initial = FontSynthesisWeight.auto
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.fontSynthesisWeight }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> FontSynthesisWeight? {
+    keyword(text, origin: origin)
+  }
+}
+
+/// `font-synthesis-style`, whether slanted glyphs are synthesized for a font without an italic or oblique face. It
+/// isn't a presentation attribute, as SVG 2 doesn't list it.
+enum FontSynthesisStyleProperty: StyleProperty {
+  static let id = PropertyID.fontSynthesisStyle
+  static let isInherited = true
+  static let initial = FontSynthesisStyle.auto
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.fontSynthesisStyle }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  static func parse(_ text: String, origin: DeclarationOrigin) -> FontSynthesisStyle? {
+    keyword(text, origin: origin)
+  }
+}
+
 enum WritingModeProperty: StyleProperty {
   static let id = PropertyID.writingMode
   static let isInherited = true
@@ -1527,6 +1561,42 @@ enum FontShorthand {
         return nil
       }
     }
+  }
+}
+
+/// The shorthand `font-synthesis`, which lists what is synthesized for the faces that a font doesn't have. It's a
+/// property of CSS only, and the shorthand `font` doesn't reset it, as CSS Fonts 4 says.
+///
+/// `small-caps` and `position` are read but not kept, since SVGUIView doesn't have the properties that use them.
+enum FontSynthesisShorthand {
+  static let name = "font-synthesis"
+
+  static var longhands: [any StyleProperty.Type] {
+    [FontSynthesisWeightProperty.self, FontSynthesisStyleProperty.self]
+  }
+
+  /// The declarations of the longhands, or `nil` if the value is invalid.
+  static func declarations(css input: inout _CSSParser.Parser) -> [PropertyDeclaration]? {
+    if let keyword = wideKeyword(&input) {
+      return keywordDeclarations(keyword, of: longhands)
+    }
+    var names = [String]()
+    while !input.isExhausted() {
+      guard case .success(.ident(let name)) = input.next() else { return nil }
+      names.append(name.lowercased())
+    }
+    // Each value comes once, in any order, and `none` comes alone.
+    let values = Set(names)
+    guard !names.isEmpty, values.count == names.count,
+      names == ["none"] || values.isSubset(of: ["weight", "style", "oblique-only", "small-caps", "position"]),
+      !values.isSuperset(of: ["style", "oblique-only"])
+    else { return nil }
+    let style: FontSynthesisStyle =
+      values.contains("style") ? .auto : values.contains("oblique-only") ? .obliqueOnly : .none
+    return [
+      PropertyDeclaration(FontSynthesisWeightProperty.self, .value(values.contains("weight") ? .auto : .none)),
+      PropertyDeclaration(FontSynthesisStyleProperty.self, .value(style)),
+    ]
   }
 }
 

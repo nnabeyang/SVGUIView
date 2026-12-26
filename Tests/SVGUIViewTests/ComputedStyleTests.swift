@@ -754,6 +754,27 @@ struct ComputedStyleTests {
     #expect(try #require(document.element(id: "c")).computedStyle.property("text-orientation") == "upright")
   }
 
+  @Test("font-synthesis has the values of its longhands, and isn't a presentation attribute")
+  func fontSynthesis() throws {
+    let document = SVGUIView(
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><text id="a" font-synthesis="none" font-synthesis-weight="none">a</text>
+        <text id="b" style="font-synthesis: weight oblique-only">b</text>
+        <text id="c" style="font-synthesis: none">c</text></svg>
+        """#.utf8)
+    ).document
+    let expected = [
+      "a": ["weight style", "auto", "auto"], "b": ["weight oblique-only", "auto", "oblique-only"],
+      "c": ["none", "none", "none"],
+    ]
+    for (id, values) in expected {
+      let style = try #require(document.element(id: id)).computedStyle
+      let names = ["font-synthesis", "font-synthesis-weight", "font-synthesis-style"]
+      #expect(names.map(style.property) == values, "\(id)")
+    }
+  }
+
   @Test("a change of the document is visible at once, and an element out of the tree has no values")
   func changes() throws {
     let document = SVGUIView(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg"><rect id="r"/></svg>"#.utf8)).document

@@ -29,15 +29,9 @@ final class FontCache: Sendable {
     else {
       return nil
     }
-    let (syntheticBold, syntheticOblique) = FontFamilySpecificationCoreText.computeNecessarySynthesis(
-      font: font,
-      fontDescription: fontDescription
-    ).boldObliquePair
-    let platformData = FontPlatformData(
+    return FontPlatformData(
       font: font, size: size,
-      orientation: fontDescription.orientation, widthVariant: fontDescription.widthVariant,
-      syntheticBold: syntheticBold, syntheticOblique: syntheticOblique)
-    return platformData
+      orientation: fontDescription.orientation, widthVariant: fontDescription.widthVariant)
   }
 
   /// A new font of the data. Fonts aren't shared, as they change as their glyphs are looked up.
@@ -176,14 +170,9 @@ final class FontCache: Sendable {
       return result
     }
     let font = CTFontCreateLastResort(fontDescription.computedSize, nil)
-    let (syntheticBold, syntheticOblique) = FontFamilySpecificationCoreText.computeNecessarySynthesis(
-      font: font,
-      fontDescription: fontDescription
-    ).boldObliquePair
     let platformData = FontPlatformData(
       font: font, size: fontDescription.computedSize,
-      orientation: fontDescription.orientation, widthVariant: fontDescription.widthVariant,
-      syntheticBold: syntheticBold, syntheticOblique: syntheticOblique)
+      orientation: fontDescription.orientation, widthVariant: fontDescription.widthVariant)
     return fontForPlatformData(platformData: platformData)
   }
 }
