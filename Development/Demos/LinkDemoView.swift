@@ -2,11 +2,11 @@ import SVGUIView
 import SVGView
 import SwiftUI
 
-/// The demonstration of tapping the links of a document, as an app opens them.
+/// The demonstration of tapping the links and the animations of a document, as an app opens the links.
 struct LinkDemo: Hashable {}
 
-/// Shows a document with links in a list that scrolls: alone, and with a tap gesture of the app. The counts
-/// under each of them tell what a tap does, which the UI tests read.
+/// Shows a document with links and an animation that waits for a click in a list that scrolls: alone, and with a tap
+/// gesture of the app. The counts under each of them tell what a tap does, which the UI tests read.
 struct LinkDemoView: View {
   @State private var taps = [String: Int]()
   @State private var last = "None"
@@ -55,13 +55,15 @@ struct LinkDemoView: View {
     }
   }
 
-  /// A document whose left third is a link to a page, whose middle is no link, and whose right third fades in the
-  /// circle in the middle.
+  /// A document whose left third is a link to a page, whose middle is a circle that bounces with a tap and gets an
+  /// outline until the next one, and is no link, and whose right third fades in the circle.
   private static let svg = ##"""
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-family="sans-serif" font-size="16">
       <rect width="300" height="100" fill="#eee"/>
-      <circle cx="150" cy="50" r="35" fill="seagreen" fill-opacity="0.1">
+      <circle cx="150" cy="50" r="35" fill="seagreen" fill-opacity="0.1" stroke-width="4">
         <animate id="fade" attributeName="fill-opacity" from="0.1" to="1" begin="indefinite" dur="1s" fill="freeze"/>
+        <animate attributeName="r" values="35;45;30;35" begin="click" dur="0.6s"/>
+        <set attributeName="stroke" to="darkorange" begin="click" end="click" restart="whenNotActive"/>
       </circle>
       <a href="https://example.com/page">
         <rect x="5" y="5" width="90" height="90" rx="10" fill="royalblue"/>
