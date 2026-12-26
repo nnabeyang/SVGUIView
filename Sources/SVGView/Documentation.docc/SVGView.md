@@ -66,6 +66,9 @@ struct DiagramView: View {
 }
 ```
 
+Taps on links to the SMIL animations of a document, and on what begins them with
+`begin="click"`, play the animations without an action.
+
 ## Topics
 
 ### Displaying SVG

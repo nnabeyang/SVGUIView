@@ -141,8 +141,9 @@ document without animations looks the same at any time. The animations of an
 SVG image that an `<image>` or a `<feImage>` shows run too, at the time of the
 document, as the secure animated mode of SVG Integration has them, and the
 document's animations end where the images stop changing too. SMIL begin and end
-times that depend on user events, access keys or the wall clock never come by
-themselves, and `<animateColor>` is ignored.
+times that wait for a `click` come with taps in the view. The ones that depend on
+other user events, access keys or the wall clock never come by themselves.
+`<animateColor>` is ignored.
 
 ```swift
 let image = try await svgView.takeSnapshot(at: .seconds(1.5))
@@ -211,7 +212,7 @@ the view shows the image that a snapshot of the time shows.
 changes their attributes, classes and styles. The view shows the changes at its
 next rendering, and a change starts the CSS transitions of the values that it
 changes. The document also controls the CSS animations, and begins and ends
-the SMIL animations, such as the ones that would begin with a click in a
+the SMIL animations, such as the ones that would begin with a key in a
 browser. It reads the bounding boxes and the shapes of the elements in the
 coordinates of the view, and finds the elements at a point of the view. See
 <doc:ChangingDocuments>, and <doc:EditingArchitecture> for how it's built.
