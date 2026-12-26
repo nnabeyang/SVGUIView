@@ -244,6 +244,51 @@ struct FontSynthesisTests {
     #expect(contours == 1)
   }
 
+  @Test("The stroke of a glyph made bold has no gaps", arguments: [("Papyrus", "Hag"), ("Chalkduster", "ABab")])
+  func boldOutlineWithoutGaps(name: String, characters: String) throws {
+    let font = CTFontCreateWithName(name as CFString, BoldOutlines.size, nil)
+    // Without the font, Core Text gives another one.
+    try #require(CTFontCopyFamilyName(font) as String == name)
+    for character in characters {
+      var unit = try #require(character.utf16.first)
+      var glyph = CGGlyph()
+      try #require(CTFontGetGlyphsForCharacters(font, &unit, &glyph, 1))
+      let letter = try #require(CTFontCreatePathForGlyph(font, glyph, nil))
+      // As thick as at a size of 32.
+      let outline = BoldOutlines().outline(of: letter, emboldening: BoldOutlines.size * 0.03279)
+      #expect(try unstrokedEdgePixels(of: outline) == 0, "\(character)")
+    }
+  }
+
+  /// The number of pixels at the edge of the area of a path that a line along the path doesn't cover.
+  private func unstrokedEdgePixels(of path: CGPath) throws -> Int {
+    let (side, scale) = (1400, CGFloat(8))
+    func covered(by draw: (CGContext) -> Void) throws -> [Bool] {
+      let context = try #require(
+        CGContext(
+          data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+      context.setShouldAntialias(false)
+      context.setFillColor(gray: 1, alpha: 1)
+      context.setStrokeColor(gray: 1, alpha: 1)
+      context.translateBy(x: 300, y: 400)
+      context.scaleBy(x: scale, y: scale)
+      context.addPath(path)
+      draw(context)
+      let data = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+      return UnsafeBufferPointer(start: data, count: side * side).map { $0 > 0 }
+    }
+    let area = try covered { $0.fillPath() }
+    let line = try covered {
+      $0.setLineWidth(16 / scale)
+      $0.strokePath()
+    }
+    return (side..<side * (side - 1)).count { pixel in
+      area[pixel] && !line[pixel]
+        && !(area[pixel - 1] && area[pixel + 1] && area[pixel - side] && area[pixel + side])
+    }
+  }
+
   @Test("the outlines of bold glyphs are kept, and no more than the capacity")
   func boldOutlineCache() {
     let cache = BoldOutlines()

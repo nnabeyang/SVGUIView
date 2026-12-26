@@ -155,6 +155,9 @@ final class BoldOutlines: Sendable {
   static let shared = BoldOutlines()
   /// The size of the fonts of the glyphs.
   static let size: CGFloat = 100
+  /// How far the straight lines of an outline are from the curves of its glyph at most, a 5000th of the size, which is
+  /// less than a pixel in letters that fill a screen.
+  private static let flatness: CGFloat = 0.02
   /// The number of outlines after which all of them are made again.
   static let capacity = 1024
 
@@ -167,7 +170,10 @@ final class BoldOutlines: Sendable {
     if let outline = outlines.withLock({ $0[key] }) { return outline.cgPath }
     // Made without the lock, so that renderings on other threads don't wait for it.
     let edge = letter.copy(strokingWithWidth: emboldening, lineCap: .butt, lineJoin: .miter, miterLimit: 4)
-    let outline = RenderPath(letter.union(edge, using: .winding))
+    // The union of curves that nearly touch, as those of a letter and its edge do, leaves small gaps in the stroke of the
+    // outline. The union of straight lines doesn't.
+    let outline = RenderPath(
+      letter.flattened(threshold: Self.flatness).union(edge.flattened(threshold: Self.flatness), using: .winding))
     outlines.withLock { outlines in
       if outlines.count >= Self.capacity { outlines.removeAll(keepingCapacity: true) }
       outlines[key] = outline
