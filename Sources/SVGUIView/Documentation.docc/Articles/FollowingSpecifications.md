@@ -253,6 +253,21 @@ browsers don't:
   more, by an amount that CSS leaves to user agents. They grow on every side,
   as in Chrome, and keep their advances. Firefox and Safari make them bold to
   the right only, and move the next glyphs a little.
+- Small capitals of `font-variant-caps` that a font doesn't have are its capital
+  letters at 0.7 times the size, as in Chrome and Safari. Firefox draws them at
+  0.8 times. Digits and punctuation keep their size, as CSS Fonts 4 says and
+  Firefox draws them, while Chrome and Safari make them smaller for
+  `all-small-caps`. `unicase` makes only the capital letters smaller.
+- `font-variant-position` changes only the glyphs of a font that has
+  superscripts or subscripts, as in Chrome and Safari, though CSS Fonts 4
+  synthesizes them for the other fonts, as Firefox does. The value `position` of
+  `font-synthesis` is read and has no effect.
+- `font-kerning: normal` sets Japanese text with the proportional forms of its
+  font, as CSS Fonts 4 says and Firefox does, while Chrome and Safari keep every
+  character as wide as the others. The initial value, `auto`, keeps them so too.
+- Ligatures aren't used in text with `letter-spacing`, as in browsers, unless
+  `font-feature-settings` turns them on, as CSS Fonts 4 says and Firefox and
+  Safari do. Chrome doesn't use them even then.
 - Path data is drawn up to its first error, as SVG 2 says. A comma before the
   next command, such as in `M0 0 H10, V10`, is an error in its grammar, so the
   path ends at the comma, as in Firefox. Chrome and Safari go on after it.
@@ -276,7 +291,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- Font features such as `font-variant` and `font-stretch`. The values
-  `small-caps` and `position` of `font-synthesis` are read and have no effect.
+- `font-stretch`, `font-size-adjust`, `font-variant-alternates` and
+  `font-variant-emoji`, and the descriptors of `@font-face` for font features.
 - The pseudo-elements `::first-letter` and `::first-line` of text.
 - Colors wider than Display P3.
