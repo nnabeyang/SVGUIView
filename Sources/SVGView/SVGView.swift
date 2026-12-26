@@ -62,6 +62,7 @@ public struct SVGView: UIViewRepresentable {
     context.coordinator.load(content, into: uiView)
     uiView.contentMode = contentMode.asUIView()
     uiView.configuration = context.environment.svgViewConfiguration
+    uiView.onLinkTap = context.environment.svgLinkTap
   }
 
   public static func dismantleUIView(_: SVGUIView, coordinator: Coordinator) {
@@ -137,7 +138,46 @@ private struct SVGViewConfigurationKey: EnvironmentKey {
   static let defaultValue: SVGUIViewConfiguration = .init()
 }
 
+private struct SVGLinkTapKey: EnvironmentKey {
+  static let defaultValue: (@MainActor (SVGUIView.Link) -> Void)? = nil
+}
+
+extension View {
+  /// Adds an action to perform when a person taps a link in an
+  /// ``SVGView/SVGView`` in this view.
+  ///
+  /// Without an action, tapping a link does nothing. The view never opens a
+  /// link itself, since a document can link to anything. Check the link in
+  /// the action, and open it if your app should:
+  ///
+  /// ```swift
+  /// @Environment(\.openURL) private var openURL
+  ///
+  /// var body: some View {
+  ///   SVGView(contentsOf: url)
+  ///     .onSVGLinkTap { link in
+  ///       guard let url = link.url, url.scheme == "https" else { return }
+  ///       openURL(url)
+  ///     }
+  /// }
+  /// ```
+  ///
+  /// The action isn't performed for a link to an animation of the document,
+  /// which a tap begins.
+  ///
+  /// - Parameter action: The action, which receives the link.
+  public func onSVGLinkTap(_ action: @escaping @MainActor (SVGUIView.Link) -> Void) -> some View {
+    environment(\.svgLinkTap, action)
+  }
+}
+
 extension EnvironmentValues {
+  /// The action to perform when a person taps a link in an SVG view.
+  var svgLinkTap: (@MainActor (SVGUIView.Link) -> Void)? {
+    get { self[SVGLinkTapKey.self] }
+    set { self[SVGLinkTapKey.self] = newValue }
+  }
+
   /// The rendering settings for ``SVGView/SVGView`` instances in this
   /// environment.
   public var svgViewConfiguration: SVGUIViewConfiguration {
