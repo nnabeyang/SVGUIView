@@ -97,6 +97,13 @@ struct SMILAnimationTests {
     ),
   ]
 
+  @Test("an animation of the presentation attribute font-variant changes the capitals")
+  func fontVariant() throws {
+    let content = #"<text id="r">a<set attributeName="font-variant" to="small-caps" begin="1s"/></text>"#
+    #expect(try style(content, at: 0).fontVariants.caps == .normal)
+    #expect(try style(content, at: 2).fontVariants.caps == .smallCaps)
+  }
+
   @Test("SMIL animations change properties at a time", arguments: opacities)
   func animatedOpacities(content: String, time: Double, opacity: Double) throws {
     let style = try style(content, at: time)

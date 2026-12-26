@@ -189,6 +189,12 @@ struct CascadedValues: Sendable {
     {
       declarations += longhands
     }
+    // So is the shorthand `font-variant`.
+    if let text = attributes[FontVariantShorthand.name],
+      let longhands = FontVariantShorthand.declarations(attribute: text)
+    {
+      declarations += longhands
+    }
     // SVG 2 maps `xml:space` to `white-space` in the user agent's style sheet, so that the `white-space` attribute
     // and style sheets override it.
     let whiteSpace: CSSWhiteSpace? =

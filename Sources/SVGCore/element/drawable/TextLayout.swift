@@ -120,6 +120,12 @@ struct TextLine {
   let spacings: [CGFloat]
   /// What to synthesize for the glyphs of the characters of each element of the text, or `nil` if nothing is.
   var syntheses: [FontSynthesis?] = []
+  /// The characters that are drawn as small capitals by a smaller size of their font, whose lines are as high as the
+  /// ones of the font.
+  var smallCapitals: Set<Int> = []
+  /// Whether a feature of the fonts, such as the proportional forms of East Asian characters, moves glyphs from where
+  /// they start.
+  var movesGlyphs = false
 }
 
 /// Where a typographic character of text is, in the user space, as the SVG DOM finds it.
@@ -158,6 +164,9 @@ struct PlacedGlyph {
   /// How far from its origin the center of a glyph is that stands upright in vertical text, or `nil` for a glyph that's
   /// in the line.
   var uprightCenter: CGFloat? = nil
+  /// How far along the line a feature of the font moves the outline of the glyph from the origin of the glyph, which
+  /// is in the transform of the outline for a glyph that stands upright in vertical text.
+  var placement: CGFloat = 0
   /// The transform from the coordinates of the line, with the origin at the origin of the glyph, to the user space.
   /// In vertical text, the line is turned clockwise, and the bounds and the lines of `text-decoration` of the glyph
   /// are in it.
@@ -177,8 +186,12 @@ struct PlacedGlyph {
   /// it has none.
   var letter: CGPath? {
     guard let font else { return nil }
-    if let synthesis { return synthesis.outline(of: glyph, in: font, uprightCenter: uprightCenter) }
-    return CTFontCreatePathForGlyph(font, glyph, nil)
+    let letter =
+      synthesis.map { $0.outline(of: glyph, in: font, uprightCenter: uprightCenter) }
+      ?? CTFontCreatePathForGlyph(font, glyph, nil)
+    guard placement != 0 else { return letter }
+    var translation = CGAffineTransform(translationX: placement, y: 0)
+    return letter?.copy(using: &translation)
   }
 
   /// Adds a path in the coordinates of the line, with the origin at the origin of the glyph, to a path in the user
@@ -361,6 +374,7 @@ struct TextLayout {
       var inlineAdvance: CGFloat
       var isUpright = false
       var synthesis: GlyphSynthesis?
+      var placement: CGFloat = 0
     }
     var lineGlyphs = [LineGlyph]()
     var metrics = [Int: (ascent: CGFloat, descent: CGFloat, textDescent: CGFloat)]()
@@ -405,10 +419,40 @@ struct TextLayout {
         }
         // The bounds of a line go down by the leading below the descent, and a caret goes down to the descent.
         let current = metrics[owner] ?? (0, 0, 0)
+        let scale = line.smallCapitals.contains(character) ? 1 / FontVariants.smallCapitalScale : 1
         metrics[owner] = (
-          max(current.ascent, run.ascent), max(current.descent, run.descent + run.leading),
-          max(current.textDescent, run.descent)
+          max(current.ascent, run.ascent * scale), max(current.descent, (run.descent + run.leading) * scale),
+          max(current.textDescent, run.descent * scale)
         )
+      }
+    }
+    if line.movesGlyphs, !isVertical {
+      // Core Text gives the positions of the outlines, and advances between them. Each glyph starts where its outline
+      // would be without the feature moving it, and advances to the start of the next one.
+      struct Shape: Hashable {
+        let character: Character
+        let font: CTFont
+      }
+      var found = [Shape: CGFloat]()
+      let placements = lineGlyphs.map { glyph -> CGFloat in
+        guard !glyph.isRightToLeft else { return 0 }
+        let shape = Shape(character: characters[glyph.character].character, font: glyph.font)
+        if let placement = found[shape] { return placement }
+        let placement = Self.placement(of: shape.character, in: shape.font)
+        found[shape] = placement
+        return placement
+      }
+      for index in lineGlyphs.indices where !lineGlyphs[index].isRightToLeft {
+        let next = index + 1
+        let hasNext = next < lineGlyphs.count && !lineGlyphs[next].isRightToLeft
+        guard placements[index] != 0 || hasNext && placements[next] != 0 else { continue }
+        let end = lineGlyphs[index].inlineStart + lineGlyphs[index].inlineAdvance
+        lineGlyphs[index].inlineStart -= placements[index]
+        let start = lineGlyphs[index].inlineStart
+        let advance = (hasNext ? lineGlyphs[next].inlineStart - placements[next] : end) - start
+        lineGlyphs[index].advance = advance
+        lineGlyphs[index].inlineAdvance = advance
+        lineGlyphs[index].placement = placements[index]
       }
     }
     if isVertical {
@@ -425,6 +469,10 @@ struct TextLayout {
           let isLastOfCharacter = index + 1 == lineGlyphs.count || lineGlyphs[index + 1].character != glyph.character
           lineGlyphs[index].isUpright = true
           lineGlyphs[index].inlineStart = pen
+          if line.movesGlyphs, let form = Self.verticalForm(of: characters[glyph.character].character, in: glyph.font) {
+            lineGlyphs[index].placement = form.placement
+            advance.width = form.advance
+          }
           lineGlyphs[index].inlineAdvance = advance.width + (isLastOfCharacter ? line.spacings[glyph.character] : 0)
           lineShift = nil
         } else {
@@ -609,7 +657,8 @@ struct TextLayout {
           let origin = CGPoint(x: central - baseline, y: 0).applying(along)
           // The outline is stretched down the line from its vertical origin, and turned about its vertical origin,
           // which is the current text position.
-          outline = CGAffineTransform(translationX: translation.width, y: translation.height).concatenating(rotation)
+          outline = CGAffineTransform(translationX: translation.width, y: translation.height + glyph.placement)
+            .concatenating(rotation)
             .concatenating(scale).concatenating(CGAffineTransform(scaleX: 1, y: stretch)).concatenating(
               CGAffineTransform(translationX: origin.x, y: origin.y))
         }
@@ -657,6 +706,7 @@ struct TextLayout {
       placed.glyph = glyph.glyph
       placed.synthesis = glyph.synthesis
       placed.uprightCenter = uprightCenter
+      placed.placement = glyph.isUpright ? 0 : glyph.placement
       return placed
     }
     self.unplacedCharacters = unplacedCharacters
@@ -982,6 +1032,41 @@ struct TextLayout {
       let path = CGMutablePath()
       glyph.add(letter, to: path)
       return path
+    }
+  }
+
+  /// How far a font moves the outline of a character from where the character starts.
+  private static func placement(of character: Character, in font: CTFont) -> CGFloat {
+    let text = CFAttributedStringCreate(nil, String(character) as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+    return glyphRuns(of: CTLineCreateWithAttributedString(text)).first?.positions.first?.x ?? 0
+  }
+
+  /// The advance down a vertical line of a character of East Asia that stands upright, and how far up a feature of its
+  /// font moves its outline, or `nil` if the character has no vertical forms or more than one glyph.
+  private static func verticalForm(
+    of character: Character, in font: CTFont
+  ) -> (advance: CGFloat, placement: CGFloat)? {
+    guard SVGTextElement.isEastAsian(character) else { return nil }
+    let attributes = [kCTFontAttributeName: font, kCTVerticalFormsAttributeName: true] as [CFString: Any]
+    let text = CFAttributedStringCreate(nil, String(character) as CFString, attributes as CFDictionary)!
+    let runs = glyphRuns(of: CTLineCreateWithAttributedString(text))
+    guard runs.count == 1, var glyph = runs[0].glyphs.first, runs[0].glyphs.count == 1 else { return nil }
+    var translation = CGSize.zero
+    CTFontGetVerticalTranslationsForGlyphs(font, &glyph, &translation, 1)
+    // Core Text ends the line where the outline would end without being moved.
+    let placement = runs[0].positions[0].y - translation.height
+    return (runs[0].advances[0].width - placement, placement)
+  }
+
+  /// The font of each glyph run of a line, and the UTF-16 offsets of its characters.
+  static func fontRanges(of line: CTLine) -> [(font: CTFont, range: Range<Int>)] {
+    let glyphRuns = CTLineGetGlyphRuns(line)
+    return (0..<CFArrayGetCount(glyphRuns)).map { index in
+      let run = unsafeBitCast(CFArrayGetValueAtIndex(glyphRuns, index), to: CTRun.self)
+      let font = CFDictionaryGetValue(
+        CTRunGetAttributes(run), Unmanaged.passUnretained(kCTFontAttributeName).toOpaque())
+      let range = CTRunGetStringRange(run)
+      return (unsafeBitCast(font, to: CTFont.self), range.location..<range.location + range.length)
     }
   }
 

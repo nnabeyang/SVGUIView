@@ -14,6 +14,14 @@ enum PropertyID: String, CaseIterable, Sendable {
   case fontStyle = "font-style"
   case fontSynthesisWeight = "font-synthesis-weight"
   case fontSynthesisStyle = "font-synthesis-style"
+  case fontSynthesisSmallCaps = "font-synthesis-small-caps"
+  case fontKerning = "font-kerning"
+  case fontVariantLigatures = "font-variant-ligatures"
+  case fontVariantCaps = "font-variant-caps"
+  case fontVariantNumeric = "font-variant-numeric"
+  case fontVariantEastAsian = "font-variant-east-asian"
+  case fontVariantPosition = "font-variant-position"
+  case fontFeatureSettings = "font-feature-settings"
   case writingMode = "writing-mode"
   case color
   case fill
@@ -114,6 +122,14 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .fontStyle: visitor.visit(FontStyleProperty.self)
     case .fontSynthesisWeight: visitor.visit(FontSynthesisWeightProperty.self)
     case .fontSynthesisStyle: visitor.visit(FontSynthesisStyleProperty.self)
+    case .fontSynthesisSmallCaps: visitor.visit(FontSynthesisSmallCapsProperty.self)
+    case .fontKerning: visitor.visit(FontKerningProperty.self)
+    case .fontVariantLigatures: visitor.visit(FontVariantLigaturesProperty.self)
+    case .fontVariantCaps: visitor.visit(FontVariantCapsProperty.self)
+    case .fontVariantNumeric: visitor.visit(FontVariantNumericProperty.self)
+    case .fontVariantEastAsian: visitor.visit(FontVariantEastAsianProperty.self)
+    case .fontVariantPosition: visitor.visit(FontVariantPositionProperty.self)
+    case .fontFeatureSettings: visitor.visit(FontFeatureSettingsProperty.self)
     case .writingMode: visitor.visit(WritingModeProperty.self)
     case .color: visitor.visit(ColorProperty.self)
     case .fill: visitor.visit(FillProperty.self)
@@ -386,6 +402,16 @@ struct ComputedStyle: Sendable, Equatable {
       updateRareValues { $0.textUnderlineOffset = newValue }
     }
   }
+  /// The values of the properties that choose glyphs by the features of fonts.
+  var fontVariants: FontVariants {
+    get { rareValues?.values.fontVariants ?? .initial }
+    set {
+      guard newValue != fontVariants else { return }
+      updateRareValues { $0.fontVariants = newValue }
+    }
+  }
+  /// Whether the element has any of the values that few elements have.
+  var hasRareValues: Bool { rareValues != nil }
   /// The values that few elements have, apart from the others, or `nil` if the element has none of them. A style is
   /// copied often, and each byte that it holds makes the copies longer, so these values are kept out of it.
   private var rareValues: RareValues?
@@ -400,12 +426,13 @@ struct ComputedStyle: Sendable, Equatable {
     var textDecorationThickness = TextDecorationThicknessProperty.initial
     var textUnderlineOffset = TextUnderlineOffsetProperty.initial
     var colorMissing: MissingColor?
+    var fontVariants = FontVariants.initial
 
     /// Whether every value is its initial value.
     var isInitial: Bool {
       motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
         && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
-        && colorMissing == nil
+        && colorMissing == nil && fontVariants == .initial
     }
   }
 

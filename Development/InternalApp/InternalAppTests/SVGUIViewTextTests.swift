@@ -84,6 +84,11 @@ extension SnapshotTests {
       try await assertSVGSnapshot(of: file)
     }
 
+    @Test(arguments: SVGFile.all(in: "basic", "text", "font-variant"))
+    func fontVariant(_ file: SVGFile) async throws {
+      try await assertSVGSnapshot(of: file)
+    }
+
     @Test(arguments: SVGFile.all(in: "basic", "text", "glyph-orientation-horizontal"))
     func glyphOrientationHorizontal(_ file: SVGFile) async throws {
       try await assertSVGSnapshot(of: file)

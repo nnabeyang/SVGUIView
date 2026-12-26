@@ -43,12 +43,13 @@ struct TransitionParsingTests {
   func shorthandNames() {
     let names = declared(
       TransitionPropertyProperty.self, style: "transition-property: Text-Decoration, font, marker, font-variant")
-    #expect(names == [.shorthand("text-decoration"), .shorthand("font"), .shorthand("marker"), .unrecognized("font-variant")])
+    #expect(names == [.shorthand("text-decoration"), .shorthand("font"), .shorthand("marker"), .shorthand("font-variant")])
     #expect(TransitionProperty.shorthand("text-decoration").includes(.textDecorationThickness))
     #expect(TransitionProperty.shorthand("font").includes(.fontSize))
     #expect(TransitionProperty.shorthand("marker").includes(.markerMid))
     #expect(!TransitionProperty.shorthand("marker").includes(.fill))
-    #expect(!TransitionProperty.unrecognized("font-variant").includes(.fontSize))
+    #expect(TransitionProperty.shorthand("font-variant").includes(.fontVariantCaps))
+    #expect(!TransitionProperty.unrecognized("font-stretch").includes(.fontSize))
     #expect(TransitionProperty.all.includes(.fill))
   }
 

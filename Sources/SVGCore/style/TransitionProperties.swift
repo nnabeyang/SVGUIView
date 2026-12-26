@@ -31,7 +31,7 @@ enum TransitionProperty: Sendable, Equatable {
     var longhands = [String: Set<PropertyID>]()
     for name in [
       TextDecorationShorthand.name, FontShorthand.name, MarkerShorthand.name, AnimationShorthand.name,
-      TransitionShorthand.name, FontSynthesisShorthand.name,
+      TransitionShorthand.name, FontSynthesisShorthand.name, FontVariantShorthand.name,
     ] {
       longhands[name] = Set((CSSDeclarationParser.longhands(ofShorthand: name) ?? []).map { $0.id })
     }

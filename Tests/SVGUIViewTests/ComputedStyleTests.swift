@@ -765,12 +765,44 @@ struct ComputedStyleTests {
         """#.utf8)
     ).document
     let expected = [
-      "a": ["weight style", "auto", "auto"], "b": ["weight oblique-only", "auto", "oblique-only"],
-      "c": ["none", "none", "none"],
+      "a": ["weight style small-caps", "auto", "auto", "auto"],
+      "b": ["weight oblique-only", "auto", "oblique-only", "none"], "c": ["none", "none", "none", "none"],
     ]
     for (id, values) in expected {
       let style = try #require(document.element(id: id)).computedStyle
-      let names = ["font-synthesis", "font-synthesis-weight", "font-synthesis-style"]
+      let names = ["font-synthesis", "font-synthesis-weight", "font-synthesis-style", "font-synthesis-small-caps"]
+      #expect(names.map(style.property) == values, "\(id)")
+    }
+  }
+
+  @Test("font-variant and font-feature-settings are written as browsers write them")
+  func fontVariants() throws {
+    let document = SVGUIView(
+      data: Data(
+        #"""
+        <svg xmlns="http://www.w3.org/2000/svg"><text id="a" font-variant="small-caps">a</text>
+        <text id="b" style="font-variant: tabular-nums super no-contextual lining-nums unicase; font-kerning: none">b</text>
+        <text id="c" style="font-variant: none; font-feature-settings: 'smcp' off, 'liga', 'kern' 1">c</text>
+        <text id="d" style="font-variant: ruby jis78 jis83; font: small-caps 10px serif">d</text>
+        <text id="e" style="font-variant: none; font-variant-caps: small-caps">e</text></svg>
+        """#.utf8)
+    ).document
+    let names = [
+      "font-variant", "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian",
+      "font-variant-position", "font-kerning", "font-feature-settings",
+    ]
+    let expected = [
+      "a": ["small-caps", "normal", "small-caps", "normal", "normal", "normal", "auto", "normal"],
+      "b": [
+        "no-contextual unicase lining-nums tabular-nums super", "no-contextual", "unicase", "lining-nums tabular-nums",
+        "normal", "super", "none", "normal",
+      ],
+      "c": ["none", "none", "normal", "normal", "normal", "normal", "auto", "\"kern\", \"liga\", \"smcp\" 0"],
+      "d": ["small-caps", "normal", "small-caps", "normal", "normal", "normal", "auto", "normal"],
+      "e": ["", "none", "small-caps", "normal", "normal", "normal", "auto", "normal"],
+    ]
+    for (id, values) in expected {
+      let style = try #require(document.element(id: id)).computedStyle
       #expect(names.map(style.property) == values, "\(id)")
     }
   }
