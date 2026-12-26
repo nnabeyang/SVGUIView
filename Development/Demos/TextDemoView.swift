@@ -11,9 +11,9 @@ struct TextDemo: Hashable {}
 /// - One finger moves the selected text, and two fingers turn it about its center.
 /// - A tap outside the text ends the editing, and a text left empty is removed.
 ///
-/// The text over the sun is on a path, which the characters that a person types into it follow. A button takes the
-/// selected text off the path and puts it on, and a handle where the text starts moves it along the path, and to the
-/// other side of the path where the finger leaves it.
+/// The text over the sun is on a circle around it, which the characters that a person types into it follow. A button takes
+/// the selected text off the circle and puts it on, and a handle where the text starts moves it along the circle, and
+/// to the inside of the circle where the finger leaves it.
 ///
 /// The controls change the fill, the size, the alignment and the outline of the selected text. While a text is
 /// edited, the picture keeps its size, and moves up only where the keyboard would cover the text.
@@ -94,7 +94,7 @@ final class TextDemoModel {
   var element: SVGDocument.Element?
   /// Called after the style of the selected text changed, which moves its frame.
   @ObservationIgnored var styleDidChange: (() -> Void)?
-  /// Puts the selected text on the path over the sun, or takes it off its path.
+  /// Puts the selected text on the circle around the sun, or takes it off its path.
   @ObservationIgnored var togglePath: (() -> Void)?
   /// Puts a text back where it was before its path changed.
   @ObservationIgnored var restore: ((SVGDocument.Element, TextPlace) -> Void)?
@@ -361,8 +361,8 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     <defs><linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#4a90d9"/><stop offset="1" stop-color="#f5c27a"/></linearGradient></defs>
     <rect width="360" height="480" fill="url(#sky)"/>
     <circle cx="260" cy="150" r="50" fill="#ffd54a"/>
-    <path id="arc" d="M198 150 A62 62 0 0 1 322 150" fill="none"/>
-    <text font-size="24" text-anchor="middle" fill="white"><textPath href="#arc" startOffset="50%">Good day</textPath></text>
+    <circle id="ring" cx="260" cy="150" r="62" fill="none"/>
+    <text font-size="24" text-anchor="middle" fill="white"><textPath href="#ring" startOffset="75%">Good day</textPath></text>
     <path d="M0 360 Q90 280 180 350 T360 330 V480 H0 Z" fill="#3f7d4a"/>
     </svg>
     """#
@@ -756,17 +756,18 @@ private final class TextCanvas: UIView, SVGUIViewTextEditingDelegate, UIGestureR
     }
   }
 
-  /// Puts the selected text on the path over the sun, or takes it off its path, which leaves it where it started.
+  /// Puts the selected text on the circle around the sun, or takes it off its path, which leaves it where it started.
   private func togglePath() {
     guard let element = model.element else { return }
     let old = TextPlace(of: element, placement: placements[element])
     if element.textPath != nil {
       element.textPath = nil
     } else {
-      guard let arc = svgView.document.element(id: "arc") else { return }
-      // The text starts, is centered or ends where its anchor is, and leaves the place that it was moved to.
+      guard let ring = svgView.document.element(id: "ring") else { return }
+      // The text starts, is centered or ends where its anchor is, and leaves the place that it was moved to. A circle
+      // begins at its right and goes clockwise, so its upper half is the second half of its length.
       let anchor = element.attribute("text-anchor") ?? "start"
-      element.textPath = SVGTextPath(shape: arc, startOffset: anchor == "end" ? 1 : anchor == "middle" ? 0.5 : 0)
+      element.textPath = SVGTextPath(shape: ring, startOffset: anchor == "end" ? 1 : anchor == "middle" ? 0.75 : 0.5)
       setPlacement(nil, of: element)
     }
     model.registerUndo(of: element, from: old)
