@@ -187,6 +187,9 @@ browsers don't:
 
 - `<textPath>` bends glyphs with `method="stretch"`, and follows the path
   backward with `side="right"`.
+- Text on a closed shape, such as a circle, goes around the shape once and
+  over the point where the shape starts. Browsers cut the text off there, so
+  for them, `startOffset` places the text away from that point.
 - `glyph-orientation-vertical="0"` sets the characters of vertical text
   upright.
 - Selectors match the copies that `<use>` elements make within their own tree.
