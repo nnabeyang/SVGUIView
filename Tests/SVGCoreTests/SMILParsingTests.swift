@@ -55,12 +55,16 @@ struct SMILParsingTests {
     ("anim-1.end - 2s", [.syncbase(id: "anim-1", event: .end, offset: -2)]),
     ("a.b.begin", [.syncbase(id: "a.b", event: .begin, offset: 0)]),
     ("indefinite", [.indefinite]),
-    ("click", [.unresolved]),
-    ("a.click+1s", [.unresolved]),
+    ("click", [.click(id: nil, offset: 0)]),
+    ("click + 2", [.click(id: nil, offset: 2)]),
+    ("a.click+1s", [.click(id: "a", offset: 1)]),
+    ("a.b.click - 500ms", [.click(id: "a.b", offset: -0.5)]),
+    ("mouseover", [.unresolved]),
+    ("a.mousedown+1s", [.unresolved]),
     ("a.repeat(2)", [.unresolved]),
     ("accessKey(s)", [.unresolved]),
     ("wallclock(2026-10-26T12:00:00Z)", [.unresolved]),
-    ("2s; a.end; click", [.offset(2), .syncbase(id: "a", event: .end, offset: 0), .unresolved]),
+    ("2s; a.end; click", [.offset(2), .syncbase(id: "a", event: .end, offset: 0), .click(id: nil, offset: 0)]),
   ]
 
   @Test("begin and end lists", arguments: lists)

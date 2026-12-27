@@ -798,7 +798,8 @@ document.
 ### Beginning and ending SMIL animations
 
 A SMIL animation whose `begin` is `indefinite`, or an event that SVGUIView
-doesn't have, such as `click`, never begins by itself. The element of an
+doesn't have, such as `mouseover`, never begins by itself. One that waits for a
+`click` begins with a tap, as <doc:RespondingToLinks> describes. The element of an
 animation, such as `<animate>`, begins it at the current time with
 ``SVGDocument/Element/beginElement()``, and ends it with
 ``SVGDocument/Element/endElement()``, as the DOM methods of the same names do.

@@ -78,6 +78,12 @@ extension SnapshotTests {
       try await assertSVGSnapshot(of: file, at: time)
     }
 
+    /// Documents whose animations begin and end with taps, after each tap.
+    @Test(arguments: SVGFile.tapped(root: "custom", in: "interaction"))
+    func interaction(_ file: SVGFile, tapping taps: [LinkTap]) async throws {
+      try await assertSVGSnapshots(of: file, tapping: taps)
+    }
+
     /// Documents whose root element gets the class `changed`, which starts transitions, rendered at the times of the
     /// transitions.
     @Test(arguments: SVGFile.all(root: "custom", in: "transition"), times)

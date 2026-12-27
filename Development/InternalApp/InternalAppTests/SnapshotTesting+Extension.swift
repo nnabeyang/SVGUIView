@@ -59,10 +59,10 @@ func assertSVGSnapshot(
     fileID: fileID, filePath: filePath, testName: testName, line: line, column: column)
 }
 
-/// Taps links of an SVG file one after another, and compares the images at times after each tap with their reference
+/// Taps links or other elements of an SVG file one after another, and compares the images at times after each tap with their reference
 /// images, whose names end with the number of the tap and the time after it, such as `-tap2-1500ms`.
 ///
-/// Each link is tapped at its center, at the last time after the tap before it.
+/// Each of them is tapped at its center, at the last time after the tap before it.
 @MainActor
 func assertSVGSnapshots(
   of file: SVGFile,
@@ -84,12 +84,12 @@ func assertSVGSnapshots(
   view.frame = CGRect(origin: .zero, size: UIScreen.main.bounds.size)
   view.layoutIfNeeded()
   for (index, tap) in taps.enumerated() {
-    let links = try view.document.querySelectorAll("a").filter {
-      ($0.attribute("href") ?? $0.attribute("xlink:href")) == tap.href
+    let elements = try view.document.querySelectorAll(tap.selector ?? "a").filter {
+      tap.selector != nil || ($0.attribute("href") ?? $0.attribute("xlink:href")) == tap.href
     }
-    let link = try #require(links.first, sourceLocation: sourceLocation)
-    let box = try #require(await link.boundingBox(), sourceLocation: sourceLocation)
-    let transform = try #require(await link.transformToView(), sourceLocation: sourceLocation)
+    let element = try #require(elements.first, sourceLocation: sourceLocation)
+    let box = try #require(await element.boundingBox(), sourceLocation: sourceLocation)
+    let transform = try #require(await element.transformToView(), sourceLocation: sourceLocation)
     await view.tap(at: CGPoint(x: box.midX, y: box.midY).applying(transform))
     // A tap can move the timeline.
     let tapped = view.currentTime

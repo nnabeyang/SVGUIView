@@ -1,7 +1,8 @@
 import XCTest
 
-/// Tests that a person taps the links of a document in views that scroll and that have gestures of their own, as the
-/// package tests can't: they call what the gesture of the view does, and the other gestures aren't there.
+/// Tests that a person taps the links and the animations of a document in views that scroll and that have gestures of
+/// their own, as the package tests can't: they call what the gesture of the view does, and the other gestures aren't
+/// there.
 ///
 /// The tests check the counts that the link demo shows.
 final class LinkUITests: XCTestCase {
@@ -34,6 +35,33 @@ final class LinkUITests: XCTestCase {
     attachment.name = "faded in"
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  @MainActor
+  func testTappingAnimation() {
+    // Each tap turns the outline of the circle on or off, after it bounces. The clock of the view stops while it's off.
+    let off = document("Alone").screenshot()
+    for isOn in [true, false, true] {
+      tap("Alone", at: Self.middle)
+      let changed = XCTNSPredicateExpectation(
+        predicate: NSPredicate { document, _ in
+          // The element isn't found at times on a busy machine, where a screenshot of it would fail the test.
+          guard let document = document as? XCUIElement, document.exists else { return false }
+          return (document.screenshot().pngRepresentation != off.pngRepresentation) == isOn
+        }, object: document("Alone"))
+      XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, isOn ? "on" : "off")
+      // The circle has stopped bouncing after a second.
+      Thread.sleep(forTimeInterval: 1)
+      let screenshot = document("Alone").screenshot()
+      XCTAssertEqual(screenshot.pngRepresentation != off.pngRepresentation, isOn)
+      let attachment = XCTAttachment(screenshot: screenshot)
+      attachment.name = isOn ? "outline on" : "outline off"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    // What a click begins isn't a link, which the app would be told about.
+    tap("Alone", at: Self.link)
+    XCTAssertTrue(waitForText("Links: 1", in: "Alone Links"))
   }
 
   @MainActor

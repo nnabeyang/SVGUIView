@@ -368,7 +368,7 @@ public class SVGUIView: UIView {
   /// plays the animation, with or without a handler. See
   /// <doc:RespondingToLinks>.
   public var onLinkTap: ((Link) -> Void)?
-  /// The gesture that finds the taps on links.
+  /// The gesture that finds the taps on links and on what begins and ends animations.
   let linkTaps = LinkTapRecognition()
   /// The object that the view tells when the editing of text begins, changes the text and ends.
   public weak var textEditingDelegate: (any SVGUIViewTextEditingDelegate)?
@@ -1517,6 +1517,12 @@ extension SVGUIView: DocumentHost {
   func beginSMILAnimation(_ element: ElementID, at time: Duration) {
     applyDocumentChanges()
     guard let context = baseContext.beginningSMILAnimation(element, at: time.seconds) else { return }
+    animationsDidChange(context)
+  }
+
+  /// Begins and ends the SMIL animations that a click on elements does at a time of the timeline.
+  func click(_ elements: Set<ElementID>, at time: Duration) {
+    guard let context = baseContext.clicking(elements, at: time.seconds) else { return }
     animationsDidChange(context)
   }
 

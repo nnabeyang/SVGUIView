@@ -99,7 +99,9 @@ without them:
 - Scripts and the DOM. An app reads and changes the document with
   ``SVGDocument`` instead. See <doc:ChangingDocuments>.
 - User interaction and events, such as `:hover` and SMIL begin times that wait
-  for a click. An app begins and ends those animations with
+  for `mouseover` or a key. Taps on links and for `click` work, as
+  <doc:RespondingToLinks> describes. An app begins and ends the other
+  animations with
   ``SVGDocument/Element/beginElement()`` and
   ``SVGDocument/Element/endElement()``.
 - SVG fonts.

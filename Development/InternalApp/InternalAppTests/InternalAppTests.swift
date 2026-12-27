@@ -54,17 +54,19 @@ struct SVGFile: Sendable, CustomTestStringConvertible {
   }
 }
 
-/// A tap on a link of an SVG file of the test suite.
+/// A tap on a link, or on another element, of an SVG file of the test suite.
 struct LinkTap: Decodable, Sendable {
-  /// The `href` of the link as written.
-  let href: String
+  /// The `href` of the link as written, or `nil` for a tap on another element.
+  let href: String?
+  /// The selector of the element, the first of which is tapped, or `nil` for a tap on a link.
+  let selector: String?
   /// The times after the tap to render the file at, in milliseconds.
   let times: [Int]
 }
 
 extension SVGFile {
-  /// The SVG files under `<root>/<components>` of the test suite whose links are tapped, sorted by path, each with the
-  /// taps in order.
+  /// The SVG files under `<root>/<components>` of the test suite whose links or other elements are tapped, sorted by
+  /// path, each with the taps in order.
   ///
   /// The taps come from `link-taps.json` at the top of the test suite, which maps the paths of the files from the top
   /// to them.

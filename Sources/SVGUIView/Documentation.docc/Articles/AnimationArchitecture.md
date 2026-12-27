@@ -236,9 +236,11 @@ step, because an element's timing can depend on other elements:
 - `fill="freeze"` maps to a forwards fill. `repeatCount` maps to the iteration
   count, and `repeatDur`, `min` and `max` limit the active duration.
 - Begin and end values that depend on what SVGUIView doesn't have never
-  resolve, the same as `indefinite`: user events such as `click`, because there
-  are no user events without JavaScript, `accessKey()`, `wallclock()`, and the
-  repeats of other animations, such as `a.repeat(2)`. The app can begin and end
+  resolve, the same as `indefinite`: user events other than `click`, such as
+  `mouseover`, `accessKey()`, `wallclock()`, and the repeats of other
+  animations, such as `a.repeat(2)`. A tap in the view is a `click`, which adds
+  its time to the begin or the end list of the animations that wait for it. See
+  <doc:RespondingToLinks>. The app can begin and end
   an animation through the Swift API instead, with
   ``SVGDocument/Element/beginElement()`` and
   ``SVGDocument/Element/endElement()``, which add the times of the view to the
@@ -329,7 +331,8 @@ for animation in document.animations {
   ``SVGDocument/Animation/finished()``. A CSS animation that a change starts
   starts at the time of the change. SMIL animations are begun and ended from
   their elements with ``SVGDocument/Element/beginElement()`` and
-  ``SVGDocument/Element/endElement()``, which replaces event-based begin values.
+  ``SVGDocument/Element/endElement()``, which replaces the event-based begin
+  values that a tap doesn't resolve.
 
 Design notes:
 

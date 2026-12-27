@@ -125,16 +125,11 @@ extension SVGBaseContext {
       // valid only by changing it.
       smil = []
     } else {
-      // The times that the document API begins and ends the SMIL animations at stay with their elements.
-      let added = Dictionary(
-        self.animations.smil.map { ($0.elementID, ($0.addedBegins, $0.addedEnds)) },
-        uniquingKeysWith: { first, _ in first })
+      // The times that the document API and clicks begin and end the SMIL animations at stay with their elements.
+      let before = Dictionary(self.animations.smil.map { ($0.elementID, $0) }, uniquingKeysWith: { first, _ in first })
       smil = SMILAnimation.animations(of: document, stylesheet: stylesheet).map { animation in
         var animation = animation
-        if let (begins, ends) = added[animation.elementID] {
-          animation.addedBegins = begins
-          animation.addedEnds = ends
-        }
+        if let before = before[animation.elementID] { animation.keepAddedTimes(of: before) }
         return animation
       }
     }
@@ -188,7 +183,7 @@ extension SVGBaseContext {
   }
 
   /// The context with another style sheet: the computed values of the elements cascaded with it, and its
-  /// animations. The SMIL animations keep the times that the document API begins and ends them at, the CSS
+  /// animations. The SMIL animations keep the times that the document API and clicks begin and end them at, the CSS
   /// animations play on, and the transitions run on.
   ///
   /// - Parameter time: The time of the document in seconds, which the CSS animations that the style sheet starts
@@ -197,16 +192,12 @@ extension SVGBaseContext {
     let root = document.root.flatMap {
       ElementCursor(root: $0).makeElement(with: stylesheet, languages: document.languages) as? SVGSVGElement
     }
-    let added = Dictionary(
-      self.animations.smil.map { ($0.elementID, ($0.addedBegins, $0.addedEnds)) }, uniquingKeysWith: { first, _ in first })
+    let before = Dictionary(self.animations.smil.map { ($0.elementID, $0) }, uniquingKeysWith: { first, _ in first })
     var animations = DocumentAnimations(
       keyframes: stylesheet.keyframes,
       smil: SMILAnimation.animations(of: document, stylesheet: stylesheet).map { animation in
         var animation = animation
-        if let (begins, ends) = added[animation.elementID] {
-          animation.addedBegins = begins
-          animation.addedEnds = ends
-        }
+        if let before = before[animation.elementID] { animation.keepAddedTimes(of: before) }
         return animation
       }, time: 0)
     animations.findSMILStartedAnimations(in: document, stylesheet: stylesheet)

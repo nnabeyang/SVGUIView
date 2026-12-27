@@ -102,7 +102,7 @@ struct SMILSchedule: Sendable {
   }
 
   /// The times of a `begin` or `end` list, in order, with the times of syncbase values from the intervals found so
-  /// far. Values that don't resolve, such as `indefinite`, give no time.
+  /// far. Values that don't resolve, such as `indefinite`, give no time, and the times of clicks are added to them.
   private static func times(
     of values: [SMILTimeValue], indices: [String: Int], intervals: [[SMILInterval]]
   ) -> [Double] {
@@ -117,7 +117,7 @@ struct SMILSchedule: Sendable {
           let time = event == .begin ? interval.begin : interval.end
           if time.isFinite { times.append(time + offset) }
         }
-      case .indefinite, .unresolved:
+      case .click, .indefinite, .unresolved:
         break
       }
     }
@@ -158,7 +158,8 @@ struct SMILSchedule: Sendable {
       }
       var end: Double?
       if let ends {
-        if let time = ends.first(where: { $0 >= begin }) {
+        let clicked = animation.clickEnds.lazy.filter { $0.intervalBegin == begin && $0.time >= begin }.map(\.time).min()
+        if let time = [ends.first { $0 >= begin }, clicked].compactMap(\.self).min() {
           end = time
         } else if endsCanResolveLater {
           end = .infinity
