@@ -292,8 +292,8 @@ func svgView(
   _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element,
   fromStyledText oldText: SVGStyledText, selection: Range<Int>
 ) {
-  undoManager?.registerUndo(withTarget: element) {
-    $0.setStyledText(oldText, selecting: selection)
+  undoManager?.registerUndo(withTarget: element.document) { _ in
+    element.setStyledText(oldText, selecting: selection)
   }
 }
 
@@ -384,8 +384,8 @@ frame of the caret and the attributes of the selection as `Observable` values:
 SVGView(document: document)
   .svgTextEditing(editing)
   .onSVGTextChange { change in
-    undoManager?.registerUndo(withTarget: change.element) { element in
-      element.setStyledText(change.oldText, selecting: change.oldSelection)
+    undoManager?.registerUndo(withTarget: change.element.document) { _ in
+      change.element.setStyledText(change.oldText, selecting: change.oldSelection)
     }
   }
   .onSVGTextEditingEnd { element in

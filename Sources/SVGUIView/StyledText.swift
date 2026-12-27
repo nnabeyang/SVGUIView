@@ -507,8 +507,8 @@ extension SVGDocument.Element {
   ///   _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element,
   ///   fromStyledText oldText: SVGStyledText, selection: Range<Int>
   /// ) {
-  ///   undoManager?.registerUndo(withTarget: element) {
-  ///     $0.setStyledText(oldText, selecting: selection)
+  ///   undoManager?.registerUndo(withTarget: element.document) { _ in
+  ///     element.setStyledText(oldText, selecting: selection)
   ///   }
   /// }
   /// ```
