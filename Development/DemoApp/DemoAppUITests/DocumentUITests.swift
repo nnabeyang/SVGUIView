@@ -45,6 +45,49 @@ final class DocumentUITests: XCTestCase {
     XCTAssertTrue(waitForCount(0))
   }
 
+  @MainActor
+  func testDraggingHandle() throws {
+    let picture = open("Drag")
+    XCTAssertEqual(try movement().changes, 0)
+    // A drag beside the handle, which is in the middle, moves nothing.
+    dragHandle(in: picture, from: CGVector(dx: 0.1, dy: 0.5), by: 0.3)
+    XCTAssertEqual(try movement().changes, 0)
+    // The width of the view in the units of the document of 1000 by 800, which the view fits in its bounds.
+    let size = picture.frame.size
+    let width = size.width / min(size.width / 1000, size.height / 800)
+    // A fast drag to the right isn't a swipe back.
+    dragHandle(in: picture, from: CGVector(dx: 0.5, dy: 0.5), by: 0.3)
+    XCTAssertEqual(try movement().x, width * 0.3, accuracy: 10)
+    XCTAssertTrue(app.navigationBars["Drag a Shape"].exists)
+    attach("moved")
+    // The handle is where the drag left it.
+    dragHandle(in: picture, from: CGVector(dx: 0.8, dy: 0.5), by: -0.6)
+    XCTAssertEqual(try movement().x, width * -0.3, accuracy: 10)
+    app.switches.firstMatch.switches.firstMatch.tap()
+    dragHandle(in: picture, from: CGVector(dx: 0.2, dy: 0.5), by: 0.3)
+    XCTAssertEqual(try movement().x, 0, accuracy: 10)
+    XCTAssertEqual(try movement().y, 0, accuracy: 10)
+    attach("moved back")
+  }
+
+  /// Drags a finger to the side from a point of the view, as fractions of the view.
+  @MainActor
+  private func dragHandle(in picture: XCUIElement, from start: CGVector, by distance: CGFloat) {
+    picture.coordinate(withNormalizedOffset: start).press(
+      forDuration: 0.1,
+      thenDragTo: picture.coordinate(withNormalizedOffset: CGVector(dx: start.dx + distance, dy: start.dy)),
+      withVelocity: .fast, thenHoldForDuration: 0.2)
+  }
+
+  /// How far the handle of the demo of dragging has moved in the units of its document, and how often the document
+  /// changed.
+  @MainActor
+  private func movement() throws -> (x: Double, y: Double, changes: Int) {
+    let numbers = app.staticTexts["Handle Status"].label.matches(of: /-?\d+/).compactMap { Int($0.output) }
+    guard numbers.count == 3 else { throw XCTestError(.failureWhileWaiting) }
+    return (Double(numbers[0]), Double(numbers[1]), numbers[2])
+  }
+
   /// Opens a demo by the start of its name, and returns its view of the document.
   @MainActor
   private func open(_ name: String) -> XCUIElement {

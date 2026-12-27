@@ -32,7 +32,8 @@ import SVGCore
 /// animations when a view stops showing it, and the next view goes on from
 /// there. One view shows a document at a time. What depends on a view, such as
 /// the elements at a point, bounding boxes and ``animations``, is empty or
-/// `nil` while no view shows the document.
+/// `nil` while no view shows the document. ``takeSnapshot(size:at:scale:)``
+/// renders it into an image also without a view.
 ///
 /// The document is `Observable`, so a SwiftUI view that reads it, such as the
 /// attributes of an element, is updated when the document changes. Any change
@@ -401,6 +402,110 @@ public final class SVGDocument {
     return await host.hits(at: point, tolerance: tolerance).map { Element(document: self, id: $0) }
   }
 
+  /// Waits until the view that shows the document shows the changes made to
+  /// it so far.
+  ///
+  /// A view shows a change a frame or more after an app makes it. This
+  /// returns when the view shows a rendering of every change made before the
+  /// call, so that an app can then remove what it showed instead, such as a
+  /// stand-in that a finger dragged ahead of the document:
+  ///
+  /// ```swift
+  /// shape.removeAttribute("visibility")
+  /// await document.waitUntilDisplayed()
+  /// standIn = nil
+  /// ```
+  ///
+  /// It returns at once if the view already shows the changes, and if no view
+  /// in a window shows the document. It also returns, without the changes
+  /// shown, when the view leaves its window, when another view takes the
+  /// document, when rendering the changes fails, such as when it takes longer
+  /// than ``SVGUIViewConfiguration/timeoutDuration``, and when the task is
+  /// cancelled.
+  public func waitUntilDisplayed() async {
+    let waiter = DisplayWaiterReference()
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        // The task doesn't hold the view while it waits, so that the view can be released.
+        guard !Task.isCancelled, let host, let token = host.addDisplayWaiter(continuation) else {
+          return continuation.resume()
+        }
+        waiter.host = host
+        waiter.token = token
+      }
+    } onCancel: {
+      // The handler can run on any thread, and before the task waits if it's cancelled already.
+      Task { @MainActor in
+        guard let token = waiter.token else { return }
+        waiter.host?.resumeDisplayWaiter(token)
+      }
+    }
+  }
+
+  /// The view that a task waits for, and what cancels the waiting.
+  @MainActor
+  private final class DisplayWaiterReference {
+    weak var host: (any DocumentHost)?
+    var token: Int?
+  }
+
+  /// Renders the document into an image, as a view shows it.
+  ///
+  /// The image includes every change made to the document so far, even the
+  /// ones that the view hasn't rendered yet. By default, it's what the view
+  /// that shows the document displays: in the size of the view, with its
+  /// content mode, and at the time of the animations that it displays.
+  ///
+  /// It also renders a document that no view shows, such as for the thumbnail
+  /// of a document that an app has just made. The image then has the size of
+  /// the document by default, fits the document in another size, and shows
+  /// the time that the last view stopped at:
+  ///
+  /// ```swift
+  /// let document = try await SVGDocument.load(contentsOf: url)
+  /// let thumbnail = try await document.takeSnapshot(
+  ///   size: CGSize(width: 120, height: 120), scale: 2)
+  /// ```
+  ///
+  /// Without a view, the document reads the other files that it refers to as
+  /// the last view that showed it does, or as the default
+  /// ``SVGUIViewConfiguration/externalResources`` allows.
+  ///
+  /// - Note: ``SVGUIView/takeSnapshot(rect:at:scale:)`` renders time zero by
+  ///   default, not the time that the view displays.
+  ///
+  /// - Parameters:
+  ///   - size: The size of the image in points. Pass `nil` to use the size of
+  ///     the view that shows the document, or of the document if no view does
+  ///     or the view has no size yet.
+  ///   - time: The time of the document's animations, which starts at zero
+  ///     when the document is loaded. Pass `nil` to use the time that the view
+  ///     displays, or that the last view stopped at.
+  ///   - scale: The number of pixels in a point of the image. Pass `nil` to
+  ///     use the scale of the screen.
+  /// - Returns: The image, whose width and height in pixels are those of the
+  ///   size times the scale.
+  /// - Throws: ``SVGRenderingError/missingRootElement`` if the document has no
+  ///   root `svg` element, ``SVGRenderingError/zeroSizedRect`` if the size has
+  ///   no width or no height, and the other errors that
+  ///   ``SVGUIView/takeSnapshot(rect:at:scale:)`` throws.
+  public func takeSnapshot(
+    size: CGSize? = nil, at time: Duration? = nil, scale: CGFloat? = nil
+  ) async throws(SVGRenderingError) -> CGImage {
+    if let host {
+      return try await host.snapshot(size: size, at: time, scale: scale)
+    }
+    // A view of its own renders a copy, so that the next view of this document still finds the changes. It plays nothing,
+    // and Reduce Motion doesn't move it to time zero.
+    let view = SVGUIView()
+    view.contentMode = .scaleAspectFit
+    view.configuration = SVGUIViewConfiguration(
+      animation: .paused, playsWithReduceMotion: true,
+      externalResources: presentation.externalResources ?? view.configuration.externalResources)
+    view.document = scratchCopy()
+    return try await view.snapshot(size: size, at: time, scale: scale)
+  }
+
   /// A copy of the document with the changes that the view hasn't rendered yet, which no view shows, to write text
   /// into and measure it without changing this document. Its new elements get identifiers that this document hasn't
   /// used.
@@ -709,6 +814,15 @@ protocol DocumentHost: AnyObject {
   /// displays and in the coordinates of the view, or `nil` if the view doesn't render the element or it paints
   /// nothing.
   func snapshot(of element: ElementID, scale: CGFloat?) async throws(SVGRenderingError) -> SVGDocument.ElementSnapshot?
+  /// An image of the document with its changes in a size, or in the size of the view, at a time, or at the one that
+  /// the view displays.
+  func snapshot(size: CGSize?, at time: Duration?, scale: CGFloat?) async throws(SVGRenderingError) -> CGImage
+  /// Resumes the continuation when the view shows the changes made so far, or won't show them, such as when it leaves
+  /// its window, and returns what cancels it, or `nil` if there is nothing to wait for and the continuation isn't
+  /// resumed.
+  func addDisplayWaiter(_ continuation: CheckedContinuation<Void, Never>) -> Int?
+  /// Resumes a continuation that waits, by what adding it returned.
+  func resumeDisplayWaiter(_ token: Int)
   /// The elements at a point of the view, from the front.
   func hits(at point: CGPoint, tolerance: CGFloat) async -> [ElementID]
   /// The computed value of a property of an element of the document with its changes as text, at the time that the
@@ -1312,12 +1426,16 @@ extension SVGDocument.Element {
   ///
   /// ```swift
   /// if let snapshot = try await shape.takeSnapshot() {
+  ///   shape.setAttribute("visibility", to: "hidden")
+  ///   await svgView.waitUntilDisplayed()
   ///   standIn.contents = snapshot.image
   ///   standIn.frame = snapshot.frame
   ///   svgView.layer.addSublayer(standIn)
-  ///   shape.setAttribute("visibility", to: "hidden")
   /// }
   /// ```
+  ///
+  /// Showing the stand-in after the view has hidden the element keeps both of
+  /// them from showing for a frame.
   ///
   /// The image has the element's own `transform`, clip path, mask, opacity
   /// and filter, and its descendants. It has the transforms of the

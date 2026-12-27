@@ -80,9 +80,9 @@ public class SVGUIView: UIView {
   private(set) var finishWaiters = [(token: Int, id: CSSAnimationID, continuation: CheckedContinuation<Void, Never>)]()
   /// The token of the next task that waits for a CSS animation.
   private var nextFinishWaiterToken = 0
-  /// The tasks that wait until the view shows the contexts of their counts, which ``waitUntilDisplayed()`` adds, with
-  /// the tokens that the cancellations of the tasks find them by.
-  private(set) var displayWaiters = [(token: Int, generation: Int, continuation: CheckedContinuation<Void, Never>)]()
+  /// The tasks that wait until the view shows the changes of its document, which ``waitUntilDisplayed()`` and
+  /// ``SVGDocument/waitUntilDisplayed()`` add.
+  private(set) var displayWaiters = [DisplayWaiter]()
   /// The token of the next task that waits until the view shows the changes of its document.
   private var nextDisplayWaiterToken = 0
   /// The count of the context that the latest rendering that finished rendered, which the view shows, or keeps the
@@ -552,6 +552,8 @@ public class SVGUIView: UIView {
     presentation = presentation.copy()
     storedDocument.host = nil
     resumeWaiters { _ in true }
+    // The other view shows the changes that the tasks wait for.
+    resumeDisplayWaiters(all: true)
     // The view renders the changes made so far, and then nothing more.
     updatePlayback()
   }
@@ -597,6 +599,12 @@ public class SVGUIView: UIView {
     } else if holdsDocument {
       // A view under this one, such as one that a sheet covered, shows the document again.
       storedDocument.showInLatestViewer()
+      // Without a window, the view may never render the changes that the tasks of the document wait for.
+      let waiting = displayWaiters.filter(\.needsWindow)
+      displayWaiters.removeAll(where: \.needsWindow)
+      for waiter in waiting {
+        waiter.continuation.resume()
+      }
     }
     updatePlayback()
   }
@@ -1204,20 +1212,18 @@ public class SVGUIView: UIView {
   /// returns, without the changes shown, if rendering them fails, such as when
   /// it takes longer than ``SVGUIViewConfiguration/timeoutDuration`` and the
   /// view keeps the image before, if new ``data`` replaces the document, if
-  /// the view is released, or if the task is cancelled. A view only renders
-  /// while it's displayed, so for a view that isn't in a window, this waits
-  /// until it is.
+  /// another view takes the document, if the view is released, or if the task
+  /// is cancelled. A view only renders while it's displayed, so for a view
+  /// that isn't in a window, this waits until it is.
+  /// ``SVGDocument/waitUntilDisplayed()`` doesn't wait for a window.
   public func waitUntilDisplayed() async {
-    applyDocumentChanges()
-    let target = contextGeneration
-    guard shownContextGeneration < target, hasRenderingToShow else { return }
-    let token = nextDisplayWaiterToken
-    nextDisplayWaiterToken += 1
+    guard let (token, target) = displayWaiterToken() else { return }
     await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         // A task that is cancelled before it waits doesn't wait.
         guard !Task.isCancelled else { return continuation.resume() }
-        displayWaiters.append((token, target, continuation))
+        displayWaiters.append(
+          DisplayWaiter(token: token, generation: target, needsWindow: false, continuation: continuation))
       }
     } onCancel: { [weak self] in
       // The handler can run on any thread, and runs before the task waits if it's cancelled already, so the waiter is
@@ -1226,13 +1232,40 @@ public class SVGUIView: UIView {
     }
   }
 
+  /// A task that waits until the view shows the changes of its document.
+  struct DisplayWaiter {
+    /// What the cancellation of the task finds it by.
+    let token: Int
+    /// The count of the context that the task waits for.
+    let generation: Int
+    /// Whether the task stops waiting when the view leaves its window.
+    let needsWindow: Bool
+    let continuation: CheckedContinuation<Void, Never>
+  }
+
+  /// The token of a new task that waits until the view shows the changes made so far, and the count of the context
+  /// with them, or `nil` if the view shows them or renders nothing more.
+  private func displayWaiterToken() -> (token: Int, generation: Int)? {
+    applyDocumentChanges()
+    guard shownContextGeneration < contextGeneration, hasRenderingToShow else { return nil }
+    defer { nextDisplayWaiterToken += 1 }
+    return (nextDisplayWaiterToken, contextGeneration)
+  }
+
+  func addDisplayWaiter(_ continuation: CheckedContinuation<Void, Never>) -> Int? {
+    guard window != nil, let (token, generation) = displayWaiterToken() else { return nil }
+    displayWaiters.append(
+      DisplayWaiter(token: token, generation: generation, needsWindow: true, continuation: continuation))
+    return token
+  }
+
   /// Whether a rendering is in progress, or the layer is to be displayed, which starts one.
   private var hasRenderingToShow: Bool {
     isRendering || layer.needsDisplay()
   }
 
   /// Lets the task go on that waits until the view shows the changes with a token, if it still waits.
-  private func resumeDisplayWaiter(_ token: Int) {
+  func resumeDisplayWaiter(_ token: Int) {
     guard let index = displayWaiters.firstIndex(where: { $0.token == token }) else { return }
     displayWaiters.remove(at: index).continuation.resume()
   }
@@ -1242,7 +1275,7 @@ public class SVGUIView: UIView {
   private func resumeDisplayWaiters(all: Bool = false) {
     guard !displayWaiters.isEmpty else { return }
     let all = all || !hasRenderingToShow
-    var waiting = [(token: Int, generation: Int, continuation: CheckedContinuation<Void, Never>)]()
+    var waiting = [DisplayWaiter]()
     for waiter in displayWaiters {
       if all || waiter.generation <= shownContextGeneration {
         waiter.continuation.resume()
@@ -1790,6 +1823,14 @@ extension SVGUIView: DocumentHost {
   @concurrent
   private static func frontmostHit(in tree: RenderTree, at point: CGPoint) async -> RenderID? {
     tree.frontmostHit(at: point)
+  }
+
+  func snapshot(size: CGSize?, at time: Duration?, scale: CGFloat?) async throws(SVGRenderingError) -> CGImage {
+    // The changes can change the size of the document.
+    applyDocumentChanges()
+    // A view that hasn't been laid out has no size yet.
+    let size = size ?? (bounds.isEmpty ? intrinsicContentSize : bounds.size)
+    return try await snapshot(rect: CGRect(origin: .zero, size: size), at: time ?? displayedTime, scale: scale)
   }
 
   func snapshot(of element: ElementID, scale: CGFloat?) async throws(SVGRenderingError) -> SVGDocument.ElementSnapshot? {
