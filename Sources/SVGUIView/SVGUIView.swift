@@ -399,6 +399,16 @@ public class SVGUIView: UIView {
   let linkTaps = LinkTapRecognition()
   /// The object that the view tells when the editing of text begins, changes the text and ends.
   public weak var textEditingDelegate: (any SVGUIViewTextEditingDelegate)?
+  /// The state of the editing of text that a SwiftUI app observes, or `nil`. Changing it ends the editing.
+  package var textEditingState: SVGTextEditing? {
+    didSet {
+      if textEditingState !== oldValue { endTextEditing() }
+    }
+  }
+  /// Called after the text that is edited changed, as the ``textEditingDelegate`` is.
+  package var onTextChange: ((SVGTextChange) -> Void)?
+  /// Called after the editing of an element ended, if it had begun.
+  package var onTextEditingEnd: ((SVGDocument.Element) -> Void)?
   /// Whether a person can change the attributes of the text that is edited with the edit menu and the keyboard, such
   /// as bold with ⌘B, as `allowsEditingTextAttributes` lets them in a text view. It's `false` by default, and an app
   /// can always change them with ``setTextAttribute(_:to:in:)``.

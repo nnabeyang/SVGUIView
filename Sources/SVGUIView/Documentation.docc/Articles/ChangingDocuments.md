@@ -373,9 +373,26 @@ With ``SVGUIView/SVGUIView/allowsEditingTextAttributes``, a person also toggles
 bold, italic and underline with the edit menu and with ⌘B, ⌘I and ⌘U of a
 keyboard. ``SVGDocument/Element/styledText`` reads the text with the
 attributes of its runs as an ``SVGStyledText``, and
-``SVGDocument/Element/setStyledText(_:selecting:)`` writes it, which undoes a change. `SVGView` doesn't edit text: a SwiftUI app that
-edits text wraps an ``SVGUIView/SVGUIView`` in a `UIViewRepresentable` of its
-own.
+``SVGDocument/Element/setStyledText(_:selecting:)`` writes it, which undoes a
+change.
+
+In SwiftUI, an ``SVGTextEditing`` edits the text of a document that an `SVGView`
+shows. It begins and ends the editing, and has the text, the selection, the
+frame of the caret and the attributes of the selection as `Observable` values:
+
+```swift
+SVGView(document: document)
+  .svgTextEditing(editing)
+  .onSVGTextChange { change in
+    undoManager?.registerUndo(withTarget: change.element) { element in
+      element.setStyledText(change.oldText, selecting: change.oldSelection)
+    }
+  }
+  .onSVGTextEditingEnd { element in
+    if element.textContent.isEmpty { element.remove() }
+  }
+Button("Bold") { editing.toggleBold() }
+```
 
 ### Wrapping the lines of a box of text
 

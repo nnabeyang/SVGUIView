@@ -226,23 +226,36 @@ typealias CaretGeometry = (point: CGPoint, ascent: CGPoint, descent: CGPoint)
 final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelectionDisplayInteractionDelegate {
   let element: SVGDocument.Element
   weak var view: SVGUIView?
+  /// The state of the editing that a SwiftUI app observes, or `nil`.
+  let state: SVGTextEditing?
+  /// Whether the editing began, which it does when the transform of the text is found.
+  var hasBegun = false
   /// The characters of the text, with a line feed between the lines.
   var text: [Character]
   /// The attributes of the run of each character, which are none for a line feed.
   var attributes: [[String: String]]
   /// The attributes of the characters that are typed next, which an attribute that is set without a selection gives,
   /// or `nil` for the attributes of the characters around the caret. Moving the selection removes them.
-  var typingAttributes: [String: String]?
+  var typingAttributes: [String: String]? {
+    didSet {
+      if typingAttributes != oldValue { tellState(.typingAttributes) }
+    }
+  }
   var selection: Range<Int> {
     // The edit menu that the view shows is for the selection that a dragged handle made.
     didSet {
       guard selection != oldValue else { return }
       dismissEditMenu()
       turnCursorViews()
+      tellState(.selection)
     }
   }
   /// The characters that the keyboard marks while they're composed, or `nil`.
-  var marked: Range<Int>?
+  var marked: Range<Int>? {
+    didSet {
+      if marked != oldValue { tellState(.markedRange) }
+    }
+  }
   /// The text and the selection before the marked characters began, which the change that commits them changes from.
   var beforeMarking: (text: SVGStyledText, selection: Range<Int>)?
   var markedTextStyle: [NSAttributedString.Key: Any]?
@@ -260,6 +273,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     didSet {
       // The caret turns its bar by the angle of the text.
       turnCursorViews()
+      if transform != oldValue { tellState(.frames) }
     }
   }
 
@@ -340,6 +354,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   init(element: SVGDocument.Element, view: SVGUIView, text: SVGStyledText, isVertical: Bool) {
     self.element = element
     self.view = view
+    state = view.textEditingState
     self.text = Array(text.string)
     attributes = Self.lineFeedsWithoutAttributes(Array(text.string), text.characterAttributes)
     self.isVertical = isVertical
@@ -347,6 +362,11 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     super.init()
     markLayer.fillColor = nil
     markLayer.lineWidth = 2
+  }
+
+  /// Tells the observers of the state that a value changed.
+  func tellState(_ change: SVGTextEditing.Change) {
+    state?.sessionDidChange(change, of: self)
   }
 
   /// Begins a finding of the transform, and gives its number.
@@ -411,6 +431,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     beforeMarking = nil
     typingAttributes = nil
     invalidateLayout()
+    tellState(.text)
     return true
   }
 
@@ -433,6 +454,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     cachedIsOnPath = nil
     cachedEmptyCaret = nil
     turnCursorViews()
+    tellState(.frames)
   }
 
   /// The offsets where the lines start: after each line feed, and where a paragraph of a text that wraps in a width
@@ -564,6 +586,8 @@ extension SVGUIView {
       await Task.yield()
       self?.prepareSpellChecker()
     }
+    session.hasBegun = true
+    session.state?.sessionDidBegin(session)
     textEditingDelegate?.svgViewDidBeginTextEditing(self, element: element)
     return true
   }
@@ -632,6 +656,8 @@ extension SVGUIView {
     guard let session = textEditing else { return }
     if session.marked != nil {
       unmarkText()
+      // The app can end the editing when it hears of the change.
+      guard textEditing === session else { return }
     }
     textEditing = nil
     session.display?.isActivated = false
@@ -648,7 +674,9 @@ extension SVGUIView {
     removeInteraction(session.editMenu)
     session.markLayer.removeFromSuperlayer()
     resignFirstResponder()
+    session.state?.sessionDidEnd(session)
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)
+    if session.hasBegun { onTextEditingEnd?(session.element) }
   }
 
   /// Whether a point of the view is outside the text that is edited, where a tap ends the editing.
@@ -680,6 +708,20 @@ extension SVGUIView {
     return TurnedRect(around: corners, angle: session.angle)
   }
 
+  /// The rectangle around characters of the text that is edited in the coordinates of the view, or around the caret
+  /// where there are none, or where nothing is drawn for them.
+  func frame(of range: Range<Int>, in session: TextEditingSession) -> CGRect {
+    let frame =
+      range.isEmpty
+      ? .null
+      : selectionRects(for: TextEditingRange(range)).reduce(CGRect.null) {
+        $0.union($1.rect.applying($1.transform))
+      }
+    guard frame.isNull else { return frame }
+    let caret = caret(at: range.lowerBound, in: session)
+    return caret.rect.applying(caret.transform)
+  }
+
   // MARK: - Changing the text
 
   /// Replaces characters of the text, and puts the selection and the marked characters where they're given.
@@ -709,6 +751,7 @@ extension SVGUIView {
     session.beforeMarking = isMarked ? old : nil
     StyledTextContent.write(session.styledText, into: session.element)
     session.invalidateLayout()
+    session.tellState(.text)
     updateMarkLayer(of: session)
     if movesSelection { session.inputDelegate?.selectionDidChange(self) }
     session.display?.setNeedsSelectionUpdate()
@@ -719,11 +762,16 @@ extension SVGUIView {
     // The delegate can change the document or end the editing, so it's called once, after everything else. The marked
     // characters change the text once, when they're committed.
     if !isMarked, session.styledText != old.text {
-      textEditingDelegate?.svgView(
-        self, didChangeTextOf: session.element, fromStyledText: old.text, selection: old.selection)
+      tellTextChange(of: session.element, from: old.text, selection: old.selection)
     } else if wasMarked || isMarked {
       textEditingDelegate?.svgView(self, didChangeMarkedTextOf: session.element)
     }
+  }
+
+  /// Tells the delegate and the handler that the text of the element or the attributes of its runs changed.
+  private func tellTextChange(of element: SVGDocument.Element, from old: SVGStyledText, selection: Range<Int>) {
+    textEditingDelegate?.svgView(self, didChangeTextOf: element, fromStyledText: old, selection: selection)
+    onTextChange?(SVGTextChange(element: element, oldText: old, oldSelection: selection))
   }
 
   /// Activates the display of the selection again, after the marked characters or where they are change.
@@ -1393,12 +1441,12 @@ extension SVGUIView: UITextInput {
     session.inputDelegate?.selectionWillChange(self)
     StyledTextContent.write(session.styledText, into: session.element)
     session.invalidateLayout()
+    session.tellState(.text)
     updateMarkLayer(of: session)
     session.inputDelegate?.selectionDidChange(self)
     session.display?.setNeedsSelectionUpdate()
     refreshTextEditingTransform()
-    textEditingDelegate?.svgView(
-      self, didChangeTextOf: session.element, fromStyledText: old, selection: session.selection)
+    tellTextChange(of: session.element, from: old, selection: session.selection)
   }
 
   /// The attributes that every character of a range of the text that is edited has with the same value, or the
@@ -1475,6 +1523,12 @@ extension SVGUIView: UITextInput {
     setTextAttribute(name, to: allOn ? (inherited ? off : nil) : (inherited ? nil : on))
   }
 
+  /// Whether a person can change the attributes of the text with the edit menu and the keyboard, which the view or the
+  /// state of the editing allows.
+  private var offersTextAttributes: Bool {
+    allowsEditingTextAttributes || textEditing?.state?.allowsEditingTextAttributes == true
+  }
+
   /// Whether the edit menu and the keyboard offer an action for the text that is edited, as a text view offers it:
   /// Cut and Copy with a selection, Select and Select All with a caret in text, Paste with text to paste, and the
   /// toggles of bold, italic and underline with ``allowsEditingTextAttributes``, except underline in text that it or an
@@ -1483,10 +1537,10 @@ extension SVGUIView: UITextInput {
     guard let session = textEditing else { return super.canPerformAction(action, withSender: sender) }
     switch action {
     case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)):
-      return allowsEditingTextAttributes
+      return offersTextAttributes
     case #selector(toggleUnderline(_:)):
       // The underline of the text or of an element around it is on every character, and no run can remove it.
-      return allowsEditingTextAttributes && !session.element.hasUnderlineInEffect
+      return offersTextAttributes && !session.element.hasUnderlineInEffect
     case #selector(cut(_:)), #selector(copy(_:)):
       return !session.selection.isEmpty
     case #selector(select(_:)):
@@ -1517,17 +1571,32 @@ extension SVGUIView: UITextInput {
   }
 
   override public func toggleBoldface(_: Any?) {
-    guard allowsEditingTextAttributes else { return }
+    guard offersTextAttributes else { return }
+    toggleBold()
+  }
+
+  /// Makes the selection bold, or not bold if all of it is.
+  func toggleBold() {
     toggleTextAttribute("font-weight", on: "bold", off: "normal") {
       $0 == "bold" || $0 == "bolder" || (Double($0) ?? 0) >= 600
     }
   }
 
   override public func toggleItalics(_: Any?) {
-    guard allowsEditingTextAttributes else { return }
+    guard offersTextAttributes else { return }
+    toggleItalic()
+  }
+
+  /// Makes the selection italic, or not italic if all of it is.
+  func toggleItalic() {
     toggleTextAttribute("font-style", on: "italic", off: "normal") {
       $0.hasPrefix("italic") || $0.hasPrefix("oblique")
     }
+  }
+
+  override public func toggleUnderline(_: Any?) {
+    guard offersTextAttributes else { return }
+    toggleUnderline()
   }
 
   /// Underlines the selection, or removes the underline of its runs if every character of it has one.
@@ -1535,8 +1604,8 @@ extension SVGUIView: UITextInput {
   /// A run can't remove the underline that the text or an element around it declares, which decorates every
   /// character of the text, as CSS propagates the lines of `text-decoration` rather than inheriting them, so the
   /// toggle does nothing in such text.
-  override public func toggleUnderline(_: Any?) {
-    guard allowsEditingTextAttributes, let session = textEditing, !session.element.hasUnderlineInEffect else { return }
+  func toggleUnderline() {
+    guard let session = textEditing, !session.element.hasUnderlineInEffect else { return }
     func isOn(_ attributes: [String: String]) -> Bool {
       attributes["text-decoration"]?.split(separator: " ").contains("underline") ?? false
     }
