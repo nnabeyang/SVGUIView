@@ -249,6 +249,8 @@ of those rules and for the features that SVGUIView doesn't support.
 - ``SVGDocument/TextLayout``
 - ``SVGDocument/CharacterGeometry``
 - ``SVGUIViewTextEditingDelegate``
+- ``SVGTextEditing``
+- ``SVGTextChange``
 - ``SVGStyledText``
 - ``SVGTextPath``
 - ``SVGTextPathPosition``
