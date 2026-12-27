@@ -8,6 +8,9 @@ public import SwiftUI
 /// and when the data changes, it keeps showing the previous image until the new
 /// data is parsed.
 ///
+/// An app that changes the document creates an `SVGDocument` that it keeps,
+/// and gives it to the view with ``init(document:contentMode:)``.
+///
 /// The view takes its rendering settings from
 /// ``SwiftUICore/EnvironmentValues/svgViewConfiguration``.
 public struct SVGView: UIViewRepresentable {
@@ -16,6 +19,18 @@ public struct SVGView: UIViewRepresentable {
     /// SVG data, with the URL that its relative URLs are relative to.
     case data(Data, baseURL: URL?)
     case file(URL)
+    /// A document that the app keeps.
+    case document(SVGDocument)
+
+    static func == (lhs: Content, rhs: Content) -> Bool {
+      switch (lhs, rhs) {
+      case (.data(let data, let baseURL), .data(let otherData, let otherBaseURL)):
+        data == otherData && baseURL == otherBaseURL
+      case (.file(let url), .file(let otherURL)): url == otherURL
+      case (.document(let document), .document(let otherDocument)): document === otherDocument
+      default: false
+      }
+    }
   }
 
   let content: Content
@@ -49,6 +64,55 @@ public struct SVGView: UIViewRepresentable {
     self.contentMode = contentMode
   }
 
+  /// Creates a view that displays a document that your app keeps, reads and
+  /// changes.
+  ///
+  /// The view shows the changes of the document at its next rendering, and
+  /// showing the view again doesn't parse the document again. Keep the
+  /// document in the state of a view or in a model:
+  ///
+  /// ```swift
+  /// struct BadgeView: View {
+  ///   @State private var document = SVGDocument(data: badge)
+  ///
+  ///   var body: some View {
+  ///     SVGView(document: document)
+  ///     Button("Highlight") {
+  ///       document.element(id: "star")?.setAttribute("fill", to: "gold")
+  ///     }
+  ///     Text(document.element(id: "star")?.attribute("fill") ?? "none")
+  ///   }
+  /// }
+  /// ```
+  ///
+  /// `SVGDocument.load(_:baseURL:)` parses a larger document off the main
+  /// actor. The document is `Observable`, so the text of the example changes
+  /// with the document.
+  ///
+  /// The points and the rectangles of the document's elements are in the
+  /// coordinates of the view, so the location of a gesture of the view finds
+  /// the elements there:
+  ///
+  /// ```swift
+  /// SVGView(document: document)
+  ///   .onTapGesture { location in
+  ///     Task { selected = await document.element(at: location, tolerance: 8) }
+  ///   }
+  /// ```
+  ///
+  /// One view shows a document at a time. When the document is in more than
+  /// one view, the one that appeared last shows it, and the others keep the
+  /// last image that they showed. When that view disappears, the one before
+  /// it goes on.
+  ///
+  /// - Parameters:
+  ///   - document: The document to display.
+  ///   - contentMode: How the image fits into the view's bounds.
+  public init(document: SVGDocument, contentMode: SwiftUI.ContentMode = .fit) {
+    content = .document(document)
+    self.contentMode = contentMode
+  }
+
   public func makeCoordinator() -> Coordinator {
     Coordinator()
   }
@@ -59,13 +123,15 @@ public struct SVGView: UIViewRepresentable {
   }
 
   public func updateUIView(_ uiView: SVGUIView, context: Context) {
-    context.coordinator.load(content, into: uiView)
     uiView.contentMode = contentMode.asUIView()
     uiView.configuration = context.environment.svgViewConfiguration
     uiView.onLinkTap = context.environment.svgLinkTap
+    // A document is shown at once, with the configuration.
+    context.coordinator.load(content, into: uiView)
   }
 
-  public static func dismantleUIView(_: SVGUIView, coordinator: Coordinator) {
+  public static func dismantleUIView(_ uiView: SVGUIView, coordinator: Coordinator) {
+    uiView.endTextEditing()
     coordinator.cancel()
   }
 
@@ -82,15 +148,21 @@ public struct SVGView: UIViewRepresentable {
       // The SwiftUI view is updated whenever its parent's body is, mostly with the same content.
       guard content != self.content else { return }
       self.content = content
-      task?.cancel()
-      task = Task { [weak uiView] in
-        let (data, baseURL) =
-          switch content {
-          case .data(let data, let baseURL): (data, baseURL)
-          case .file(let url): (await Self.read(url), url)
-          }
-        guard !Task.isCancelled else { return }
-        await uiView?.setData(data, baseURL: baseURL)
+      cancel()
+      switch content {
+      case .data(let data, let baseURL):
+        task = Task { [weak uiView] in
+          guard !Task.isCancelled else { return }
+          await uiView?.setData(data, baseURL: baseURL)
+        }
+      case .file(let url):
+        task = Task { [weak uiView] in
+          let data = await Self.read(url)
+          guard !Task.isCancelled else { return }
+          await uiView?.setData(data, baseURL: url)
+        }
+      case .document(let document):
+        uiView.document = document
       }
     }
 

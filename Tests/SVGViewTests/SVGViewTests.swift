@@ -9,7 +9,7 @@ import UIKit
 @Suite("SVGView")
 struct SVGViewTests {
   /// A document whose size is 200 × 200 points, from its view box.
-  nonisolated private static let document = Data(
+  nonisolated fileprivate static let document = Data(
     #"<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="200"/></svg>"#
       .utf8)
 
@@ -116,5 +116,114 @@ struct SVGViewTests {
     await coordinator.task?.value
     #expect(uiView.data == Self.document)
     #expect(uiView.baseURL == nil)
+  }
+
+  @Test("a view shows a document that the app keeps at once, and showing data after it cancels nothing of the other")
+  func document() async throws {
+    let coordinator = SVGView.Coordinator()
+    let uiView = SVGUIView()
+    let document = SVGDocument(data: Self.document)
+    coordinator.load(.data(Self.document, baseURL: nil), into: uiView)
+    let loading = try #require(coordinator.task)
+    coordinator.load(.document(document), into: uiView)
+    #expect(coordinator.task == nil)
+    await loading.value
+    #expect(uiView.document === document)
+    coordinator.load(.data(Self.document, baseURL: nil), into: uiView)
+    await coordinator.task?.value
+    #expect(uiView.document !== document)
+    #expect(uiView.data == Self.document)
+    coordinator.load(.document(document), into: uiView)
+    #expect(uiView.document === document)
+  }
+
+  /// The document and what the views of a test show.
+  @MainActor
+  @Observable
+  final class Model {
+    let document = SVGDocument(data: SVGViewTests.document)
+    var showsSecond = false
+    var updates = 0
+    @ObservationIgnored var bodies = 0
+  }
+
+  private struct Views: View {
+    let model: Model
+
+    var body: some View {
+      VStack {
+        Text("\(model.updates)")
+        SVGView(document: model.document).fixedSize().frame(height: 100 + CGFloat(model.updates))
+        if model.showsSecond {
+          SVGView(document: model.document).frame(height: 50 + CGFloat(model.updates))
+        }
+        Reader(model: model)
+      }
+    }
+  }
+
+  /// A view that reads the document.
+  private struct Reader: View {
+    let model: Model
+
+    var body: some View {
+      model.bodies += 1
+      return Text(model.document.rootElement?.attribute("width") ?? "")
+    }
+  }
+
+  @Test("two views of a document don't take it from each other when they're updated, and the first goes on alone")
+  func twoViews() async throws {
+    let model = Model()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    window.rootViewController = UIHostingController(rootView: Views(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    func views() -> [SVGUIView] {
+      func find(in view: UIView) -> [SVGUIView] {
+        (view as? SVGUIView).map { [$0] } ?? view.subviews.flatMap(find(in:))
+      }
+      return find(in: window)
+    }
+    func settle(until condition: () -> Bool) async throws {
+      let deadline = ContinuousClock.now + .seconds(20)
+      while !condition(), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+        window.layoutIfNeeded()
+      }
+      #expect(condition())
+    }
+    /// The view that shows a new element, which only the view that shows the document finds.
+    func isShown(in view: SVGUIView) async -> Bool {
+      let tapped = await view.beginTextEditing(of: text)
+      view.endTextEditing()
+      return tapped
+    }
+    window.layoutIfNeeded()
+    let first = try #require(views().first)
+    #expect(first.document === model.document)
+    #expect(first.bounds.size == CGSize(width: 200, height: 200))
+    let text = model.document.createElement("text")
+    text.textContent = "a"
+    try model.document.rootElement?.append(text)
+    #expect(await isShown(in: first))
+    // A change of the document updates the view that reads it, and the size of the view that shows it.
+    try await Task.sleep(for: .milliseconds(50))
+    let bodies = model.bodies
+    model.document.rootElement?.setAttribute("width", to: "120")
+    try await settle { model.bodies > bodies && first.bounds.width == 120 }
+    model.showsSecond = true
+    try await settle { views().count == 2 }
+    let second = try #require(views().first { $0 !== first })
+    for _ in 0..<3 {
+      let height = second.bounds.height
+      model.updates += 1
+      try await settle { second.bounds.height != height }
+      #expect(await !isShown(in: first))
+      #expect(await isShown(in: second))
+    }
+    model.showsSecond = false
+    try await settle { views().count == 1 }
+    #expect(await isShown(in: first))
   }
 }
