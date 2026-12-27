@@ -31,7 +31,8 @@ svgView.document = document
 One view shows a document at a time, and what depends on the view, such as the
 bounding boxes and the elements at a point, is `nil` or empty while none does.
 In SwiftUI, `SVGView(document:)` shows a document, and a view that reads the
-document is updated when it changes.
+document is updated when it changes. The article "Editing documents in SwiftUI"
+of the `SVGView` module builds a small editor with it.
 
 ### Finding elements
 

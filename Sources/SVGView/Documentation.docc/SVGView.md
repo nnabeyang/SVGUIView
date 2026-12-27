@@ -73,76 +73,14 @@ struct ShapesView: View {
 ```
 
 The document is `Observable`: the text of the example changes when the
-attribute does. A view that reads the document is updated with every change of
-it, so read it in a small view if the document changes at every frame, such as
-while a finger drags a shape.
-
-One view shows a document at a time. When a document is in more than one view,
-such as in a sheet over another view, the view that appeared last shows it, and
-the one under it keeps its last image and goes on when the sheet is dismissed.
-
-`document.takeSnapshot()` renders an image of what the view shows, and
-`document.waitUntilDisplayed()` waits until the view shows the changes made so
-far.
-
-### Editing text
+attribute does.
 
 To let a person type into a `<text>` element of the document, keep an
-`SVGTextEditing`, a type of the `SVGUIView` module, and give it to the view with
-``SwiftUICore/View/svgTextEditing(_:)``. `begin(_:selecting:)` shows the
-keyboard, and the person types and selects text as in a text field, until a tap
-outside the text or `end()`.
+`SVGTextEditing`, also a type of the `SVGUIView` module, and give it to the view
+with ``SwiftUICore/View/svgTextEditing(_:)``.
 
-```swift
-struct TitleView: View {
-  @State private var editing = SVGTextEditing()
-  @State private var changes: [SVGTextChange] = []
-  let document: SVGDocument
-
-  var body: some View {
-    SVGView(document: document)
-      .svgTextEditing(editing)
-      .onSVGTextChange { changes.append($0) }
-      .onSVGTextEditingEnd { element in
-        if element.textContent.isEmpty { element.remove() }
-      }
-    Button("Edit the title") {
-      guard let title = document.element(id: "title") else { return }
-      Task { await editing.begin(title) }
-    }
-    Button("Bold") { editing.toggleBold() }
-      .disabled(editing.element == nil)
-    Button("Undo") {
-      guard let change = changes.popLast() else { return }
-      change.element.setStyledText(change.oldText, selecting: change.oldSelection)
-    }
-  }
-}
-```
-
-The text, the selection, the characters that the keyboard composes and the
-frame of the caret are `Observable` values of the state, so an app can show the
-controls for the selection, or move the view above the keyboard.
-
-To begin the editing with a tap on a text, turn the gesture off while a text is
-edited, with `gesture(_:isEnabled:)`, so that the taps in the text move the caret
-and select words instead of beginning the editing again:
-
-```swift
-SVGView(document: document)
-  .svgTextEditing(editing)
-  .gesture(
-    SpatialTapGesture().onEnded { tap in
-      Task {
-        guard let text = await document.element(at: tap.location), text.localName == "text" else { return }
-        await editing.begin(text)
-      }
-    }, isEnabled: editing.element == nil)
-```
-
-The editing goes on without the keyboard when another view takes the keyboard,
-such as a `TextField`, and a tap on the text shows the keyboard again. Call
-`end()` to end it then.
+<doc:EditingInSwiftUI> builds a small editor that selects, moves and types into
+the elements of a document, undoes the changes, and saves the document.
 
 ### Opening links
 
@@ -182,8 +120,9 @@ Taps on links to the SMIL animations of a document, and on what begins them with
 
 - ``SwiftUICore/EnvironmentValues/svgViewConfiguration``
 
-### Editing Text
+### Editing Documents
 
+- <doc:EditingInSwiftUI>
 - ``SwiftUICore/View/svgTextEditing(_:)``
 - ``SwiftUICore/View/onSVGTextChange(_:)``
 - ``SwiftUICore/View/onSVGTextEditingEnd(_:)``
