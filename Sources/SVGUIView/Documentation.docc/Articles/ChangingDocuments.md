@@ -17,6 +17,22 @@ if let button = document.element(id: "play") {
 }
 ```
 
+An app can also create a document that it keeps, and give it to a view. The
+document keeps its changes and the time of its animations when the view goes
+away, and the next view goes on from there without parsing it again.
+``SVGDocument/load(_:baseURL:)`` parses it off the main actor:
+
+```swift
+let document = await SVGDocument.load(data)
+document.element(id: "play")?.setAttribute("fill", to: "red")
+svgView.document = document
+```
+
+One view shows a document at a time, and what depends on the view, such as the
+bounding boxes and the elements at a point, is `nil` or empty while none does.
+In SwiftUI, `SVGView(document:)` shows a document, and a view that reads the
+document is updated when it changes.
+
 ### Finding elements
 
 ``SVGDocument/element(id:)`` finds the first element with an ID, and

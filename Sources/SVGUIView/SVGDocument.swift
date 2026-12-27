@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+public import Observation
 import SVGCore
 
 /// The document that a view displays, which an app reads and changes from Swift.
@@ -25,6 +26,19 @@ import SVGCore
 /// document that it replaces can still be read and changed, but the view no
 /// longer shows it.
 ///
+/// An app can also create a document with ``init(data:baseURL:)`` or
+/// ``load(_:baseURL:)``, keep it, and give it to a view with
+/// ``SVGUIView/document``. The document keeps its changes and the time of its
+/// animations when a view stops showing it, and the next view goes on from
+/// there. One view shows a document at a time. What depends on a view, such as
+/// the elements at a point, bounding boxes and ``animations``, is empty or
+/// `nil` while no view shows the document.
+///
+/// The document is `Observable`, so a SwiftUI view that reads it, such as the
+/// attributes of an element, is updated when the document changes. Any change
+/// updates every view that reads the document. The animations as they play, and
+/// a view that starts or stops showing the document, aren't changes.
+///
 /// ``animations`` lists the CSS animations that the elements run, which
 /// ``Animation`` pauses, plays, moves and speeds up. A CSS animation that a
 /// change starts, such as one that a new class sets, starts at the time of the
@@ -41,12 +55,116 @@ public final class SVGDocument {
   private var nextElementID: Int
   /// What changed in the tree that the view hasn't rendered yet.
   private var changes = DocumentChanges()
-  /// The view that shows the document, or `nil` for a document that a view no longer shows.
+  /// The view that shows the document, or `nil` for a document that no view shows.
   weak var host: (any DocumentHost)?
+  /// How far the views have shown the document, which the next view goes on from.
+  let presentation: DocumentPresentation
+  /// The views that display the document, the one that shows it and the ones that it was taken from, in the order that
+  /// they were given it or entered a window.
+  private var viewers = [Viewer]()
+  /// Tells the observers of the document about its changes.
+  private let registrar = ObservationRegistrar()
 
-  init(tree: DocumentTree) {
-    self.tree = tree
+  init(loaded: LoadedDocument, baseURL: URL?) {
+    tree = loaded.context.document
+    presentation = DocumentPresentation(loaded: loaded, baseURL: baseURL)
     nextElementID = (tree.largestElementID ?? -1) + 1
+  }
+
+  /// Creates a copy of a document as it is, with the changes that the view hasn't rendered yet.
+  private init(copying other: SVGDocument) {
+    tree = other.tree
+    presentation = other.presentation.copy()
+    changes = other.changes
+    nextElementID = other.nextElementID
+  }
+
+  /// Creates a document from SVG data, which an app keeps and gives to a view.
+  ///
+  /// This parses the data on the main actor, which takes longer for a larger
+  /// document. ``load(_:baseURL:)`` parses it off the main actor. Data that
+  /// isn't SVG makes a document without a ``rootElement``.
+  ///
+  /// - Parameters:
+  ///   - data: The SVG data.
+  ///   - baseURL: The URL that the document's relative URLs are relative to,
+  ///     which is usually the URL of the file that the data was read from, or
+  ///     `nil` if the document reads no other files.
+  public convenience init(data: Data, baseURL: URL? = nil) {
+    self.init(loaded: LoadedDocument(context: SVGUIView.parse(data)), baseURL: baseURL)
+  }
+
+  /// Creates a document from SVG data, which is parsed off the main actor.
+  ///
+  /// ```swift
+  /// let document = await SVGDocument.load(data)
+  /// ```
+  ///
+  /// - Parameters:
+  ///   - data: The SVG data. Data that isn't SVG makes a document without a
+  ///     ``rootElement``.
+  ///   - baseURL: The URL that the document's relative URLs are relative to,
+  ///     or `nil` if the document reads no other files.
+  public static func load(_ data: Data, baseURL: URL? = nil) async -> SVGDocument {
+    _ = SVGUIView.installTextStyleFonts
+    return SVGDocument(loaded: await SVGUIView.load(data), baseURL: baseURL)
+  }
+
+  /// Creates a document from an SVG file, which is read and parsed off the
+  /// main actor.
+  ///
+  /// The URL is the base URL of the document, so that it reads the files that
+  /// it refers to, such as the images beside it, as the
+  /// ``SVGUIViewConfiguration/externalResources`` of the view allows.
+  ///
+  /// - Parameter url: The URL of an SVG file.
+  /// - Throws: An error of the file system if the file can't be read.
+  public static func load(contentsOf url: URL) async throws -> SVGDocument {
+    await load(try await read(url), baseURL: url)
+  }
+
+  @concurrent
+  nonisolated private static func read(_ url: URL) async throws -> Data {
+    try Data(contentsOf: url)
+  }
+
+  /// A view that displays the document.
+  private struct Viewer {
+    weak var view: SVGUIView?
+  }
+
+  /// Adds a view that displays the document as the latest one.
+  func addViewer(_ view: SVGUIView) {
+    removeViewer(view)
+    viewers.append(Viewer(view: view))
+  }
+
+  /// Removes a view that no longer displays the document.
+  func removeViewer(_ view: SVGUIView) {
+    viewers.removeAll { $0.view == nil || $0.view === view }
+  }
+
+  /// Shows the document in the latest other view that displays it and is in a window, if there is one, when the view
+  /// that shows it stops.
+  func showInLatestViewer() {
+    viewers.last { viewer in
+      viewer.view.map { $0 !== host && $0.window != nil } ?? false
+    }?.view?.showDocumentAgain()
+  }
+
+  /// Notes that an observer reads the document.
+  fileprivate func access() {
+    registrar.access(self, keyPath: \.tree)
+  }
+
+  /// Changes the tree of the document, and tells the observers.
+  private func setTree(_ tree: DocumentTree) {
+    registrar.withMutation(of: self, keyPath: \.tree) { self.tree = tree }
+  }
+
+  /// Changes a tree of elements that aren't in the document's, by its root, and tells the observers.
+  private func setDetached(_ tree: DocumentTree?, at root: ElementID) {
+    registrar.withMutation(of: self, keyPath: \.tree) { detached[root] = tree }
   }
 
   /// The document as SVG data, with every change made to it so far, which an
@@ -73,7 +191,8 @@ public final class SVGDocument {
   ///   that don't draw everything that SVG defines. The document doesn't
   ///   change.
   public func svgData(options: WritingOptions = []) -> Data {
-    tree.xmlData(textShapes: textShapes(for: options))
+    access()
+    return tree.xmlData(textShapes: textShapes(for: options))
   }
 
   /// Writes the document to an SVG file, with every change made to it so
@@ -98,6 +217,7 @@ public final class SVGDocument {
   /// - Throws: An error of the file system, such as one for a disk that is
   ///   full, or `CancellationError` if the task is cancelled.
   public func writeSVG(to url: URL, options: WritingOptions = []) async throws {
+    access()
     try await SVGFileWriter(tree: tree, element: nil, textShapes: textShapes(for: options)).write(to: url)
   }
 
@@ -108,7 +228,8 @@ public final class SVGDocument {
 
   /// The root `svg` element, or `nil` if the document has no element.
   public var rootElement: Element? {
-    tree.rootElement.map { Element(document: self, id: $0) }
+    access()
+    return tree.rootElement.map { Element(document: self, id: $0) }
   }
 
   /// The first element in document order whose `id` attribute is the given
@@ -117,7 +238,8 @@ public final class SVGDocument {
   /// The search includes elements that SVGUIView doesn't render, such as
   /// `<style>` elements and animation elements.
   public func element(id: String) -> Element? {
-    tree.element(id: id).map { Element(document: self, id: $0) }
+    access()
+    return tree.element(id: id).map { Element(document: self, id: $0) }
   }
 
   /// The first element in document order that a list of selectors matches,
@@ -150,10 +272,11 @@ public final class SVGDocument {
   /// the order of each element's `animation-name`.
   ///
   /// The list includes the changes made to the document so far, and it's
-  /// empty for a document that a view no longer shows. SMIL animations aren't
+  /// empty while no view shows the document. SMIL animations aren't
   /// in it.
   public var animations: [Animation] {
-    (host?.cssAnimations() ?? []).map { Animation(element: Element(document: self, id: $0.element), id: $0) }
+    access()
+    return (host?.cssAnimations() ?? []).map { Animation(element: Element(document: self, id: $0.element), id: $0) }
   }
 
   /// The time after which the document looks the same, or `nil` if its
@@ -162,9 +285,8 @@ public final class SVGDocument {
   /// The time is on the timeline of ``SVGUIView/takeSnapshot(rect:at:scale:)``,
   /// which starts at zero when the document is loaded, so the frames of the
   /// animations are the snapshots from zero to this time. It's zero for a
-  /// document without animations, and for a document that no view shows any
-  /// more, such as one whose view is released, since the document doesn't
-  /// keep its view.
+  /// document without animations, and while no view shows the document, such
+  /// as after its view is released.
   ///
   /// The time includes the changes made to the document so far, even the ones
   /// that the view hasn't rendered yet. A CSS animation that a change starts
@@ -186,6 +308,7 @@ public final class SVGDocument {
   /// }
   /// ```
   public var animationEnd: Duration? {
+    access()
     guard let host else { return .zero }
     let seconds = host.documentAnimationEnd()
     return seconds.isFinite ? .seconds(seconds) : nil
@@ -282,10 +405,7 @@ public final class SVGDocument {
   /// into and measure it without changing this document. Its new elements get identifiers that this document hasn't
   /// used.
   func scratchCopy() -> SVGDocument {
-    let copy = SVGDocument(tree: tree)
-    copy.changes = changes
-    copy.nextElementID = nextElementID
-    return copy
+    SVGDocument(copying: self)
   }
 
   /// Takes the tree of the document and what changed in it that the view hasn't rendered yet.
@@ -309,7 +429,8 @@ public final class SVGDocument {
 
   /// The tree that an element is in, or `nil` for an element that the document doesn't have.
   private func tree(containing id: ElementID) -> DocumentTree? {
-    switch location(of: id) {
+    access()
+    return switch location(of: id) {
     case .connected: tree
     case .detached(let root): detached[root]
     case nil: nil
@@ -317,6 +438,7 @@ public final class SVGDocument {
   }
 
   fileprivate func elements(matching selectors: String, in scope: ElementID?) throws(SelectorError) -> [Element] {
+    access()
     do {
       // The descendants of an element that isn't in the tree are found in the tree that it's in.
       let searched = scope.flatMap { tree(containing: $0) } ?? tree
@@ -345,7 +467,7 @@ public final class SVGDocument {
     switch location(of: id) {
     case .connected:
       guard let attributes = tree.attributes(of: id), attributes[name] != value else { return }
-      tree = tree.changingAttributes([id: [name: value]])
+      setTree(tree.changingAttributes([id: [name: value]]))
       changes.attributes.insert(id)
       if name != "transform" {
         changes.paintingAttributes.insert(id)
@@ -360,7 +482,8 @@ public final class SVGDocument {
       host?.documentDidChange()
     case .detached(let root):
       // The view doesn't show the element, so it has nothing to render again.
-      detached[root] = detached[root]?.changingAttributes([id: [name: value]])
+      guard detached[root]?.attributes(of: id)?[name] != value else { return }
+      setDetached(detached[root]?.changingAttributes([id: [name: value]]), at: root)
     case nil:
       break
     }
@@ -380,11 +503,11 @@ public final class SVGDocument {
     else { return }
     for child in removed {
       guard let root = child.rootElement else { continue }
-      detached[root] = child
+      setDetached(child, at: root)
     }
     switch location {
     case .connected:
-      tree = replaced
+      setTree(replaced)
       changes.texts.insert(id)
       if !removed.isEmpty {
         changes.restructured.insert(id)
@@ -394,7 +517,7 @@ public final class SVGDocument {
       }
       host?.documentDidChange()
     case .detached(let root):
-      detached[root] = replaced
+      setDetached(replaced, at: root)
     }
   }
 
@@ -410,14 +533,14 @@ public final class SVGDocument {
     else { return }
     switch location {
     case .connected:
-      tree = replaced
+      setTree(replaced)
       changes.texts.insert(id)
       if tree.isStyleElement(id) {
         changes.stylesheets = true
       }
       host?.documentDidChange()
     case .detached(let root):
-      detached[root] = replaced
+      setDetached(replaced, at: root)
     }
   }
 
@@ -430,7 +553,8 @@ public final class SVGDocument {
   }
 
   fileprivate func isConnected(_ id: ElementID) -> Bool {
-    tree.contains(id)
+    access()
+    return tree.contains(id)
   }
 
   /// Inserts an element among the children of another one, before one of them or after the last one, after removing
@@ -457,7 +581,8 @@ public final class SVGDocument {
     let subtree: DocumentTree
     switch childLocation {
     case .detached(let root) where root == child:
-      guard let taken = detached.removeValue(forKey: root) else { return }
+      guard let taken = detached[root] else { return }
+      setDetached(nil, at: root)
       subtree = taken
     default:
       guard let taken = take(child, from: childLocation) else { return }
@@ -468,7 +593,7 @@ public final class SVGDocument {
     switch parentLocation {
     case .connected:
       guard let inserted = tree.inserting(subtree, into: parent, at: index) else { return }
-      tree = inserted
+      setTree(inserted)
       changes.restructured.insert(parent)
       changes.inserted.insert(child)
       if subtree.hasStyleElement {
@@ -476,7 +601,7 @@ public final class SVGDocument {
       }
       host?.documentDidChange()
     case .detached(let root):
-      detached[root] = detached[root]?.inserting(subtree, into: parent, at: index)
+      setDetached(detached[root]?.inserting(subtree, into: parent, at: index), at: root)
     }
   }
 
@@ -524,7 +649,7 @@ public final class SVGDocument {
   /// The root element and an element without a parent stay where they are.
   fileprivate func remove(_ id: ElementID) {
     guard let location = location(of: id), let removed = take(id, from: location) else { return }
-    detached[id] = removed
+    setDetached(removed, at: id)
   }
 
   /// Takes an element with its descendants out of the tree that it's in, or returns `nil` if it's the root of the
@@ -538,7 +663,7 @@ public final class SVGDocument {
       if let following = siblings.firstIndex(of: id).flatMap({ siblings.dropFirst($0 + 1).first }) {
         changes.followingRemoved.insert(following)
       }
-      tree = remaining
+      setTree(remaining)
       changes.restructured.insert(parent)
       if removed.hasStyleElement {
         changes.stylesheets = true
@@ -547,11 +672,13 @@ public final class SVGDocument {
       return removed
     case .detached(let root):
       guard let (remaining, removed) = detached[root]?.removing(id) else { return nil }
-      detached[root] = remaining
+      setDetached(remaining, at: root)
       return removed
     }
   }
 }
+
+extension SVGDocument: Observable {}
 
 /// The view that shows a document, which keeps how the animations of the document play.
 @MainActor
@@ -1138,7 +1265,8 @@ extension SVGDocument.Element {
   /// so the length of a curve differs a little from its exact length, such
   /// as by about 0.01% for a circle.
   public func totalLength() -> CGFloat? {
-    document.host?.pathMeasure(of: id).map { CGFloat($0.length) }
+    document.access()
+    return document.host?.pathMeasure(of: id).map { CGFloat($0.length) }
   }
 
   /// The point of the shape at a length along it from its start, and the
@@ -1169,6 +1297,7 @@ extension SVGDocument.Element {
   ///
   /// - Parameter length: The length along the shape from its start.
   public func point(atLength length: CGFloat) -> SVGDocument.PathPoint? {
+    document.access()
     guard let found = document.host?.pathMeasure(of: id)?.point(atDistance: Double(length)) else { return nil }
     return SVGDocument.PathPoint(location: found.point, angle: CGFloat(found.angle * .pi / 180))
   }
