@@ -226,4 +226,139 @@ struct SVGViewTests {
     try await settle { views().count == 1 }
     #expect(await isShown(in: first))
   }
+
+  /// What the views of a test of the editing show, and what their actions hear.
+  @MainActor
+  @Observable
+  final class EditingModel {
+    let documents = ["ab", ""].map { text in
+      SVGDocument(
+        data: Data(
+          ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><text id="t" x="10" y="50">\##(text)</text></svg>"##
+            .utf8))
+    }
+    let editing = SVGTextEditing()
+    var isBound = true
+    var shown = [0, 1]
+    var updates = 0
+    var events = [String]()
+    @ObservationIgnored weak var view: SVGUIView?
+
+    func text(_ index: Int) throws -> SVGDocument.Element {
+      try #require(documents[index].element(id: "t"))
+    }
+  }
+
+  private struct EditingViews: View {
+    let model: EditingModel
+    /// The action changes the state of the view, as an app's does.
+    @State private var count = 0
+
+    var body: some View {
+      VStack {
+        Text("\(count) \(model.updates) \(model.editing.text ?? "") \(model.editing.caretFrame?.minX ?? 0)")
+        ForEach(model.shown, id: \.self) { SVGView(document: model.documents[$0]).frame(height: 100) }
+      }
+      .svgTextEditing(model.isBound ? model.editing : nil)
+      .onSVGTextChange { change in
+        count += 1
+        model.events.append("change \(change.oldText.string) \(TextEditingEvents.updates)")
+      }
+      .onSVGTextEditingEnd { element in
+        count += 1
+        model.events.append("end \(element.textContent) \(TextEditingEvents.updates)")
+      }
+    }
+  }
+
+  /// Runs a test of the editing in a window, with what waits until a condition holds.
+  private func withEditingViews(
+    _ test: @MainActor (EditingModel, UIWindow, @MainActor (@MainActor () -> Bool) async throws -> Void) async throws -> Void
+  ) async throws {
+    let model = EditingModel()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    window.rootViewController = UIHostingController(rootView: EditingViews(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    try await test(model, window) { condition in
+      let deadline = ContinuousClock.now + .seconds(20)
+      while !condition(), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+        window.layoutIfNeeded()
+      }
+      #expect(condition(), "\(model.events)")
+    }
+  }
+
+  private static func editor(in view: UIView) -> SVGUIView? {
+    if let view = view as? SVGUIView, view.editedTextElement != nil { return view }
+    return view.subviews.lazy.compactMap(editor(in:)).first
+  }
+
+  @Test("a view that disappears tells the change that it commits and the end, once and after the update")
+  func disappearingWhileEditing() async throws {
+    try await withEditingViews { model, window, settle in
+      #expect(await model.editing.begin(try model.text(0)))
+      model.view = Self.editor(in: window)
+      #expect(model.view != nil)
+      model.view?.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+      model.shown = [1]
+      try await settle { model.events.count >= 2 }
+      #expect(model.events == ["change ab 0", "end abか 0"])
+      #expect(model.editing.element == nil)
+      try await settle { model.view == nil }
+      // An empty text, which an app removes at the end.
+      #expect(await model.editing.begin(try model.text(1)))
+      model.events = []
+      model.shown = []
+      try await settle { !model.events.isEmpty }
+      #expect(model.events == ["end  0"])
+    }
+  }
+
+  @Test("the updates of the views keep the characters that the keyboard marks, and a view without the state ends")
+  func updatingWhileEditing() async throws {
+    try await withEditingViews { model, window, settle in
+      #expect(await model.editing.begin(try model.text(0)))
+      let view = try #require(Self.editor(in: window))
+      view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+      for _ in 0..<3 {
+        model.updates += 1
+        try await Task.sleep(for: .milliseconds(30))
+        window.layoutIfNeeded()
+      }
+      #expect(model.editing.markedRange == 2..<3)
+      // The view that doesn't edit disappears, and the editing of the other one goes on.
+      model.shown = [0]
+      try await Task.sleep(for: .milliseconds(50))
+      window.layoutIfNeeded()
+      #expect(model.editing.markedRange == 2..<3)
+      #expect(model.events.isEmpty)
+      model.isBound = false
+      try await settle { model.events.count >= 2 }
+      #expect(model.events == ["change ab 0", "end abか 0"])
+      #expect(await !model.editing.begin(try model.text(0)))
+    }
+  }
+
+  @Test("the actions of one view are in the order of its events, also of the ones that an action causes")
+  func orderOfEvents() async throws {
+    let events = TextEditingEvents()
+    let document = SVGDocument(data: Self.document)
+    var heard = [String]()
+    events.onEnd = { element in
+      heard.append(element.localName)
+      if heard.count == 1 { events.send(.end(document.createElement("c"))) }
+    }
+    TextEditingEvents.updates += 1
+    events.send(.end(document.createElement("a")))
+    events.send(.end(document.createElement("b")))
+    TextEditingEvents.updates -= 1
+    #expect(heard.isEmpty)
+    while heard.count < 3 { await Task.yield() }
+    #expect(heard == ["a", "b", "c"])
+    events.send(.end(document.createElement("d")))
+    #expect(heard.last == "d")
+  }
 }

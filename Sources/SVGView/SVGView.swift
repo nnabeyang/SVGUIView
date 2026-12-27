@@ -123,14 +123,19 @@ public struct SVGView: UIViewRepresentable {
   }
 
   public func updateUIView(_ uiView: SVGUIView, context: Context) {
+    TextEditingEvents.updates += 1
+    defer { TextEditingEvents.updates -= 1 }
     uiView.contentMode = contentMode.asUIView()
     uiView.configuration = context.environment.svgViewConfiguration
     uiView.onLinkTap = context.environment.svgLinkTap
+    context.coordinator.updateTextEditing(of: uiView, in: context.environment)
     // A document is shown at once, with the configuration.
     context.coordinator.load(content, into: uiView)
   }
 
   public static func dismantleUIView(_ uiView: SVGUIView, coordinator: Coordinator) {
+    TextEditingEvents.updates += 1
+    defer { TextEditingEvents.updates -= 1 }
     uiView.endTextEditing()
     coordinator.cancel()
   }
@@ -142,6 +147,21 @@ public struct SVGView: UIViewRepresentable {
     private var content: Content?
     /// The loading in progress, which loading other content cancels.
     private(set) var task: Task<Void, Never>?
+    /// The actions for the editing of text.
+    private let textEditingEvents = TextEditingEvents()
+
+    /// Gives the view the state of the editing and the actions of the environment.
+    func updateTextEditing(of uiView: SVGUIView, in environment: EnvironmentValues) {
+      textEditingEvents.onChange = environment.svgTextChange
+      textEditingEvents.onEnd = environment.svgTextEditingEnd
+      // The view tells of the end of an editing that another state ends.
+      if uiView.onTextChange == nil {
+        uiView.onTextChange = { [textEditingEvents] in textEditingEvents.send(.change($0)) }
+        uiView.onTextEditingEnd = { [textEditingEvents] in textEditingEvents.send(.end($0)) }
+      }
+      // Assigning the same state does nothing.
+      uiView.textEditingState = environment.svgTextEditing
+    }
 
     /// Starts loading the content, unless it's the content that the coordinator already loads.
     func load(_ content: Content, into uiView: SVGUIView) {
@@ -191,6 +211,49 @@ public struct SVGView: UIViewRepresentable {
   }
 }
 
+/// Performs the actions of a view for the editing of text, after SwiftUI updated its views.
+///
+/// The editing can end while SwiftUI updates or removes a view, which commits the characters that the keyboard
+/// composes. An action that changes the state of a view then would change it during the update.
+@MainActor
+final class TextEditingEvents {
+  enum Event {
+    case change(SVGTextChange)
+    case end(SVGDocument.Element)
+  }
+
+  /// The number of the updates of the SVG views in progress. A view that is updated can take the document of another
+  /// one, and end its editing.
+  static var updates = 0
+  var onChange: (@MainActor (SVGTextChange) -> Void)?
+  var onEnd: (@MainActor (SVGDocument.Element) -> Void)?
+  /// The events that wait for the end of the update, in their order.
+  private var waiting = [Event]()
+
+  func send(_ event: Event) {
+    guard Self.updates > 0 || !waiting.isEmpty else {
+      perform(event)
+      return
+    }
+    waiting.append(event)
+    guard waiting.count == 1 else { return }
+    Task {
+      while let event = waiting.first {
+        // The event waits until its action returns, so that one that the action causes comes after the others.
+        perform(event)
+        waiting.removeFirst()
+      }
+    }
+  }
+
+  private func perform(_ event: Event) {
+    switch event {
+    case .change(let change): onChange?(change)
+    case .end(let element): onEnd?(element)
+    }
+  }
+}
+
 extension SwiftUI.ContentMode {
   /// Returns the UIKit content mode that corresponds to this content mode.
   ///
@@ -212,6 +275,18 @@ private struct SVGViewConfigurationKey: EnvironmentKey {
 
 private struct SVGLinkTapKey: EnvironmentKey {
   static let defaultValue: (@MainActor (SVGUIView.Link) -> Void)? = nil
+}
+
+private struct SVGTextEditingKey: EnvironmentKey {
+  static let defaultValue: SVGTextEditing? = nil
+}
+
+private struct SVGTextChangeKey: EnvironmentKey {
+  static let defaultValue: (@MainActor (SVGTextChange) -> Void)? = nil
+}
+
+private struct SVGTextEditingEndKey: EnvironmentKey {
+  static let defaultValue: (@MainActor (SVGDocument.Element) -> Void)? = nil
 }
 
 extension View {
@@ -241,6 +316,80 @@ extension View {
   public func onSVGLinkTap(_ action: @escaping @MainActor (SVGUIView.Link) -> Void) -> some View {
     environment(\.svgLinkTap, action)
   }
+
+  /// Edits text in the ``SVGView/SVGView`` instances in this view with the
+  /// state of an editing.
+  ///
+  /// `begin(_:selecting:)` of the state begins the editing of a `text` element
+  /// of a document that one of the views shows. Without this modifier, it
+  /// returns `false`. The views need a document that your app keeps, with
+  /// ``SVGView/SVGView/init(document:contentMode:)``.
+  ///
+  /// ```swift
+  /// @State private var editing = SVGTextEditing()
+  ///
+  /// var body: some View {
+  ///   SVGView(document: document)
+  ///     .svgTextEditing(editing)
+  ///   Button("Edit the title") {
+  ///     guard let title = document.element(id: "title") else { return }
+  ///     Task { await editing.begin(title) }
+  ///   }
+  /// }
+  /// ```
+  ///
+  /// - Parameter editing: The state of the editing, or `nil` to edit no text.
+  ///   Another state ends the editing of the one before.
+  public func svgTextEditing(_ editing: SVGTextEditing?) -> some View {
+    environment(\.svgTextEditing, editing)
+  }
+
+  /// Adds an action to perform when the text that is edited in an
+  /// ``SVGView/SVGView`` in this view changes, such as to undo the change.
+  ///
+  /// The action is performed once for each change that a person makes to the
+  /// text, and for each change of the attributes of its characters. Characters
+  /// that the keyboard marks while they're composed, such as Japanese before
+  /// it's converted, change the text once, when they're committed. It isn't
+  /// performed for the changes that your app makes to the element, such as
+  /// undoing.
+  ///
+  /// ```swift
+  /// SVGView(document: document)
+  ///   .svgTextEditing(editing)
+  ///   .onSVGTextChange { change in
+  ///     undoManager?.registerUndo(withTarget: change.element) { element in
+  ///       element.setStyledText(change.oldText, selecting: change.oldSelection)
+  ///     }
+  ///   }
+  /// ```
+  ///
+  /// - Parameter action: The action, which receives the change.
+  public func onSVGTextChange(_ action: @escaping @MainActor (SVGTextChange) -> Void) -> some View {
+    environment(\.svgTextChange, action)
+  }
+
+  /// Adds an action to perform when the editing of text in an
+  /// ``SVGView/SVGView`` in this view ends, such as to remove a text that was
+  /// left empty.
+  ///
+  /// The action is also performed after the view disappeared, when the actions
+  /// of `onChange(of:)` no longer are, and after the action of
+  /// ``onSVGTextChange(_:)`` for the characters that the end of the editing
+  /// commits.
+  ///
+  /// ```swift
+  /// SVGView(document: document)
+  ///   .svgTextEditing(editing)
+  ///   .onSVGTextEditingEnd { element in
+  ///     if element.textContent.isEmpty { element.remove() }
+  ///   }
+  /// ```
+  ///
+  /// - Parameter action: The action, which receives the `text` element.
+  public func onSVGTextEditingEnd(_ action: @escaping @MainActor (SVGDocument.Element) -> Void) -> some View {
+    environment(\.svgTextEditingEnd, action)
+  }
 }
 
 extension EnvironmentValues {
@@ -248,6 +397,24 @@ extension EnvironmentValues {
   var svgLinkTap: (@MainActor (SVGUIView.Link) -> Void)? {
     get { self[SVGLinkTapKey.self] }
     set { self[SVGLinkTapKey.self] = newValue }
+  }
+
+  /// The state of the editing of text in the SVG views.
+  var svgTextEditing: SVGTextEditing? {
+    get { self[SVGTextEditingKey.self] }
+    set { self[SVGTextEditingKey.self] = newValue }
+  }
+
+  /// The action to perform when the text that is edited in an SVG view changes.
+  var svgTextChange: (@MainActor (SVGTextChange) -> Void)? {
+    get { self[SVGTextChangeKey.self] }
+    set { self[SVGTextChangeKey.self] = newValue }
+  }
+
+  /// The action to perform when the editing of text in an SVG view ends.
+  var svgTextEditingEnd: (@MainActor (SVGDocument.Element) -> Void)? {
+    get { self[SVGTextEditingEndKey.self] }
+    set { self[SVGTextEditingEndKey.self] = newValue }
   }
 
   /// The rendering settings for ``SVGView/SVGView`` instances in this
