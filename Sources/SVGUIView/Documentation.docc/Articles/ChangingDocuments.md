@@ -586,6 +586,17 @@ changes made in one turn of the run loop are rendered together.
 ``SVGUIView/SVGUIView/takeSnapshot(rect:at:scale:)`` includes the changes that the
 view hasn't rendered yet.
 
+``SVGDocument/takeSnapshot(size:at:scale:)`` renders the document as its view
+displays it, for an app that has the document and not the view, such as one that
+shows it in a SwiftUI view. It also renders a document that no view shows, such
+as for a thumbnail:
+
+```swift
+let document = try await SVGDocument.load(contentsOf: url)
+let thumbnail = try await document.takeSnapshot(
+  size: CGSize(width: 120, height: 120), scale: 2)
+```
+
 A change doesn't stop the rendering in progress: the view shows it, and then
 renders the latest document. So an app that changes the document at every frame,
 such as while a finger drags a shape, sees renderings even when rendering the
@@ -623,15 +634,20 @@ which follows the finger in the same frame, and lets the document catch up.
 ``SVGDocument/Element/takeSnapshot(scale:)`` renders an element and its
 descendants into an image for the stand-in, with the frame in the coordinates
 of the view where the view shows it. Hide the element while the stand-in is
-shown, and change the document as the finger moves:
+shown, and change the document as the finger moves.
+``SVGUIView/SVGUIView/waitUntilDisplayed()`` returns when the view has put a
+rendering of the changes made until then into its layer, so that the stand-in
+comes in the same Core Animation transaction as the element goes, and neither a
+gap nor both of them show:
 
 ```swift
 // When the drag begins.
 guard let snapshot = try await shape.takeSnapshot() else { return }
+shape.setAttribute("visibility", to: "hidden")
+await svgView.waitUntilDisplayed()
 standIn.contents = snapshot.image
 standIn.frame = snapshot.frame
 svgView.layer.addSublayer(standIn)
-shape.setAttribute("visibility", to: "hidden")
 
 // As the finger moves.
 standIn.position = position
@@ -646,16 +662,35 @@ and the transforms of its ancestors, but not the opacities, clip paths, masks
 and filters of its ancestors, or the other elements, so that the stand-in is
 the element alone.
 
-When the drag ends, show the element again, and remove the stand-in when
-``SVGUIView/SVGUIView/waitUntilDisplayed()`` returns. It returns when the view
-has put a rendering of the changes made until then into its layer, so the
-stand-in goes in the same Core Animation transaction as the element comes,
-and neither a gap nor both of them show:
+The finger can move while the app waits, so move the stand-in by that when it
+comes. When the drag ends, show the element again, and remove the stand-in in
+the same way:
 
 ```swift
 shape.removeAttribute("visibility")
 await svgView.waitUntilDisplayed()
 standIn.removeFromSuperlayer()
+```
+
+In SwiftUI, the stand-in is an `Image` over the view, in its coordinates, that
+the state of a view shows and removes. ``SVGDocument/waitUntilDisplayed()``
+waits for the view that shows the document:
+
+```swift
+SVGView(document: document)
+  .overlay {
+    if let standIn {
+      Image(decorative: standIn.image, scale: 1)
+        .resizable()
+        .frame(width: standIn.frame.width, height: standIn.frame.height)
+        .position(x: standIn.frame.midX, y: standIn.frame.midY)
+    }
+  }
+
+// When the drag ends.
+shape.removeAttribute("visibility")
+await document.waitUntilDisplayed()
+standIn = nil
 ```
 
 ### Saving a document

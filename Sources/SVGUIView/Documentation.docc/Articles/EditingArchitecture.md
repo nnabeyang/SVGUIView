@@ -169,7 +169,10 @@ document catch up:
   document into the element.
 - ``SVGUIView/SVGUIView/waitUntilDisplayed()`` returns when the view has put a
   rendering of the changes made until then into its layer, so that the app
-  removes the stand-in in the same Core Animation transaction.
+  shows and removes the stand-in in the same Core Animation transaction.
+  ``SVGDocument/waitUntilDisplayed()`` does so for an app that has the document
+  and not the view. It doesn't wait for a view that isn't in a window, which
+  may never render the changes, and doesn't keep the view while it waits.
 
 Design notes:
 

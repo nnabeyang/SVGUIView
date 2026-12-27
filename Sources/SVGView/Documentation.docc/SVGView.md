@@ -81,6 +81,10 @@ One view shows a document at a time. When a document is in more than one view,
 such as in a sheet over another view, the view that appeared last shows it, and
 the one under it keeps its last image and goes on when the sheet is dismissed.
 
+`document.takeSnapshot()` renders an image of what the view shows, and
+`document.waitUntilDisplayed()` waits until the view shows the changes made so
+far.
+
 ### Opening links
 
 Tapping a link of a document, an `<a>` element, does nothing by default. Add an
