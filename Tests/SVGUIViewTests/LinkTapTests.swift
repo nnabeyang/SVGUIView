@@ -246,16 +246,16 @@ struct LinkTapTests {
   func changesWhileFinding() async throws {
     let content = #"<a id="l" href="https://example.com"><rect width="200" height="100"/></a>"#
     let (view, taps) = view(content)
-    async let tap: Void = view.tap(at: CGPoint(x: 50, y: 50))
+    let tap = Task { await view.tap(at: CGPoint(x: 50, y: 50)) }
     await Task.yield()
     view.data = Self.data(content + "<g/>")
-    await tap
+    await tap.value
     #expect(taps.links.isEmpty)
 
-    async let second: Void = view.tap(at: CGPoint(x: 50, y: 50))
+    let second = Task { await view.tap(at: CGPoint(x: 50, y: 50)) }
     await Task.yield()
     try #require(view.document.element(id: "l")).remove()
-    await second
+    await second.value
     #expect(taps.links.isEmpty)
   }
 

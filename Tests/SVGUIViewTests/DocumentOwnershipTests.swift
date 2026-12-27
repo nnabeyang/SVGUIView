@@ -80,7 +80,7 @@ struct DocumentOwnershipTests {
   func documentWhileParsing() async throws {
     let view = makeView()
     let document = SVGDocument(data: Data())
-    await SVGUIView.$parseObserver.withValue({ await MainActor.run { view.document = document } }) {
+    await SVGUIView.$parseObserver.withValue({ @MainActor in view.document = document }) {
       await view.setData(Data(Self.square.utf8))
     }
     #expect(view.document === document)
