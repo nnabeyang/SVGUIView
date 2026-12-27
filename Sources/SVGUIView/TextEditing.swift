@@ -499,7 +499,8 @@ extension SVGUIView {
   ///   window.
   @discardableResult
   public func beginTextEditing(of element: SVGDocument.Element, selecting range: Range<Int>? = nil) async -> Bool {
-    guard element.document === document, element.isConnected, element.localName == "text", window != nil else {
+    guard element.document === document, holdsDocument, element.isConnected, element.localName == "text", window != nil
+    else {
       return false
     }
     guard let styled = element.styledText else { return false }

@@ -221,6 +221,10 @@ coordinates of the view, and finds the elements at a point of the view. See
 svgView.document.element(id: "play")?.classList.add("active")
 ```
 
+An app that keeps its document, such as one that edits drawings, creates it with
+``SVGDocument/load(_:baseURL:)`` and assigns it to
+``SVGUIView/SVGUIView/document``.
+
 ### Following the specifications
 
 SVGUIView renders documents as SVG 2 and the CSS specifications describe them,
