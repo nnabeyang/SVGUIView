@@ -223,7 +223,8 @@ svgView.document.element(id: "play")?.classList.add("active")
 
 An app that keeps its document, such as one that edits drawings, creates it with
 ``SVGDocument/load(_:baseURL:)`` and assigns it to
-``SVGUIView/SVGUIView/document``.
+``SVGUIView/SVGUIView/document``. An app of SwiftUI gives it to `SVGView`, as the
+article "Editing documents in SwiftUI" of the `SVGView` module shows.
 
 ### Following the specifications
 

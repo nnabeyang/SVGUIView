@@ -358,8 +358,8 @@ extension View {
   /// SVGView(document: document)
   ///   .svgTextEditing(editing)
   ///   .onSVGTextChange { change in
-  ///     undoManager?.registerUndo(withTarget: change.element) { element in
-  ///       element.setStyledText(change.oldText, selecting: change.oldSelection)
+  ///     undoManager?.registerUndo(withTarget: change.element.document) { _ in
+  ///       change.element.setStyledText(change.oldText, selecting: change.oldSelection)
   ///     }
   ///   }
   /// ```

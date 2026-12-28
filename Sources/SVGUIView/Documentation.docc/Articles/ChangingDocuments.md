@@ -31,7 +31,8 @@ svgView.document = document
 One view shows a document at a time, and what depends on the view, such as the
 bounding boxes and the elements at a point, is `nil` or empty while none does.
 In SwiftUI, `SVGView(document:)` shows a document, and a view that reads the
-document is updated when it changes.
+document is updated when it changes. The article "Editing documents in SwiftUI"
+of the `SVGView` module builds a small editor with it.
 
 ### Finding elements
 
@@ -292,8 +293,8 @@ func svgView(
   _ view: SVGUIView, didChangeTextOf element: SVGDocument.Element,
   fromStyledText oldText: SVGStyledText, selection: Range<Int>
 ) {
-  undoManager?.registerUndo(withTarget: element) {
-    $0.setStyledText(oldText, selecting: selection)
+  undoManager?.registerUndo(withTarget: element.document) { _ in
+    element.setStyledText(oldText, selecting: selection)
   }
 }
 
@@ -384,8 +385,8 @@ frame of the caret and the attributes of the selection as `Observable` values:
 SVGView(document: document)
   .svgTextEditing(editing)
   .onSVGTextChange { change in
-    undoManager?.registerUndo(withTarget: change.element) { element in
-      element.setStyledText(change.oldText, selecting: change.oldSelection)
+    undoManager?.registerUndo(withTarget: change.element.document) { _ in
+      change.element.setStyledText(change.oldText, selecting: change.oldSelection)
     }
   }
   .onSVGTextEditingEnd { element in

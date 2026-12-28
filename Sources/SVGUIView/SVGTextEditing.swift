@@ -19,8 +19,10 @@ import UIKit
 ///     .gesture(
 ///       SpatialTapGesture().onEnded { tap in
 ///         Task {
-///           guard let text = await document.element(at: tap.location), text.localName == "text" else { return }
-///           await editing.begin(text)
+///           // A tap can hit a `tspan` in the text, such as a bold word.
+///           var element = await document.element(at: tap.location)
+///           while let tapped = element, tapped.localName != "text" { element = tapped.parent }
+///           if let element { await editing.begin(element) }
 ///         }
 ///       }, isEnabled: editing.element == nil)
 ///   Button("Bold") { editing.toggleBold() }
@@ -286,8 +288,8 @@ public final class SVGTextEditing {
 /// SVGView(document: document)
 ///   .svgTextEditing(editing)
 ///   .onSVGTextChange { change in
-///     undoManager?.registerUndo(withTarget: change.element) { element in
-///       element.setStyledText(change.oldText, selecting: change.oldSelection)
+///     undoManager?.registerUndo(withTarget: change.element.document) { _ in
+///       change.element.setStyledText(change.oldText, selecting: change.oldSelection)
 ///     }
 ///   }
 /// ```
