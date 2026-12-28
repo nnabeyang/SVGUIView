@@ -395,6 +395,31 @@ struct SVGTextEditingTests {
     #expect(text.textContent == "abc")
   }
 
+  @Test("the state changes before the keyboard hides, which lays out the views that read it")
+  func stateBeforeKeyboard() async throws {
+    let editing = SVGTextEditing()
+    let svg = Data(##"<svg xmlns="http://www.w3.org/2000/svg"><text id="t" x="10" y="50">ab</text></svg>"##.utf8)
+    let view = ResigningView(
+      frame: CGRect(x: 0, y: 0, width: 400, height: 300), baseContext: SVGUIView.parse(svg), data: svg)
+    view.textEditingState = editing
+    window.addSubview(view)
+    var elements = [SVGDocument.Element?]()
+    #expect(await editing.begin(try element("t", in: view)))
+    view.onResigning = { elements.append(editing.element) }
+    editing.end()
+    #expect(elements == [nil])
+  }
+
+  /// A view that tells when it hides the keyboard.
+  private final class ResigningView: SVGUIView {
+    var onResigning: (() -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+      onResigning?()
+      return super.resignFirstResponder()
+    }
+  }
+
   /// Remembers the elements whose editing the view told its delegate the end of.
   private final class EndCounter: SVGUIViewTextEditingDelegate {
     private(set) var ended = [SVGDocument.Element]()

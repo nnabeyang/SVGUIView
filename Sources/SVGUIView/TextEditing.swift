@@ -681,8 +681,10 @@ extension SVGUIView {
     session.dismissEditMenu()
     removeInteraction(session.editMenu)
     session.markLayer.removeFromSuperlayer()
-    resignFirstResponder()
+    // The state changes before the keyboard hides. Hiding it lays out the SwiftUI views around, and on iOS 18 a view that
+    // reads the state then can miss a change that comes right after, and keep showing the editing.
     session.state?.sessionDidEnd(session)
+    resignFirstResponder()
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)
     if session.hasBegun { onTextEditingEnd?(session.element) }
   }
