@@ -24,12 +24,15 @@ import os
 /// the animations are paused or have ended, it shows the image that
 /// ``takeSnapshot(rect:at:scale:)`` renders for the time.
 public class SVGUIView: UIView {
+  /// How far the view has shown its document, which it shares with the document, or has a copy of while another view
+  /// shows the document.
+  private var presentation: DocumentPresentation
   /// The context of the document, with the values that the view finds in it.
   private var loaded: LoadedDocument {
-    didSet {
-      // The values of another context aren't compared with the frame that the view shows.
-      shownStyled = nil
-      contextGeneration += 1
+    get { presentation.loaded }
+    set {
+      presentation.loaded = newValue
+      contextDidChange()
     }
   }
   private(set) var baseContext: SVGBaseContext {
@@ -40,15 +43,34 @@ public class SVGUIView: UIView {
   ///
   /// The view shows the changes at its next rendering. Assigning new ``data``
   /// replaces the document.
-  public private(set) var document: SVGDocument {
-    didSet {
-      oldValue.host = nil
-      document.host = self
-      // The animations of the document that the view no longer shows don't finish, and its changes aren't shown.
-      resumeWaiters { _ in true }
-      resumeDisplayWaiters(all: true)
+  ///
+  /// Assign a document that your app keeps, such as one that it creates with
+  /// ``SVGDocument/init(data:baseURL:)``, to show it without parsing it again:
+  ///
+  /// ```swift
+  /// let document = await SVGDocument.load(data)
+  /// svgView.document = document
+  /// ```
+  ///
+  /// One view shows a document at a time. Another view that displayed the
+  /// document keeps its last image, and this view goes on from there, with the
+  /// changes and at the time of the animations. A view that isn't in a window
+  /// doesn't take the document from one that is until it enters a window. When
+  /// this view leaves its window or displays another document, a view that
+  /// displayed the document before and is still in a window shows it again.
+  public var document: SVGDocument {
+    get { storedDocument }
+    set {
+      // A document replaces the data that `setData(_:)` is parsing.
+      loadGeneration += 1
+      guard newValue !== storedDocument || !holdsDocument && canTake(newValue) else { return }
+      if newValue !== storedDocument { storedData = nil }
+      show(newValue)
     }
   }
+  private var storedDocument: SVGDocument
+  /// Whether the view is the one that shows its document, and no other view has taken it.
+  var holdsDocument: Bool { storedDocument.host === self }
   /// The elements whose transform or opacity can change, which get layers of their own.
   private var promoted: Set<ElementID> { loaded.promoted }
   /// The elements whose painting changes in other ways, which tells the layers that frames paint again.
@@ -58,9 +80,9 @@ public class SVGUIView: UIView {
   private(set) var finishWaiters = [(token: Int, id: CSSAnimationID, continuation: CheckedContinuation<Void, Never>)]()
   /// The token of the next task that waits for a CSS animation.
   private var nextFinishWaiterToken = 0
-  /// The tasks that wait until the view shows the contexts of their counts, which ``waitUntilDisplayed()`` adds, with
-  /// the tokens that the cancellations of the tasks find them by.
-  private(set) var displayWaiters = [(token: Int, generation: Int, continuation: CheckedContinuation<Void, Never>)]()
+  /// The tasks that wait until the view shows the changes of its document, which ``waitUntilDisplayed()`` and
+  /// ``SVGDocument/waitUntilDisplayed()`` add.
+  private(set) var displayWaiters = [DisplayWaiter]()
   /// The token of the next task that waits until the view shows the changes of its document.
   private var nextDisplayWaiterToken = 0
   /// The count of the context that the latest rendering that finished rendered, which the view shows, or keeps the
@@ -101,6 +123,7 @@ public class SVGUIView: UIView {
         if baseContext.hasExternalStyleSheets {
           baseContext = baseContext.unresolvingExternalStyleSheets(at: displayedTime.seconds)
         }
+        presentation.externalResources = configuration.externalResources
         setNeedsDisplay()
       }
       updatePlayback()
@@ -202,8 +225,12 @@ public class SVGUIView: UIView {
   ///
   /// The time starts at zero when the document is loaded, and advances while
   /// the view plays its animations. Assigning new ``data`` moves it back to
-  /// zero.
-  public private(set) var currentTime: Duration = .zero
+  /// zero, and a ``document`` that another view displayed goes on from the
+  /// time in that view. It's zero in a view that plays no animations.
+  public private(set) var currentTime: Duration {
+    get { configuration.animation == .none ? .zero : presentation.time }
+    set { presentation.time = newValue }
+  }
   /// Whether the animations advance when the view can be seen, which ``play()`` and ``pause()`` change.
   private var isPlaying = false
   /// Whether the app is in the background, where the animations don't advance, and the GPU can't be used.
@@ -254,9 +281,8 @@ public class SVGUIView: UIView {
 
   init(frame: CGRect, baseContext: SVGBaseContext, data: Data = Data(), baseURL: URL? = nil) {
     storedData = data
-    self.baseURL = baseURL
-    loaded = LoadedDocument(context: baseContext)
-    document = SVGDocument(tree: baseContext.document)
+    storedDocument = SVGDocument(loaded: LoadedDocument(context: baseContext), baseURL: baseURL)
+    presentation = storedDocument.presentation
     super.init(frame: frame)
     // The default configuration plays the animations, which a change of the configuration doesn't start.
     isPlaying = configuration.animation == .play
@@ -272,7 +298,9 @@ public class SVGUIView: UIView {
       (view: SVGUIView, _) in
       view.textEditing.map(view.updateMarkColor(of:))
     }
-    document.host = self
+    presentation.externalResources = configuration.externalResources
+    storedDocument.host = self
+    storedDocument.addViewer(self)
     linkTaps.attach(to: self)
     setNeedsDisplay()
   }
@@ -317,7 +345,7 @@ public class SVGUIView: UIView {
   }
 
   /// Parses SVG data, with the fonts of text styles that only UIKit provides.
-  private static func parse(_ data: Data) -> SVGBaseContext {
+  static func parse(_ data: Data) -> SVGBaseContext {
     _ = installTextStyleFonts
     return SVGParser.parse(data: data)
   }
@@ -325,7 +353,7 @@ public class SVGUIView: UIView {
   /// Parses SVG data off the main actor, with the values that the view finds in the document. The fonts of text
   /// styles are installed on the main actor before.
   @concurrent
-  nonisolated private static func load(_ data: Data) async -> LoadedDocument {
+  nonisolated static func load(_ data: Data) async -> LoadedDocument {
     await parseObserver?()
     return LoadedDocument(context: SVGParser.parse(data: data))
   }
@@ -334,20 +362,19 @@ public class SVGUIView: UIView {
   /// meanwhile.
   @TaskLocal nonisolated static var parseObserver: (@Sendable () async -> Void)?
 
-  /// The SVG data that the view displays.
-  private var storedData: Data
+  /// The SVG data that the view displays, or `nil` if the app gave it a document.
+  private var storedData: Data?
 
   /// The URL that the relative URLs of the document are relative to, or
   /// `nil` if the document reads no other files.
   ///
   /// It's the URL that ``init(contentsOf:)`` reads the document from, or the
   /// one given with the data to ``init(data:baseURL:)`` or
-  /// ``setData(_:baseURL:)``. Setting ``data`` sets it to `nil`. The
+  /// ``setData(_:baseURL:)``, or the one of the ``document`` that the app
+  /// gives the view. Setting ``data`` sets it to `nil`. The
   /// configuration's ``SVGUIViewConfiguration/externalResources`` decides which
   /// of the files that the document refers to the view reads.
-  public private(set) var baseURL: URL?
-  /// The data of the files that the document has read, which the renderings of the document share.
-  private var resourceCache = ExternalResourceCache()
+  public var baseURL: URL? { presentation.baseURL }
   /// The text element that a person types into, and where the caret is, or `nil` if no text is edited.
   var textEditing: TextEditingSession?
   /// Called when a person taps a link of the document, or `nil`, the
@@ -372,15 +399,25 @@ public class SVGUIView: UIView {
   let linkTaps = LinkTapRecognition()
   /// The object that the view tells when the editing of text begins, changes the text and ends.
   public weak var textEditingDelegate: (any SVGUIViewTextEditingDelegate)?
+  /// The state of the editing of text that a SwiftUI app observes, or `nil`. Changing it ends the editing.
+  package var textEditingState: SVGTextEditing? {
+    didSet {
+      if textEditingState !== oldValue { endTextEditing() }
+    }
+  }
+  /// Called after the text that is edited changed, as the ``textEditingDelegate`` is.
+  package var onTextChange: ((SVGTextChange) -> Void)?
+  /// Called after the editing of an element ended, if it had begun.
+  package var onTextEditingEnd: ((SVGDocument.Element) -> Void)?
   /// Whether a person can change the attributes of the text that is edited with the edit menu and the keyboard, such
   /// as bold with ⌘B, as `allowsEditingTextAttributes` lets them in a text view. It's `false` by default, and an app
   /// can always change them with ``setTextAttribute(_:to:in:)``.
   public var allowsEditingTextAttributes = false
-  /// The SVG images that the renderings of the document have parsed, which they share.
-  private var imageDocuments = SVGImageDocuments()
-  /// The SVG images of the document whose animations change them, which the latest rendering found. The view finds
-  /// them by rendering, since the images can be in files that only a rendering reads.
-  private var animatedImages = AnimatedImages()
+  /// The SVG images of the document whose animations change them.
+  private var animatedImages: AnimatedImages {
+    get { presentation.animatedImages }
+    set { presentation.animatedImages = newValue }
+  }
   /// The time of the frame in layers that the view shows, or `nil` if it shows an image.
   private var shownFrameTime: Duration?
   /// Counts the documents that the view shows, so that the style sheets that a rendering read for a document aren't
@@ -401,8 +438,11 @@ public class SVGUIView: UIView {
   /// The data has no ``baseURL``, so the document reads no other files. To
   /// give the data with a base URL, use ``setData(_:baseURL:)``. To parse a
   /// larger document without blocking the main actor, use ``setData(_:)``.
+  ///
+  /// The data is empty for a view that displays a ``document`` that the app
+  /// gave it. ``SVGDocument/svgData(options:)`` writes the document as data.
   public var data: Data {
-    get { storedData }
+    get { storedData ?? Data() }
     set {
       // A newer data replaces the data that `setData(_:)` is parsing.
       loadGeneration += 1
@@ -459,23 +499,85 @@ public class SVGUIView: UIView {
 
   /// Shows new data with its document at time zero.
   private func show(_ data: Data, baseURL: URL?, loaded: LoadedDocument) {
+    storedData = data
+    show(SVGDocument(loaded: loaded, baseURL: baseURL))
+  }
+
+  /// Shows a document from where the view that showed it before stopped, or shows the view's document again after
+  /// another view took it.
+  private func show(_ document: SVGDocument) {
     // The text that is edited is of the document that the view no longer shows.
     endTextEditing()
+    let previous = storedDocument
+    let takes = canTake(document)
+    if takes, let other = document.host as? SVGUIView, other !== self {
+      other.loseDocument()
+    }
+    // The renderings and the layers of another document aren't shown or reused, and neither are the ones of this
+    // document before another view changed it.
     documentGeneration += 1
-    storedData = data
-    self.baseURL = baseURL
-    // The files that another document refers to by the same URLs can be other files.
-    resourceCache = ExternalResourceCache()
-    imageDocuments = SVGImageDocuments()
-    animatedImages = AnimatedImages()
     shownFrameTime = nil
-    self.loaded = loaded
-    document = SVGDocument(tree: loaded.context.document)
-    currentTime = .zero
+    storedDocument = document
+    // A view that can't take the document shows it as it is until it can.
+    if !takes { (document.host as? SVGUIView)?.applyDocumentChanges() }
+    presentation = takes ? document.presentation : document.presentation.copy()
+    document.addViewer(self)
+    if takes { document.host = self }
+    if previous !== document {
+      previous.removeViewer(self)
+      if previous.host === self {
+        previous.host = nil
+        previous.showInLatestViewer()
+      }
+    }
+    contextDidChange()
+    // The animations of the document that the view no longer shows don't finish, and its changes aren't shown.
+    resumeWaiters { _ in true }
+    resumeDisplayWaiters(all: true)
+    if let resources = presentation.externalResources, resources != configuration.externalResources,
+      baseContext.hasExternalStyleSheets
+    {
+      baseContext = baseContext.unresolvingExternalStyleSheets(at: displayedTime.seconds)
+    }
+    presentation.externalResources = configuration.externalResources
+    // The values that changed while no view showed the document are where they start, so they have no transitions.
+    applyDocumentChanges(startsTransitions: false)
     updatePlayback()
     setNeedsDisplay()
     // The size of the document can be another one.
     invalidateIntrinsicContentSize()
+  }
+
+  /// Whether the view can show a document that another view shows: a view that isn't in a window doesn't take it from
+  /// one that is.
+  private func canTake(_ document: SVGDocument) -> Bool {
+    guard let host = document.host as? SVGUIView, host !== self else { return true }
+    return window != nil || host.window == nil
+  }
+
+  /// Keeps the last that the view shows of its document, which another view takes.
+  private func loseDocument() {
+    endTextEditing()
+    applyDocumentChanges()
+    presentation = presentation.copy()
+    storedDocument.host = nil
+    resumeWaiters { _ in true }
+    // The other view shows the changes that the tasks wait for.
+    resumeDisplayWaiters(all: true)
+    // The view renders the changes made so far, and then nothing more.
+    updatePlayback()
+  }
+
+  /// Shows the document of the view again, which another view stopped showing.
+  func showDocumentAgain() {
+    show(storedDocument)
+  }
+
+  /// Notes that the context of the document is another one.
+  private func contextDidChange() {
+    // The values of another context aren't compared with the frame that the view shows.
+    shownStyled = nil
+    contextGeneration += 1
   }
 
   override public var contentMode: UIView.ContentMode {
@@ -500,6 +602,20 @@ public class SVGUIView: UIView {
 
   override public func didMoveToWindow() {
     super.didMoveToWindow()
+    if window != nil {
+      // The view that entered a window last shows the document.
+      storedDocument.addViewer(self)
+      if !holdsDocument { show(storedDocument) }
+    } else if holdsDocument {
+      // A view under this one, such as one that a sheet covered, shows the document again.
+      storedDocument.showInLatestViewer()
+      // Without a window, the view may never render the changes that the tasks of the document wait for.
+      let waiting = displayWaiters.filter(\.needsWindow)
+      displayWaiters.removeAll(where: \.needsWindow)
+      for waiter in waiting {
+        waiter.continuation.resume()
+      }
+    }
     updatePlayback()
   }
 
@@ -564,13 +680,19 @@ public class SVGUIView: UIView {
   }
 
   /// Makes the context of the document with the changes that the view hasn't rendered yet.
-  func applyDocumentChanges() {
-    let (tree, changes) = document.takeChanges()
+  ///
+  /// - Parameter startsTransitions: Whether the changes start CSS transitions, or `nil` for whether the view plays
+  ///   animations.
+  func applyDocumentChanges(startsTransitions: Bool? = nil) {
+    // The changes are for the view that shows the document.
+    guard holdsDocument else { return }
+    let (tree, changes) = storedDocument.takeChanges()
     guard !changes.isEmpty else { return }
     // The CSS animations and the transitions that the changes start start at the time that the view displays. A view
     // that doesn't play animations, or that Reduce Motion holds, shows the new values at once.
     baseContext = baseContext.changing(
-      to: tree, changes: changes, at: displayedTime.seconds, startsTransitions: changesStartTransitions)
+      to: tree, changes: changes, at: displayedTime.seconds,
+      startsTransitions: startsTransitions ?? changesStartTransitions)
     // A rendering in progress can show layers of a context before the changes, which the next rendering reuses.
     let changedElements = baseContext.changedElements(by: changes)
     changeLog.append((contextGeneration, changedElements))
@@ -644,7 +766,7 @@ public class SVGUIView: UIView {
     // so that the view shows what a snapshot of the frame shows.
     let promoted = rendersLayers ? promoted.union(changingElements) : nil
     renderedInLayers = promoted != nil
-    let images = imageDocuments
+    let images = presentation.imageDocuments
     let animated = animatedImages
     // The SVG images that animate make the frame differ from the one that the view shows, unless both are after the
     // images stop changing.
@@ -835,9 +957,9 @@ public class SVGUIView: UIView {
     configuration.animation == .none || isHeldByReduceMotion ? .zero : currentTime
   }
 
-  /// Whether the animations play: the view plays them, they haven't ended, and Reduce Motion doesn't hold them.
+  /// Whether the animations play: the view shows its document and plays them, they haven't ended, and Reduce Motion doesn't hold them.
   private var playsAnimations: Bool {
-    configuration.animation != .none && isPlaying && currentTime.seconds < animationEnd && !isHeldByReduceMotion
+    holdsDocument && configuration.animation != .none && isPlaying && currentTime.seconds < animationEnd && !isHeldByReduceMotion
   }
 
   /// Whether the view shows its document in layers, which it does while its animations play, whether it can be seen
@@ -1100,20 +1222,18 @@ public class SVGUIView: UIView {
   /// returns, without the changes shown, if rendering them fails, such as when
   /// it takes longer than ``SVGUIViewConfiguration/timeoutDuration`` and the
   /// view keeps the image before, if new ``data`` replaces the document, if
-  /// the view is released, or if the task is cancelled. A view only renders
-  /// while it's displayed, so for a view that isn't in a window, this waits
-  /// until it is.
+  /// another view takes the document, if the view is released, or if the task
+  /// is cancelled. A view only renders while it's displayed, so for a view
+  /// that isn't in a window, this waits until it is.
+  /// ``SVGDocument/waitUntilDisplayed()`` doesn't wait for a window.
   public func waitUntilDisplayed() async {
-    applyDocumentChanges()
-    let target = contextGeneration
-    guard shownContextGeneration < target, hasRenderingToShow else { return }
-    let token = nextDisplayWaiterToken
-    nextDisplayWaiterToken += 1
+    guard let (token, target) = displayWaiterToken() else { return }
     await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         // A task that is cancelled before it waits doesn't wait.
         guard !Task.isCancelled else { return continuation.resume() }
-        displayWaiters.append((token, target, continuation))
+        displayWaiters.append(
+          DisplayWaiter(token: token, generation: target, needsWindow: false, continuation: continuation))
       }
     } onCancel: { [weak self] in
       // The handler can run on any thread, and runs before the task waits if it's cancelled already, so the waiter is
@@ -1122,13 +1242,40 @@ public class SVGUIView: UIView {
     }
   }
 
+  /// A task that waits until the view shows the changes of its document.
+  struct DisplayWaiter {
+    /// What the cancellation of the task finds it by.
+    let token: Int
+    /// The count of the context that the task waits for.
+    let generation: Int
+    /// Whether the task stops waiting when the view leaves its window.
+    let needsWindow: Bool
+    let continuation: CheckedContinuation<Void, Never>
+  }
+
+  /// The token of a new task that waits until the view shows the changes made so far, and the count of the context
+  /// with them, or `nil` if the view shows them or renders nothing more.
+  private func displayWaiterToken() -> (token: Int, generation: Int)? {
+    applyDocumentChanges()
+    guard shownContextGeneration < contextGeneration, hasRenderingToShow else { return nil }
+    defer { nextDisplayWaiterToken += 1 }
+    return (nextDisplayWaiterToken, contextGeneration)
+  }
+
+  func addDisplayWaiter(_ continuation: CheckedContinuation<Void, Never>) -> Int? {
+    guard window != nil, let (token, generation) = displayWaiterToken() else { return nil }
+    displayWaiters.append(
+      DisplayWaiter(token: token, generation: generation, needsWindow: true, continuation: continuation))
+    return token
+  }
+
   /// Whether a rendering is in progress, or the layer is to be displayed, which starts one.
   private var hasRenderingToShow: Bool {
     isRendering || layer.needsDisplay()
   }
 
   /// Lets the task go on that waits until the view shows the changes with a token, if it still waits.
-  private func resumeDisplayWaiter(_ token: Int) {
+  func resumeDisplayWaiter(_ token: Int) {
     guard let index = displayWaiters.firstIndex(where: { $0.token == token }) else { return }
     displayWaiters.remove(at: index).continuation.resume()
   }
@@ -1138,7 +1285,7 @@ public class SVGUIView: UIView {
   private func resumeDisplayWaiters(all: Bool = false) {
     guard !displayWaiters.isEmpty else { return }
     let all = all || !hasRenderingToShow
-    var waiting = [(token: Int, generation: Int, continuation: CheckedContinuation<Void, Never>)]()
+    var waiting = [DisplayWaiter]()
     for waiter in displayWaiters {
       if all || waiter.generation <= shownContextGeneration {
         waiter.continuation.resume()
@@ -1159,14 +1306,22 @@ public class SVGUIView: UIView {
     let rect = rect ?? frame
     let scale = scale ?? displayScale
     let wideGamut = wideGamut ?? displaysWideGamut
-    applyDocumentChanges()
-    let capturedBase = baseContext
+    // A document that another view shows has the changes made in that view. One that no view shows any more is shown in
+    // this one again.
+    if storedDocument.host == nil { show(storedDocument) }
+    (storedDocument.host as? SVGUIView)?.applyDocumentChanges()
+    let shared = storedDocument.presentation
+    var capturedBase = shared.loaded.context
+    if shared.externalResources != configuration.externalResources, capturedBase.hasExternalStyleSheets {
+      // The other view can read files that this one doesn't.
+      capturedBase = capturedBase.unresolvingExternalStyleSheets(at: time.seconds)
+    }
     let fit = ContentFit(contentMode)
     let timeoutDuration = configuration.timeoutDuration
     let document = documentGeneration
     let rendered = try await SVGUIView.makeImage(
       rect: rect, scale: scale, wideGamut: wideGamut, base: capturedBase, time: time,
-      fit: fit, resources: resourceLoader, imageDocuments: imageDocuments, timeoutDuration: timeoutDuration
+      fit: fit, resources: resourceLoader, imageDocuments: presentation.imageDocuments, timeoutDuration: timeoutDuration
     ).get()
     adoptStyleSheets(of: rendered.resolved, ofDocument: document)
     return rendered.image
@@ -1201,7 +1356,7 @@ public class SVGUIView: UIView {
     guard baseURL != nil || resources.network else { return .none }
     return ExternalResourceLoader(
       baseURL: baseURL, folder: baseURL.flatMap(resources.folder(forDocumentAt:)), allowsNetwork: resources.network,
-      cache: resourceCache, fetch: Self.resourceFetch ?? ExternalResourceLoader.defaultFetch)
+      cache: presentation.resourceCache, fetch: Self.resourceFetch ?? ExternalResourceLoader.defaultFetch)
   }
 
   /// The number of pixels in a point of the screen of the view, or of the traits of the app for a view that isn't on
@@ -1680,13 +1835,21 @@ extension SVGUIView: DocumentHost {
     tree.frontmostHit(at: point)
   }
 
+  func snapshot(size: CGSize?, at time: Duration?, scale: CGFloat?) async throws(SVGRenderingError) -> CGImage {
+    // The changes can change the size of the document.
+    applyDocumentChanges()
+    // A view that hasn't been laid out has no size yet.
+    let size = size ?? (bounds.isEmpty ? intrinsicContentSize : bounds.size)
+    return try await snapshot(rect: CGRect(origin: .zero, size: size), at: time ?? displayedTime, scale: scale)
+  }
+
   func snapshot(of element: ElementID, scale: CGFloat?) async throws(SVGRenderingError) -> SVGDocument.ElementSnapshot? {
     applyDocumentChanges()
     let rect = bounds
     let document = documentGeneration
     let rendered = try await Self.makeElementImage(
       of: element, size: rect.size, scale: scale ?? displayScale, wideGamut: displaysWideGamut, base: baseContext,
-      time: displayedTime, fit: ContentFit(contentMode), resources: resourceLoader, imageDocuments: imageDocuments,
+      time: displayedTime, fit: ContentFit(contentMode), resources: resourceLoader, imageDocuments: presentation.imageDocuments,
       timeoutDuration: configuration.timeoutDuration
     ).get()
     adoptStyleSheets(of: rendered.resolved, ofDocument: document)
@@ -1895,24 +2058,5 @@ extension ContentFit {
     @unknown default:
       self.init(preserveAspectRatio: .none)
     }
-  }
-}
-
-/// The context of a document, with the values that a view finds in it to play its animations, which can be made off
-/// the main actor.
-private struct LoadedDocument: Sendable {
-  let context: SVGBaseContext
-  /// The time in seconds after which the document doesn't change.
-  let animationEnd: Double
-  /// The elements whose transform or opacity can change.
-  let promoted: Set<ElementID>
-  /// The elements whose painting changes in other ways.
-  let painting: Set<ElementID>
-
-  init(context: SVGBaseContext) {
-    self.context = context
-    animationEnd = context.animationEnd()
-    promoted = context.elementsWithAnimatedCompositing()
-    painting = context.elementsWithAnimatedPainting()
   }
 }

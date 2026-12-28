@@ -29,12 +29,12 @@ extension SVGUIView {
   /// The tap is on the frontmost shape at the point, at the time of the tap, and on nothing where there is none, since
   /// the root element is never the target of a pointer event, as SVG 2 defines.
   func tap(at point: CGPoint) async {
-    guard textEditing == nil else { return }
+    guard holdsDocument, textEditing == nil else { return }
     let tapped = document
     let time = displayedTime
     guard let hit = await frontmostHit(at: point) else { return }
     // The view can show other data, or edit a text, since the tap.
-    guard document === tapped, textEditing == nil else { return }
+    guard document === tapped, holdsDocument, textEditing == nil else { return }
     applyDocumentChanges()
     let path = baseContext.document.eventPath(of: hit)
     // A view that shows time zero is a still image, which an animation that begins there would change.
@@ -58,7 +58,7 @@ extension SVGUIView {
 
   /// Whether a tap can do something in the document as it is, wherever it is.
   var respondsToTaps: Bool {
-    guard textEditing == nil else { return false }
+    guard holdsDocument, textEditing == nil else { return false }
     applyDocumentChanges()
     return baseContext.respondsToClicks || baseContext.document.hasLinks(includingAll: onLinkTap != nil)
   }

@@ -62,6 +62,59 @@ struct ExternalStyleSheetViewTests {
     return Rendering(components: try pixels(of: image), width: image.width, scale: 1).pixel(x: 10, y: 10)
   }
 
+  @Test("the style sheets in other files go on in another view that shows the document, unless it reads no files")
+  func otherView() async throws {
+    let folder = try StyleFolder(Self.files)
+    let document = try await SVGDocument.load(contentsOf: folder.url.appending(path: "doc.svg"))
+    let first = SVGUIView()
+    first.document = document
+    #expect(try await center(of: first) == Self.lime)
+    // The next view has the style sheet that the first one read.
+    try FileManager.default.removeItem(at: folder.url.appending(path: "styles/lime.css"))
+    let second = SVGUIView()
+    second.document = document
+    #expect(document.host === second)
+    #expect(try await center(of: second) == Self.lime)
+    document.element(id: "r")?.setAttribute("width", to: "15")
+    #expect(try await center(of: second) == Self.lime)
+    let third = SVGUIView()
+    third.configuration = SVGUIViewConfiguration(externalResources: .none)
+    // A snapshot of a view that doesn't show the document reads no files either.
+    third.document = document
+    #expect(try await center(of: third) == Self.black)
+    second.document = document
+    #expect(document.host === second)
+    #expect(try await center(of: third) == Self.black)
+  }
+
+  @Test("an image of a document that no view shows has the style sheets that its last view read, as it allows")
+  func imageWithoutView() async throws {
+    func center(of document: SVGDocument) async throws -> [UInt8] {
+      let image = try await document.takeSnapshot(scale: 1)
+      return Rendering(components: try pixels(of: image), width: image.width, scale: 1).pixel(x: 10, y: 10)
+    }
+    let folder = try StyleFolder(Self.files)
+    let url = folder.url.appending(path: "doc.svg")
+    let document = try await SVGDocument.load(contentsOf: url)
+    #expect(try await center(of: document) == Self.lime)
+    // A view reads the style sheet, and the document is shown nowhere after it.
+    do {
+      let view = SVGUIView()
+      view.document = document
+      #expect(try await self.center(of: view) == Self.lime)
+      view.document = SVGDocument(data: Data())
+    }
+    #expect(document.host == nil)
+    try FileManager.default.removeItem(at: folder.url.appending(path: "styles/lime.css"))
+    document.element(id: "r")?.setAttribute("width", to: "15")
+    #expect(try await center(of: document) == Self.lime)
+    let closed = SVGUIView()
+    closed.configuration = SVGUIViewConfiguration(externalResources: .none)
+    closed.document = document
+    closed.document = SVGDocument(data: Data())
+    #expect(try await center(of: document) == Self.black)
+  }
+
   @Test("a document opened from a URL, or given with a base URL, takes the style sheets in other files")
   func styleSheets() async throws {
     let folder = try StyleFolder(Self.files)

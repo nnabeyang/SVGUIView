@@ -41,6 +41,47 @@ ContentView()
   .environment(\.svgViewConfiguration, SVGUIViewConfiguration(animation: .none))
 ```
 
+### Changing the document
+
+To read and change a document, create an `SVGDocument`, a type of the
+`SVGUIView` module, and keep it in the state of a view or in a model.
+``SVGView/SVGView/init(document:contentMode:)`` displays it, shows its changes
+at the next rendering, and doesn't parse it again when the view is shown again.
+
+```swift
+import SVGUIView
+import SVGView
+import SwiftUI
+
+struct ShapesView: View {
+  @State private var document: SVGDocument
+  @State private var selected: SVGDocument.Element?
+
+  init(data: Data) {
+    _document = State(initialValue: SVGDocument(data: data))
+  }
+
+  var body: some View {
+    SVGView(document: document)
+      .onTapGesture { location in
+        Task { selected = await document.element(at: location, tolerance: 8) }
+      }
+    Text(selected?.attribute("fill") ?? "No selection")
+    Button("Red") { selected?.setAttribute("fill", to: "red") }
+  }
+}
+```
+
+The document is `Observable`: the text of the example changes when the
+attribute does.
+
+To let a person type into a `<text>` element of the document, keep an
+`SVGTextEditing`, also a type of the `SVGUIView` module, and give it to the view
+with ``SwiftUICore/View/svgTextEditing(_:)``.
+
+<doc:EditingInSwiftUI> builds a small editor that selects, moves and types into
+the elements of a document, undoes the changes, and saves the document.
+
 ### Opening links
 
 Tapping a link of a document, an `<a>` element, does nothing by default. Add an
@@ -78,6 +119,13 @@ Taps on links to the SMIL animations of a document, and on what begins them with
 ### Configuring Rendering
 
 - ``SwiftUICore/EnvironmentValues/svgViewConfiguration``
+
+### Editing Documents
+
+- <doc:EditingInSwiftUI>
+- ``SwiftUICore/View/svgTextEditing(_:)``
+- ``SwiftUICore/View/onSVGTextChange(_:)``
+- ``SwiftUICore/View/onSVGTextEditingEnd(_:)``
 
 ### Opening Links
 

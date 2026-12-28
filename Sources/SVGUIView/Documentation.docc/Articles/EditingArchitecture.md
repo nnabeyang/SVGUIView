@@ -93,6 +93,35 @@ Design notes:
   an app that undoes a removal inserts the same element again. A method to let
   them go can be added when apps need it.
 
+### Documents and views
+
+An app can create a document and keep it, and the views come and go, as the ones
+of SwiftUI do. The document keeps what a view needs to go on where another one
+stopped: its styles, the time of its animations, and the files that it has read.
+So showing it again parses nothing.
+
+One view shows a document at a time, the one that entered a window last. The
+view that it takes the document from goes on with a copy of what it showed, and
+takes the document back when the other view leaves the window or shows another
+document, such as when a sheet is dismissed.
+
+The document is `Observable`, so that views of SwiftUI that read it are updated.
+It's observed as a whole: every change updates every view that reads it.
+
+Design notes:
+
+- The document keeps its state itself, instead of the view giving it back when
+  it stops showing the document. A view that is only released would otherwise
+  take the state with it.
+- One view shows a document, since the geometry of the elements, the elements at
+  a point and the playback need the size and the time of a view, and two views
+  would give two answers.
+- Which view shows the document isn't observed. It changes while SwiftUI updates
+  its views, where a change of what they read would update them again.
+- Observing each element or attribute would need a record of what each view
+  reads, while selectors and inherited values make an element depend on others.
+  An app reads the document in small views instead.
+
 ## Applying changes
 
 A change is visible at once to the methods that read the document, and the
@@ -169,7 +198,10 @@ document catch up:
   document into the element.
 - ``SVGUIView/SVGUIView/waitUntilDisplayed()`` returns when the view has put a
   rendering of the changes made until then into its layer, so that the app
-  removes the stand-in in the same Core Animation transaction.
+  shows and removes the stand-in in the same Core Animation transaction.
+  ``SVGDocument/waitUntilDisplayed()`` does so for an app that has the document
+  and not the view. It doesn't wait for a view that isn't in a window, which
+  may never render the changes, and doesn't keep the view while it waits.
 
 Design notes:
 
@@ -313,6 +345,12 @@ Design notes:
 - The view activates its selection display when it becomes the first
   responder, as Apple's "Adopting system selection UI in custom text views"
   describes for custom text views.
+- In SwiftUI, an ``SVGTextEditing`` has the state of the editing in place of the
+  delegate and the methods of the view, and the view that it wraps still does
+  the editing. Its ranges are offsets of characters and its frames are
+  `CGRect` values, without types of UIKit, so that the same API can work where
+  there is no UIKit. `TextSelection` of SwiftUI doesn't tell which characters
+  the keyboard composes, so it isn't used.
 
 ### Characters and positions
 
@@ -550,13 +588,14 @@ The view doesn't register changes with an undo manager. The
 ``SVGUIViewTextEditingDelegate`` hears each change of the text, other than of
 the marked characters until they're committed, with the
 ``SVGStyledText`` and the selection before it, and the app registers the undo,
-which ``SVGDocument/Element/setStyledText(_:selecting:)`` does. It selects the
-characters that undo puts back, as a text view does, since the selection of the
-view has moved with the change when the delegate hears of it. The selection of
-the marked characters that are committed is the one before they began, as the
-text is. The app owns its undo stack,
-with the changes of its shapes and of the widths of its boxes, so that one
-stack undoes them in the order a person made them.
+which ``SVGDocument/Element/setStyledText(_:selecting:)`` does. In SwiftUI, the
+action of the `onSVGTextChange(_:)` modifier of `SVGView` gets the same as an
+``SVGTextChange``. The undo selects the characters that it puts back, as a text
+view does, since the selection of the view has moved with the change when the
+app hears of it. The selection of the marked characters that are committed is
+the one before they began, as the text is. The app owns its undo stack, with
+the changes of its shapes and of the widths of its boxes, so that one stack
+undoes them in the order a person made them.
 
 ## Concurrency
 

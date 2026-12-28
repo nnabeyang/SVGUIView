@@ -271,7 +271,7 @@ final class TextEditingUITests: XCTestCase {
   }
 
   @MainActor
-  func testDeletingMarkedTextInLinesKeepsCaretAboveDocument() throws {
+  func testHoldingDeleteKeyKeepsTextMarked() throws {
     try beginBox()
     type("か", "な", "さ", "た", "は", "ま", "や", "ら", "あ", "か", "さ")
     let wrapped = try waitForCount(characters: 11)
@@ -279,7 +279,8 @@ final class TextEditingUITests: XCTestCase {
     XCTAssertEqual(markedValue, "marked")
     // A key changes the document once, which the view renders into one image unless the next change follows soon.
     // Holding the delete key deletes a character again and again, which changes the document continuously, and the
-    // view shows it in layers.
+    // view shows it in layers. The package tests check that the layers of the document are below the caret and the
+    // underline.
     deleteKey.press(forDuration: 1.0)
     XCTAssertTrue(
       waitUntil { (self.status?.characters ?? 11) < 11 }, "Holding the delete key deletes marked characters.")
@@ -288,11 +289,8 @@ final class TextEditingUITests: XCTestCase {
       snap("after deleting \(index)")
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     }
-    let frames = try XCTUnwrap(app.otherElements["Layer Frames"].value as? String)
-    let counts = frames.split { !$0.isNumber }.compactMap { Int($0) }
-    XCTAssertEqual(counts.count, 2, frames)
-    XCTAssertGreaterThan(counts.first ?? 0, 0, "The view shows the document in layers while it changes: \(frames)")
-    XCTAssertEqual(counts.last, 0, "The layers of the document cover the caret and the underline: \(frames)")
+    XCTAssertEqual(markedValue, "marked")
+    assertFrameAroundText()
   }
 
   @MainActor

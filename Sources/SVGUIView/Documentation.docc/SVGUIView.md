@@ -221,6 +221,11 @@ coordinates of the view, and finds the elements at a point of the view. See
 svgView.document.element(id: "play")?.classList.add("active")
 ```
 
+An app that keeps its document, such as one that edits drawings, creates it with
+``SVGDocument/load(_:baseURL:)`` and assigns it to
+``SVGUIView/SVGUIView/document``. An app of SwiftUI gives it to `SVGView`, as the
+article "Editing documents in SwiftUI" of the `SVGView` module shows.
+
 ### Following the specifications
 
 SVGUIView renders documents as SVG 2 and the CSS specifications describe them,
@@ -245,6 +250,8 @@ of those rules and for the features that SVGUIView doesn't support.
 - ``SVGDocument/TextLayout``
 - ``SVGDocument/CharacterGeometry``
 - ``SVGUIViewTextEditingDelegate``
+- ``SVGTextEditing``
+- ``SVGTextChange``
 - ``SVGStyledText``
 - ``SVGTextPath``
 - ``SVGTextPathPosition``

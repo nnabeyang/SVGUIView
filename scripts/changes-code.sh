@@ -21,7 +21,7 @@ if [ $# -ne 2 ]; then
 fi
 
 code_paths='^(Sources/|Tests/|Development/|scripts/|\.github/workflows/|Package\.swift$|Package\.resolved$|\.spi\.yml$|\.swift-format$|format\.sh$)'
-ui_test_paths='^(Sources/SVGUIView/(TextEditing|StyledText|SelectionHandles|TextWrapping|LinkTaps)\.swift$|Development/(Demos|DemoApp)/|scripts/(prepare-ui-test-simulator|test-in-simulator)\.sh$|\.github/workflows/main\.yml$)'
+ui_test_paths='^(Sources/SVGUIView/(TextEditing|SVGTextEditing|StyledText|SelectionHandles|TextWrapping|LinkTaps)\.swift$|Sources/SVGView/SVGView\.swift$|Development/(Demos|DemoApp)/|scripts/(prepare-ui-test-simulator|test-in-simulator)\.sh$|\.github/workflows/main\.yml$)'
 
 changed=$(git diff --name-only "$1...$2")
 echo "Changed files:" >&2
