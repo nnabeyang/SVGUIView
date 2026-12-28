@@ -351,4 +351,56 @@ struct SVGTextEditingTests {
     #expect(editing.element == nil)
     #expect(events == ["end cd"])
   }
+
+  @Test("removing the edited element or one around it ends the editing once, after the change", arguments: ["t", "g"])
+  func removal(of id: String) async throws {
+    let editing = SVGTextEditing()
+    let view = view(##"<g id="g"><text id="t" x="10" y="50">ab</text></g>"##, editing: editing)
+    let delegate = EndCounter()
+    view.textEditingDelegate = delegate
+    var events = [String]()
+    view.onTextChange = { events.append("change \($0.oldText.string)") }
+    view.onTextEditingEnd = { events.append("end \($0.textContent) \($0.isConnected)") }
+    let text = try element("t", in: view)
+    #expect(await editing.begin(text))
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    try element(id, in: view).remove()
+    #expect(events.isEmpty, "The change goes on before the editing ends.")
+    try await waitUntil("The editing goes on") { editing.element == nil }
+    #expect(events == ["change ab", "end abか false"])
+    #expect(delegate.ended == [text])
+    #expect(view.editedTextElement == nil && !view.isFirstResponder)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(events.count == 2 && delegate.ended.count == 1)
+  }
+
+  @Test("moving the edited element in the document goes on with the editing")
+  func reordering() async throws {
+    let editing = SVGTextEditing()
+    let view = view(##"<g id="g"/><text id="t" x="10" y="50">ab</text><rect/>"##, editing: editing)
+    var ends = 0
+    view.onTextEditingEnd = { _ in ends += 1 }
+    let text = try element("t", in: view)
+    #expect(await editing.begin(text))
+    let root = try #require(text.parent)
+    try root.append(text)
+    try await Task.sleep(for: .milliseconds(50))
+    // An app can also take the element out and put it back before the run loop turns.
+    text.remove()
+    try element("g", in: view).append(text)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(editing.element == text)
+    #expect(ends == 0)
+    view.insertText("c")
+    #expect(text.textContent == "abc")
+  }
+
+  /// Remembers the elements whose editing the view told its delegate the end of.
+  private final class EndCounter: SVGUIViewTextEditingDelegate {
+    private(set) var ended = [SVGDocument.Element]()
+
+    func svgViewDidEndTextEditing(_: SVGUIView, element: SVGDocument.Element) {
+      ended.append(element)
+    }
+  }
 }

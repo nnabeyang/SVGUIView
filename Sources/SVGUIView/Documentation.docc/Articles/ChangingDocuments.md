@@ -282,11 +282,12 @@ svgView.textEditingDelegate = self
 await svgView.beginTextEditing(of: text)
 ```
 
-A tap outside the text, ``SVGUIView/SVGUIView/endTextEditing()`` and new data
-end the editing. The ``SVGUIView/SVGUIView/textEditingDelegate`` hears when the
-editing begins and ends, and each change of the text with the styled text and
-the selection before it, which an app registers to undo. Undo selects the
-characters that the person replaced, as a text view does:
+A tap outside the text, ``SVGUIView/SVGUIView/endTextEditing()``, new data and
+removing the element from the document end the editing. The
+``SVGUIView/SVGUIView/textEditingDelegate`` hears when the editing begins and
+ends, and each change of the text with the styled text and the selection before
+it, which an app registers to undo. Undo selects the characters that the person
+replaced, as a text view does:
 
 ```swift
 func svgView(

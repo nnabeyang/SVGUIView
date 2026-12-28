@@ -306,9 +306,12 @@ Design notes:
 A person types into a `<text>` element of the document as into a text field.
 ``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` begins it, and a tap
 outside the text, ``SVGUIView/SVGUIView/endTextEditing()``, new data, or a
-change that leaves the text in a form that can't be edited ends it. The text
-stays an element of the document all along: each typed character changes the
-document, and the view renders it as it renders other changes.
+change that leaves the text in a form that can't be edited ends it. Removing the
+text, or an element around it, ends it once the changes of that turn of the run
+loop are made, so that an app can take the text out and put it back elsewhere
+in the document while a person edits it. The text stays an element of the
+document all along: each typed character changes the document, and the view
+renders it as it renders other changes.
 
 ### Text input
 
