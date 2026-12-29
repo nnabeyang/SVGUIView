@@ -39,15 +39,38 @@ func cascade(element: ElementCursor, stylesheet: Stylesheet) -> CascadedValues {
   let inlineStyle = element.element.writtenAttributes["style"].map { SVGUIInlineStyle(description: $0).declarations } ?? []
   let declarations = sortedByPrecedence(
     collectDeclarations(matches: stylesheet.matchElement(element: element), inlineStyle: inlineStyle))
-  // Important declarations come after the normal ones, so a property with an important declaration has an
-  // important one that wins.
-  let important = Set(declarations.filter { $0.importance == .important }.compactMap(\.declaration.id))
-  return CascadedValues(
+  var cascaded = CascadedValues(
     CascadedValues.userAgentDeclarations(of: element.element.name, isRoot: element.isRoot)
       + CascadedValues.presentationAttributes(of: element.element.name, attributes: attributes)
-      + declarations.map { declaration in
-        var property = declaration.declaration
-        if property.id == nil { property.isImportant = declaration.importance == .important }
-        return property
-      }, important: important)
+      + propertyDeclarations(of: declarations), important: importantProperties(of: declarations))
+  if !stylesheet.firstLetterRules.isEmpty, element.element.name == .text {
+    cascaded.firstLetter = cascadeFirstLetter(of: element, stylesheet: stylesheet)
+  }
+  return cascaded
+}
+
+/// The cascaded values of the `::first-letter` pseudo-element of a `<text>` element: the declarations of the rules
+/// that select it, of the properties that apply to it, or `nil` if there are none.
+private func cascadeFirstLetter(of element: ElementCursor, stylesheet: Stylesheet) -> FirstLetterCascade? {
+  let matches = stylesheet.matchFirstLetter(of: element)
+  if matches.isEmpty { return nil }
+  let declarations = sortedByPrecedence(collectDeclarations(matches: matches, inlineStyle: []))
+    .filter { $0.declaration.id.map(FirstLetterCascade.properties.contains) ?? true }
+  guard declarations.contains(where: { $0.declaration.id != nil }) else { return nil }
+  return FirstLetterCascade(
+    CascadedValues(propertyDeclarations(of: declarations), important: importantProperties(of: declarations)))
+}
+
+/// The properties with an important declaration. Important declarations come after the normal ones, so such a property
+/// has an important one that wins.
+private func importantProperties(of declarations: [CSSDeclaration]) -> Set<PropertyID> {
+  Set(declarations.filter { $0.importance == .important }.compactMap(\.declaration.id))
+}
+
+private func propertyDeclarations(of declarations: [CSSDeclaration]) -> [PropertyDeclaration] {
+  declarations.map { declaration in
+    var property = declaration.declaration
+    if property.id == nil { property.isImportant = declaration.importance == .important }
+    return property
+  }
 }

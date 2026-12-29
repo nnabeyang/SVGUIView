@@ -89,6 +89,12 @@ struct RestyleScope: Sendable {
     names.append(contentsOf: style.filter.references)
     if case .url(let name, _) = style.fill { names.append(name) }
     if case .url(let name, _) = style.stroke { names.append(name) }
+    if let text = element as? SVGTextElement {
+      for style in text.firstLetterStyles {
+        if case .url(let name, _) = style.fill { names.append(name) }
+        if case .url(let name, _) = style.stroke { names.append(name) }
+      }
+    }
     names.append(contentsOf: [style.markerStart, style.markerMid, style.markerEnd].compactMap(\.id))
     switch element {
     case let use as SVGUseElement:

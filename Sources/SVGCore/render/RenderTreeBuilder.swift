@@ -303,10 +303,10 @@ package struct RenderTreeBuilder {
   ) async -> RenderNode {
     let context = context.styled(by: element)
     let references = beginsLevel(mode) ? references.beginning(.all) : references
-    // Text is laid out apart from its outline only when it has spans, glyphs that the fonts draw in their colors, or
+    // Text is laid out apart from its outline only when it has spans, a `::first-letter`, glyphs that the fonts draw in their colors, or
     // lines of `text-decoration`, which are painted apart from the glyphs.
     if let text = element as? SVGTextElement,
-      !text.children.isEmpty || text.mayHaveColorGlyphs || !text.style.textDecorationsInEffect.isEmpty,
+      !text.children.isEmpty || text.base.cascaded.firstLetter != nil || text.mayHaveColorGlyphs || !text.style.textDecorationsInEffect.isEmpty,
       let spans = text.spans(in: context, includesCells: collectsHitAreas),
       spans.count > 1 || spans.contains(where: { $0.element !== text || $0.lines != nil || !$0.colorGlyphs.isEmpty })
     {
@@ -495,6 +495,14 @@ package struct RenderTreeBuilder {
     return RenderID(element: id.element, instance: id.instance + [id.element, ElementID(rawValue: Int.min + part)])
   }
 
+  /// The identity of the node of an element of text. A part of the `::first-letter` pseudo-element is a part of the
+  /// element that it's in, so that hit testing finds the element.
+  private func spanID(of element: any SVGDrawableElement, instance: [ElementID]) -> RenderID {
+    let id = renderID(of: element, instance: instance)
+    return (element as? SVGTSpanElement)?.isFirstLetter == true
+      ? RenderID(element: id.element, instance: id.instance + [id.element, RenderID.firstLetter]) : id
+  }
+
   /// The node of text whose `<tspan>` descendants have glyphs: a group with the effects of the text, and a shape
   /// with the paints of each element for its glyphs.
   ///
@@ -567,7 +575,7 @@ package struct RenderTreeBuilder {
       let id =
         span.isAroundText
         ? RenderID(element: element.base.elementID, instance: instance + [text.base.elementID])
-        : renderID(of: element, instance: instance)
+        : spanID(of: element, instance: instance)
       // A span is hit on the cells of its glyphs, and the lines that an element around the text declares aren't hit
       // apart from the text. A stroke is hit on the glyphs and the lines.
       let stroked =
@@ -652,7 +660,7 @@ package struct RenderTreeBuilder {
     guard references: ReferenceGuard, instance: [ElementID]
   ) async -> RenderNode? {
     let context = context.styled(by: span)
-    let id = renderID(of: span, instance: instance)
+    let id = spanID(of: span, instance: instance)
     let clip = await clipEffect(span.clipPath, frame: frame, context: context, guard: references)
     let mask = await maskEffect(
       self.mask(of: span), frame: frame, context: context, guard: references, instance: instance + [span.base.elementID])

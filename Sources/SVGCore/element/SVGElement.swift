@@ -87,13 +87,17 @@ final class SVGBaseElement: Sendable {
   /// The language that `xml:lang` or `lang` of the element gives it, which is read once, since restyling the element
   /// for each time of its animations doesn't change it.
   let language: ElementLanguage
+  /// The computed values of the root element, which the lengths of the `::first-letter` pseudo-element can be relative
+  /// to, or `nil` for an element without the pseudo-element.
+  let firstLetterRoot: ComputedStyle?
 
   /// The character data of the element itself, without its children's.
   var text: String { texts.joined() }
 
   init(
     elementID: ElementID, name: SVGElementName, texts: [String], attributes: [String: String],
-    cascaded: CascadedValues, style: ComputedStyle, passesConditions: Bool, language: ElementLanguage? = nil
+    cascaded: CascadedValues, style: ComputedStyle, passesConditions: Bool, language: ElementLanguage? = nil,
+    root: ComputedStyle? = nil
   ) {
     self.language = language ?? ElementLanguage(attributes: attributes)
     self.elementID = elementID
@@ -102,6 +106,7 @@ final class SVGBaseElement: Sendable {
     self.attributes = attributes
     self.cascaded = cascaded
     self.style = style
+    firstLetterRoot = cascaded.firstLetter == nil ? nil : root ?? style
     self.passesConditions = passesConditions
     id = attributes["id"]?.trimmingCharacters(in: .whitespaces)
     className = attributes["class"]?.trimmingCharacters(in: .whitespaces)
@@ -129,7 +134,7 @@ final class SVGBaseElement: Sendable {
     style.language = language.resolved(parent: parent)
     return SVGBaseElement(
       elementID: elementID, name: name, texts: texts, attributes: attributes, cascaded: cascaded, style: style,
-      passesConditions: passesConditions, language: language)
+      passesConditions: passesConditions, language: language, root: root)
   }
 }
 
@@ -268,7 +273,7 @@ extension ElementCursor {
     let base = SVGBaseElement(
       elementID: element.id, name: name, texts: texts, attributes: element.attributes, cascaded: cascaded,
       style: style, passesConditions: ConditionalProcessing.passes(attributes: element.attributes, languages: languages),
-      language: language)
+      language: language, root: root)
     let rendered: any SVGElement =
       switch name {
       case .svg:

@@ -75,7 +75,7 @@ struct CharacterPositions {
 struct TextCharacter {
   let character: Character
   /// The element that the character belongs to, as an index into the elements of the text.
-  let owner: Int
+  var owner: Int
   var x: CGFloat?
   var y: CGFloat?
   var dx: CGFloat?

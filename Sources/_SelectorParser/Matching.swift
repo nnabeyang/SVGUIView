@@ -175,7 +175,9 @@ func matchesComplexSelector<E: Element>(
     if !iter.matchesForStatelessPseudoElement() {
       return .false
     }
-    assert(iter.nextSequence() == .pseudoElement)
+    // The iterator has to go past the combinator in release builds too, where `assert` doesn't evaluate its condition.
+    let combinator = iter.nextSequence()
+    assert(combinator == .pseudoElement)
   }
   return matchesComplexSelectorInternal(
     selectorIter: iter,

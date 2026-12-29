@@ -77,6 +77,12 @@ final class SVGTextElement: ShapeGeometry {
     }
   }
 
+  /// The computed values of the parts of the `::first-letter` pseudo-element of the text, one for each element that has
+  /// some of its characters.
+  var firstLetterStyles: [ComputedStyle] {
+    base.cascaded.firstLetter == nil ? [] : content.owners.compactMap { $0?.isFirstLetter == true ? $0?.style : nil }
+  }
+
   /// The positions that the text gives its characters.
   var positions: CharacterPositions { CharacterPositions(attributes: base.attributes) }
 
@@ -852,14 +858,14 @@ struct TextSpan {
 /// The characters of text and its spans, and the elements that they belong to.
 private struct TextContent {
   /// The characters, with their white space processed.
-  let characters: [TextCharacter]
+  private(set) var characters: [TextCharacter]
   /// The spans that aren't `display: none`, in document order, after `nil` for the text itself, which the
-  /// characters belong to.
-  let owners: [SVGTSpanElement?]
+  /// characters belong to. A part of the `::first-letter` pseudo-element follows the element that it's in.
+  private(set) var owners: [SVGTSpanElement?]
   /// The characters of each owner and its descendants.
-  let ranges: [Range<Int>]
+  private(set) var ranges: [Range<Int>]
   /// The owner that each owner is in, or `nil` for the text itself.
-  let parents: [Int?]
+  private(set) var parents: [Int?]
   /// The `<textPath>` elements whose characters are laid out along their paths, which the paths of the characters
   /// index.
   let textPaths: [SVGTSpanElement]
@@ -874,6 +880,47 @@ private struct TextContent {
     ranges = collector.ranges
     parents = collector.parents
     textPaths = collector.textPaths
+    if let cascade = base.cascaded.firstLetter, let root = base.firstLetterRoot,
+      let letter = FirstLetter.range(in: characters.map(\.character))
+    {
+      splitFirstLetter(letter, of: base, cascade: cascade, root: root)
+    }
+  }
+
+  /// Puts the characters of the `::first-letter` pseudo-element in spans of its own, one in each element that has some
+  /// of them, so that they're drawn as those of a `<tspan>` there.
+  private mutating func splitFirstLetter(
+    _ letter: Range<Int>, of base: SVGBaseElement, cascade: FirstLetterCascade, root: ComputedStyle
+  ) {
+    // The characters of each element in the letter. The parts of an element around a span are of one part of the
+    // pseudo-element.
+    var parts = [Int: Range<Int>]()
+    for index in letter {
+      let owner = characters[index].owner
+      parts[owner] = (parts[owner]?.lowerBound ?? index)..<(index + 1)
+    }
+    let collected = (owners: owners, ranges: ranges, parents: parents)
+    // Where each element goes, with the parts of the elements before it after them.
+    var places = [Int]()
+    owners = []
+    ranges = []
+    parents = []
+    for owner in collected.owners.indices {
+      let place = owners.count
+      places.append(place)
+      owners.append(collected.owners[owner])
+      ranges.append(collected.ranges[owner])
+      parents.append(collected.parents[owner].map { places[$0] })
+      guard let part = parts[owner] else { continue }
+      owners.append(
+        SVGTSpanElement(firstLetterIn: collected.owners[owner]?.base ?? base, cascade: cascade, root: root))
+      ranges.append(part)
+      parents.append(place)
+    }
+    for index in characters.indices {
+      let place = places[characters[index].owner]
+      characters[index].owner = letter.contains(index) ? place + 1 : place
+    }
   }
 }
 

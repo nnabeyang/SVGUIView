@@ -261,6 +261,17 @@ browsers don't:
 - `font-stretch` can be written `font-width` in style sheets, as CSS Fonts 4
   names it, but not as an attribute. Chrome reads only `font-stretch`. The
   values `narrower` and `wider` of SVG 1.1 aren't valid, as in browsers.
+- `::first-letter` applies to `<text>`, as SVG 2 requires. Firefox draws it too,
+  while Chrome and Safari don't draw it in SVG text. The properties of fonts,
+  `color`, the fill and the stroke, `opacity`, `text-decoration`, the spacings
+  and the baselines apply to it, and other properties are ignored. As CSS
+  Pseudo-Elements 4 says, text with only punctuation has no first letter, where
+  Firefox takes the punctuation. When the first letter and the punctuation
+  around it are in different elements, all of them are styled, where Firefox
+  styles only the ones in the first element.
+  `dominant-baseline` and `alignment-baseline` move the first letter, and a
+  gradient paints only the first letter, as in a `<tspan>` around it. Firefox
+  ignores the baselines, and paints the rest of the text with the gradient too.
 - `font-size-adjust` gives each font of a text its own size, as CSS Fonts 5
   says, so Japanese in a text of Helvetica has the x-height of the Latin
   letters, as in Chrome and Firefox. Safari scales every font of the text by the
@@ -314,5 +325,5 @@ These features are planned, but not supported yet:
   `round()` and `sin()`.
 - `font-variant-alternates`, `font-variant-emoji` and `font-variation-settings`,
   and the descriptors of `@font-face` for font features and `size-adjust`.
-- The pseudo-elements `::first-letter` and `::first-line` of text.
+- The pseudo-element `::first-line` of text.
 - Colors wider than Display P3.
