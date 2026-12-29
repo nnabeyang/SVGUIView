@@ -114,8 +114,10 @@ final class TextEditingUITests: XCTestCase {
     let content = app.otherElements["Edited Content"]
     let lines = try XCTUnwrap(status).lines
     let lineHeight = content.frame.height / CGFloat(max(lines, 1))
+    // Where the word is right above the keyboard, its correction takes the touches near the start of the line above, in
+    // a text view too, so the test taps the middle of `Red`.
     content.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: 12, dy: lineHeight / 2))
+      .withOffset(CGVector(dx: 28, dy: lineHeight / 2))
       .doubleTap()
     XCTAssertTrue(
       waitUntil { self.contentValue == "\(corrected)|0..<3" },
@@ -439,13 +441,30 @@ final class TextEditingUITests: XCTestCase {
       XCTAssertTrue(sheet.waitForExistence(timeout: 20), "The share sheet shows for \(item).")
       XCTAssertTrue(sheet.navigationBars["Picture.svg"].waitForExistence(timeout: 5), "The sheet shares the file for \(item).")
       snap("share sheet of \(item)")
-      // A tap on the picture, below the sheet, closes it.
-      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+      closeShareSheet(sheet)
       XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The share sheet closes for \(item).")
     }
   }
 
   // MARK: - Driving the demo
+
+  /// Closes the share sheet with its close button, or with a tap beside it where it has none. The sheet can be at the top
+  /// or at the bottom of the screen.
+  @MainActor
+  private func closeShareSheet(_ sheet: XCUIElement) {
+    let close = sheet.buttons.matching(
+      NSPredicate(format: "identifier == %@ OR label IN %@", "header.closeButton", ["Close", "閉じる"])
+    ).firstMatch
+    guard !close.exists else {
+      close.tap()
+      return
+    }
+    let window = app.windows.firstMatch
+    let above = sheet.frame.minY
+    let below = window.frame.maxY - sheet.frame.maxY
+    let y = above > below ? above / 2 : sheet.frame.maxY + below / 2
+    window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.frame.midX, dy: y)).tap()
+  }
 
   /// A keyboard of the screen that a test types with.
   private enum Keyboard {

@@ -19,7 +19,7 @@ final class TextGestureUITests: XCTestCase {
     addText("Red cat", at: CGPoint(x: 60, y: 300))
 
     // The tap that ends the editing leaves the text selected, and adds no other.
-    point(300, 60).tap()
+    sky.tap()
     assertSelected()
     XCTAssertEqual(texts.count, 2, document)
 
@@ -61,10 +61,10 @@ final class TextGestureUITests: XCTestCase {
   func testDoubleTappingTextEditsIt() throws {
     openDemo()
     addText("Red cat", at: CGPoint(x: 60, y: 300))
-    point(300, 60).tap()
+    sky.tap()
     assertSelected()
     pause()
-    point(300, 60).tap()
+    sky.tap()
     assertNothingSelected()
     pause()
 
@@ -101,7 +101,7 @@ final class TextGestureUITests: XCTestCase {
     point(80, 300).tap()
     XCTAssertTrue(waitUntil { self.content == "|0..<0" }, content ?? "nil")
     XCTAssertEqual(texts.count, 2, document)
-    point(300, 60).tap()
+    sky.tap()
     assertNothingSelected()
     XCTAssertEqual(texts.count, 1, document)
 
@@ -127,7 +127,7 @@ final class TextGestureUITests: XCTestCase {
     XCTAssertTrue(waitUntil { self.content?.hasPrefix("Red cat runs|") == true }, content ?? "nil")
     let drawn = try XCTUnwrap(inlineSize, document)
     XCTAssertEqual(drawn, 180, accuracy: 6)
-    point(300, 60).tap()
+    sky.tap()
     assertSelected()
 
     // The handle at the side of the text changes the width, once in the undo stack.
@@ -217,7 +217,10 @@ final class TextGestureUITests: XCTestCase {
   func testClosingDemoWhileEditing() throws {
     openDemo()
     addText("Red cat", at: CGPoint(x: 60, y: 300))
-    app.navigationBars.buttons.firstMatch.tap()
+    // A closed iPhone Duo shows the back button beside the content, not in the navigation bar. The button has no
+    // identifier before iOS 26.
+    let back = app.buttons["BackButton"].firstMatch
+    (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
     XCTAssertTrue(app.navigationBars["Type Text"].waitForNonExistence(timeout: 5))
     XCTAssertTrue(waitUntil { !self.app.keyboards.firstMatch.exists })
     app.buttons["Type Text"].firstMatch.tap()
@@ -229,7 +232,7 @@ final class TextGestureUITests: XCTestCase {
   func testSwipingOverSelectedTextMovesIt() throws {
     openDemo()
     addText("Red cat", at: CGPoint(x: 60, y: 300))
-    point(300, 60).tap()
+    sky.tap()
     assertSelected()
     pause()
     // A swipe to the right goes back in the navigation, but not from the text that the finger moves.
@@ -247,7 +250,13 @@ final class TextGestureUITests: XCTestCase {
       openDemo()
       open()
       pause()
-      point(130, y).press(forDuration: 0, thenDragTo: point(330, y + 4), withVelocity: .fast, thenHoldForDuration: 0)
+      // The navigation goes back only if the finger crosses about half of the screen, which can be wider than the
+      // picture.
+      let start = point(130, y)
+      let window = app.windows.firstMatch
+      let end = window.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: window.frame.width * 0.95, dy: start.screenPoint.y + 4))
+      start.press(forDuration: 0, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
       pause()
       XCTAssertEqual(!app.navigationBars["Type Text"].exists, goesBack, name)
       app.terminate()
@@ -255,7 +264,8 @@ final class TextGestureUITests: XCTestCase {
     // With nothing selected, the finger draws a box for a text.
     swipe("nothing selected", y: 400, goesBack: false) {}
     swipe("selected, outside", y: 400, goesBack: goesBack) { point(260, 80).tap() }
-    swipe("editing, outside", y: 250, goesBack: goesBack) { addText("Red cat", at: CGPoint(x: 60, y: 200)) }
+    // Above the text, since the keyboard can be right below it.
+    swipe("editing, outside", y: 130, goesBack: goesBack) { addText("Red cat", at: CGPoint(x: 60, y: 200)) }
     swipe("editing, in the text", y: 192, goesBack: goesBack) { addText("Red cat runs", at: CGPoint(x: 60, y: 200)) }
   }
 
@@ -292,6 +302,11 @@ final class TextGestureUITests: XCTestCase {
     return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(
       CGVector(dx: frame.midX + (x - 180) * scale, dy: frame.midY + (y - 240) * scale))
   }
+
+  /// A point of the document without a text, for a tap that ends the editing. It's close enough to the texts that the
+  /// tests add to stay on a small screen, where the demo moves the picture up so that the keyboard doesn't cover them.
+  @MainActor
+  private var sky: XCUICoordinate { point(320, 220) }
 
   /// The points of the screen in a unit of the document.
   @MainActor
