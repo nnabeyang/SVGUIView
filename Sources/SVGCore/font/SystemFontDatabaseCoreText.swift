@@ -17,10 +17,10 @@ package final class SystemFontDatabaseCoreText: Sendable {
   private static let textStyleDescriptorLock = Mutex<(@Sendable (String) -> CTFontDescriptor)?>(nil)
 
   private let systemFontCache = Mutex([CascadeListParameters: CascadeList]())
-  let textStyles: [CFString]
 
-  init() {
-    var textStyles = [
+  /// The names of the text styles, which are case-sensitive.
+  private static let textStyles = Set(
+    [
       kCTUIFontTextStyleHeadline,
       kCTUIFontTextStyleBody,
       kCTUIFontTextStyleTitle1,
@@ -38,10 +38,7 @@ package final class SystemFontDatabaseCoreText: Sendable {
       kCTUIFontTextStyleTallBody,
       kCTUIFontTextStyleTitle0,
       kCTUIFontTextStyleTitle4,
-    ]
-    textStyles.sort(by: Self.compareAsPointer)
-    self.textStyles = textStyles
-  }
+    ].map { $0 as String })
 
   static var shared: SystemFontDatabaseCoreText {
     FontCache.shared.systemFontDatabaseCoreText
@@ -236,15 +233,6 @@ package final class SystemFontDatabaseCoreText: Sendable {
     return result
   }
 
-  private static func compareAsPointer(_ lhs: CFString, _ rhs: CFString) -> Bool {
-    let result = CFStringCompare(lhs, rhs, CFStringCompareFlags(rawValue: 0))
-    switch result {
-    case .compareEqualTo, .compareLessThan: return true
-    case .compareGreaterThan: return false
-    @unknown default: return false
-    }
-  }
-
   func matchSystemFontUse(string: String) -> SystemFontKind? {
     if FontCacheCoreText.equalLettersIgnoringASCIICase(string: string, literal: "-webkit-system-font")
       || FontCacheCoreText.equalLettersIgnoringASCIICase(string: string, literal: "-apple-system")
@@ -263,8 +251,7 @@ package final class SystemFontDatabaseCoreText: Sendable {
     if FontCacheCoreText.equalLettersIgnoringASCIICase(string: string, literal: "ui-rounded") {
       return .uiRounded
     }
-    let index = textStyles.partitioningIndex(where: { $0 == (string as CFString) })
-    if index < textStyles.count {
+    if Self.textStyles.contains(string) {
       return .textStyle
     }
     return nil
@@ -308,25 +295,6 @@ package final class SystemFontDatabaseCoreText: Sendable {
 
 extension CTFontSymbolicTraits {
   static let zero = CTFontSymbolicTraits([])
-}
-
-extension Collection {
-  func partitioningIndex(where belongsInSecondPartition: (Element) -> Bool) -> Index {
-    var n = count
-    var l = startIndex
-
-    while n > 0 {
-      let half = n / 2
-      let mid = index(l, offsetBy: half)
-      if belongsInSecondPartition(self[mid]) {
-        n = half
-      } else {
-        l = index(after: mid)
-        n -= half + 1
-      }
-    }
-    return l
-  }
 }
 
 /// The weights of `UIFont.Weight`, which Core Text uses for `kCTFontWeightTrait` but doesn't declare on iOS.
