@@ -49,6 +49,29 @@ struct SVGTextEditingTests {
     }
   }
 
+  /// Holds the next beginning of an editing before it finds where the text is.
+  @MainActor
+  private final class HeldBeginning {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(of editing: SVGTextEditing) {
+      editing.willFindTransform = { [weak editing] in
+        // The beginnings after this one aren't held.
+        editing?.willFindTransform = nil
+        await withCheckedContinuation { self.continuation = $0 }
+      }
+    }
+
+    func waitUntilHeld() async {
+      while continuation == nil { await Task.yield() }
+    }
+
+    func release() {
+      continuation?.resume()
+      continuation = nil
+    }
+  }
+
   @Test("the editing begins only in a view in a window with the state, and in an element whose text is edited")
   func begin() async throws {
     let editing = SVGTextEditing()
@@ -108,17 +131,22 @@ struct SVGTextEditingTests {
     first.onTextEditingEnd = { _ in ends += 1 }
     let text = try element("t", in: first)
     let other = try element("t", in: second)
+    // The view has its session, and is about to find the transform of the text.
+    let ending = HeldBeginning(of: editing)
     let ended = Task { await editing.begin(text) }
-    // The view has its session, and finds the transform of the text.
-    while first.textEditing == nil { await Task.yield() }
+    await ending.waitUntilHeld()
+    #expect(first.textEditing != nil)
     #expect(editing.element == nil)
     editing.end()
+    ending.release()
     #expect(await !ended.value)
     #expect(first.editedTextElement == nil)
 
+    let replacing = HeldBeginning(of: editing)
     let earlier = Task { await editing.begin(text) }
-    while first.textEditing == nil { await Task.yield() }
+    await replacing.waitUntilHeld()
     #expect(await editing.begin(other))
+    replacing.release()
     #expect(await !earlier.value)
     #expect(editing.element == other)
     #expect(first.editedTextElement == nil)
