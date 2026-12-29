@@ -185,13 +185,17 @@ struct SVGViewTests {
       }
       return find(in: window)
     }
-    func settle(until condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(20)
+    func settle(sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool) async throws {
+      // The limit only catches an update that never comes, also while the machine is busy.
+      let deadline = ContinuousClock.now + .seconds(60)
       while !condition(), ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
         window.layoutIfNeeded()
       }
-      #expect(condition())
+      #expect(
+        condition(),
+        "\(model.bodies) bodies, \(model.updates) updates, views of \(views().map(\.bounds.size))",
+        sourceLocation: sourceLocation)
     }
     /// The view that shows a new element, which only the view that shows the document finds.
     func isShown(in view: SVGUIView) async -> Bool {

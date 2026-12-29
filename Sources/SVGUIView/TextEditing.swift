@@ -540,6 +540,7 @@ extension SVGUIView {
     }
     textEditing = session
     let request = session.beginTransformRequest()
+    await session.state?.willFindTransform?()
     let transform = await element.transformToView() ?? .identity
     // The editing can have ended while the transform was found.
     guard textEditing === session else { return false }

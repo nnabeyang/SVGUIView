@@ -166,6 +166,8 @@ public final class SVGTextEditing {
   /// How long the beginning waits for the view to enter a window. SwiftUI performs the action of `task(_:)` just before
   /// the view does. Tests make it longer.
   @ObservationIgnored var appearanceLimit: Duration = .milliseconds(500)
+  /// What a beginning waits for before it finds where the text is, with which tests hold it.
+  @ObservationIgnored var willFindTransform: (@MainActor () async -> Void)?
   /// The number of the beginnings and the ends that an app asked for.
   @ObservationIgnored private(set) var requests = 0
 

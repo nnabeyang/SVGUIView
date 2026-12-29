@@ -49,6 +49,29 @@ struct SVGTextEditingTests {
     }
   }
 
+  /// Holds the next beginning of an editing before it finds where the text is.
+  @MainActor
+  private final class HeldBeginning {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(of editing: SVGTextEditing) {
+      editing.willFindTransform = { [weak editing] in
+        // The beginnings after this one aren't held.
+        editing?.willFindTransform = nil
+        await withCheckedContinuation { self.continuation = $0 }
+      }
+    }
+
+    func waitUntilHeld() async {
+      while continuation == nil { await Task.yield() }
+    }
+
+    func release() {
+      continuation?.resume()
+      continuation = nil
+    }
+  }
+
   @Test("the editing begins only in a view in a window with the state, and in an element whose text is edited")
   func begin() async throws {
     let editing = SVGTextEditing()
@@ -108,17 +131,22 @@ struct SVGTextEditingTests {
     first.onTextEditingEnd = { _ in ends += 1 }
     let text = try element("t", in: first)
     let other = try element("t", in: second)
+    // The view has its session, and is about to find the transform of the text.
+    let ending = HeldBeginning(of: editing)
     let ended = Task { await editing.begin(text) }
-    // The view has its session, and finds the transform of the text.
-    while first.textEditing == nil { await Task.yield() }
+    await ending.waitUntilHeld()
+    #expect(first.textEditing != nil)
     #expect(editing.element == nil)
     editing.end()
+    ending.release()
     #expect(await !ended.value)
     #expect(first.editedTextElement == nil)
 
+    let replacing = HeldBeginning(of: editing)
     let earlier = Task { await editing.begin(text) }
-    while first.textEditing == nil { await Task.yield() }
+    await replacing.waitUntilHeld()
     #expect(await editing.begin(other))
+    replacing.release()
     #expect(await !earlier.value)
     #expect(editing.element == other)
     #expect(first.editedTextElement == nil)
@@ -257,6 +285,23 @@ struct SVGTextEditingTests {
 
     view.endTextEditing()
     #expect(changes().allSatisfy { $0 == 1 })
+  }
+
+  @Test("the caret moves with a size that a rendering takes before the layout of the view")
+  func renderingBeforeLayout() async throws {
+    let editing = SVGTextEditing()
+    let view = view(##"<text id="t" x="10" y="50">ab</text>"##, editing: editing)
+    #expect(await editing.begin(try element("t", in: view)))
+    try await waitForRendering(of: view)
+    let caret = try #require(editing.caretFrame)
+    view.frame.size = CGSize(width: 200, height: 150)
+    // A rendering that follows the one in progress starts when that one ends, which can be before the layout.
+    view.display(view.layer)
+    view.layoutIfNeeded()
+    try await waitUntil("The caret stays at \(String(describing: editing.caretFrame))") {
+      (editing.caretFrame?.height ?? 100) < caret.height * 0.6
+    }
+    editing.end()
   }
 
   @Test("the attributes change with the methods, and with the edit menu only where the state allows it")
