@@ -137,6 +137,8 @@ public class SVGUIView: UIView {
   nonisolated static let signposter = OSSignposter(subsystem: "com.github.nnabeyang.SVGUIView", category: "Rendering")
   /// The size that the view last rendered at, so that it renders again when its size changes.
   private var renderedSize: CGSize?
+  /// The size of the view at its last layout, which the text that is edited was placed for.
+  private var laidOutSize: CGSize?
   /// Counts the renderings that the view starts, so that one that finishes after a newer one is not shown.
   private(set) var renderingGeneration = 0
   /// Whether the latest rendering hasn't finished yet.
@@ -594,7 +596,11 @@ public class SVGUIView: UIView {
     // Otherwise UIKit only scales the image rendered for the old size, margins and all.
     if bounds.size != renderedSize {
       setNeedsDisplay()
-      // The text that is edited moves with the document, such as when the keyboard makes the view smaller.
+    }
+    // The text that is edited moves with the document, such as when the keyboard makes the view smaller. A rendering
+    // that follows another one can have started with the size already, before the layout.
+    if bounds.size != laidOutSize {
+      laidOutSize = bounds.size
       refreshTextEditingTransform()
     }
     updatePlayback()
