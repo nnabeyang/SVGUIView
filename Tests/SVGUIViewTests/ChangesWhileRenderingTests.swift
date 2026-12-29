@@ -68,6 +68,29 @@ struct ChangesWhileRenderingTests {
     return view
   }
 
+  @Test(
+    "a change of the document that waits to be displayed isn't lost when the rendering in progress ends",
+    arguments: [false, true])
+  func changeBeforeDisplay(inLayers: Bool) async throws {
+    let reading = GatedReading()
+    try await SVGUIView.$resourceFetch.withValue(reading.fetch) {
+      let view = renderingView()
+      view.showsStillFramesInLayers = inLayers
+      if inLayers { view.display(view.layer) }
+      var started = reading.started.makeAsyncIterator()
+      _ = await started.next()
+      let cover = try #require(view.document.element(id: "cover"))
+      cover.setAttribute("visibility", to: "visible")
+      #expect(view.layer.needsDisplay())
+      await reading.open()
+      while view.isRendering { try await Task.sleep(for: .milliseconds(1)) }
+      // Core Animation forgets that a layer needs display when it gets contents.
+      #expect(view.layer.needsDisplay())
+      view.layer.displayIfNeeded()
+      try await waitForGreen(in: view) { $0 == 0 }
+    }
+  }
+
   @Test("a change of the document doesn't cancel the rendering in progress, and the view renders it after")
   func documentChange() async throws {
     let reading = GatedReading()
