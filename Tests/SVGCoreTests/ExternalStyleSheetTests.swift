@@ -189,7 +189,7 @@ struct ExternalStyleSheetTests {
       let context = ResolveContext(
         base: base, viewPort: CGRect(x: 0, y: 0, width: 10, height: 10), scale: 1,
         viewBox: CGRect(x: 0, y: 0, width: 10, height: 10))
-      return CTFontCopyPostScriptName(text.style.font.ctFont(context: context)) as String
+      return CTFontCopyPostScriptName(try #require(text.style.font.ctFont(context: context))) as String
     }
     let declared = #"<style>@font-face { font-family: Shown; src: local("Helvetica-Bold") }</style>"#
     let text = #"<text id="t" font-family="Shown, Courier">a</text>"#

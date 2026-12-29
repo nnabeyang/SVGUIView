@@ -342,8 +342,8 @@ enum SVGLength: Equatable, Sendable {
       guard let font = context.rootFont else { return 0 }
       return Self.ems(value: value, fontSize: font.sizeValue(context: context))
     case .exs(let value):
-      guard let font = context.font else { return 0 }
-      return Self.exs(value: value, ctFont: font.ctFont(context: context))
+      guard let font = context.font?.ctFont(context: context) else { return 0 }
+      return Self.exs(value: value, ctFont: font)
     case .centimeters(let value):
       return value * Self.pixelsPerInch / 2.54
     case .millimeters(let value):
@@ -355,17 +355,17 @@ enum SVGLength: Equatable, Sendable {
     case .picas(let value):
       return value * Self.pixelsPerInch / 6.0
     case .chs(let value):
-      guard let font = context.font else { return 0 }
-      return Self.chs(value: value, ctFont: font.ctFont(context: context))
+      guard let font = context.font?.ctFont(context: context) else { return 0 }
+      return Self.chs(value: value, ctFont: font)
     case .ic(let value):
-      guard let font = context.font else { return 0 }
-      return Self.ic(value: value, ctFont: font.ctFont(context: context))
+      guard let font = context.font?.ctFont(context: context) else { return 0 }
+      return Self.ic(value: value, ctFont: font)
     case .lhs(let value):
-      guard let font = context.font else { return 0 }
-      return Self.lhs(value: value, ctFont: font.ctFont(context: context))
+      guard let font = context.font?.ctFont(context: context) else { return 0 }
+      return Self.lhs(value: value, ctFont: font)
     case .rlhs(let value):
-      guard let font = context.rootFont else { return 0 }
-      return Self.lhs(value: value, ctFont: font.ctFont(context: context))
+      guard let font = context.rootFont?.ctFont(context: context) else { return 0 }
+      return Self.lhs(value: value, ctFont: font)
     case .vw(let value):
       return value * context.viewPort.width / 100.0
     case .vh(let value):

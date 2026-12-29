@@ -298,6 +298,83 @@ enum FontStretchProperty: StyleProperty {
   }
 }
 
+/// `font-size-adjust` of CSS Fonts 5, how large a metric of every font of the text is as a part of `font-size`.
+enum FontSizeAdjustProperty: StyleProperty {
+  static let id = PropertyID.fontSizeAdjust
+  static let isInherited = true
+  static let initial = FontSizeAdjust.none
+  static var computed: WritableKeyPath<ComputedStyle, FontSizeAdjust> & Sendable { \ComputedStyle.fontSizeAdjust }
+
+  enum Specified: Sendable, Equatable {
+    case none
+    case number(FontSizeAdjust.Metric, Double)
+    case fromFont(FontSizeAdjust.Metric)
+  }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> Specified? {
+    var text = keyword(text)[...]
+    if text == "none" { return Specified.none }
+    var metric = FontSizeAdjust.Metric.exHeight
+    if let end = text.firstIndex(where: \.isWhitespace), let named = FontSizeAdjust.Metric(rawValue: String(text[..<end])) {
+      metric = named
+      text = text[end...].drop(while: \.isWhitespace)
+    }
+    if text == "from-font" { return .fromFont(metric) }
+    if CalcNode.startsWithFunction(String(text)) {
+      let node = CalcParser(percentages: .none).parse(String(text), types: [.number])
+      // A number that's out of range is clamped in a math function, and invalid without one.
+      return node.map { $0.constant() }.flatMap { $0.isFinite ? .number(metric, max($0, 0)) : nil }
+    }
+    // `Double` reads more than the numbers of CSS, such as `inf`, `0x1` and `1.`.
+    guard text.allSatisfy({ $0.isASCII && ($0.isNumber || "+-.e".contains($0)) }), text.last?.isNumber == true,
+      let value = Double(text), value.isFinite, value >= 0
+    else { return nil }
+    return .number(metric, value)
+  }
+
+  static func compute(_ value: Specified, in resolver: StyleResolver) -> FontSizeAdjust {
+    switch value {
+    case .none: return .none
+    case .number(let metric, let value): return .metric(metric, .number(value))
+    case .fromFont(let metric):
+      var style = resolver.style
+      style.fontSizeAdjust = .none
+      return .metric(metric, .font(style.font))
+    }
+  }
+
+  /// Most elements and their parents have no value.
+  static func inherit(in resolver: inout StyleResolver) {
+    guard resolver.style.hasRareValues || resolver.parent.hasRareValues else { return }
+    resolver.style.fontSizeAdjust = resolver.parent.fontSizeAdjust
+  }
+
+  static var isInterpolable: Bool { true }
+
+  static func interpolates(_ from: FontSizeAdjust, _ to: FontSizeAdjust, in _: StyleResolver) -> Bool {
+    if case (.metric(let from, _), .metric(let to, _)) = (from, to) { from == to } else { false }
+  }
+
+  static func interpolated(
+    _ from: FontSizeAdjust, _ to: FontSizeAdjust, progress: Double, in _: StyleResolver
+  ) -> FontSizeAdjust {
+    guard case (.metric(let metric, let start), .metric(let other, let end)) = (from, to), metric == other else {
+      return discrete(from, to, progress: progress)
+    }
+    guard case (.number(let start), .number(let end)) = (start, end) else {
+      return .metric(metric, .between(start, end, progress: progress))
+    }
+    return .metric(metric, .number(max(start.animated(to: end, progress: progress), 0)))
+  }
+
+  static func added(_ value: FontSizeAdjust, to underlying: FontSizeAdjust, in _: StyleResolver) -> FontSizeAdjust? {
+    guard case (.metric(let metric, .number(let value)), .metric(let other, .number(let underlying))) = (value, underlying),
+      metric == other
+    else { return nil }
+    return .metric(metric, .number(max(underlying + value, 0)))
+  }
+}
+
 /// `font-synthesis-weight`, whether bold glyphs are synthesized for a font without a bold face. It isn't a presentation
 /// attribute, as SVG 2 doesn't list it.
 enum FontSynthesisWeightProperty: StyleProperty {
@@ -1578,7 +1655,7 @@ enum FontShorthand {
       FontStyleProperty.self, FontWeightProperty.self, FontStretchProperty.self, FontSizeProperty.self,
       FontFamilyProperty.self,
     ]
-      + FontVariantShorthand.longhands + [FontKerningProperty.self, FontFeatureSettingsProperty.self]
+      + FontVariantShorthand.longhands + [FontSizeAdjustProperty.self, FontKerningProperty.self, FontFeatureSettingsProperty.self]
   }
 
   private static let systemFonts: Set<String> = [

@@ -10,7 +10,7 @@ struct FontCacheTests {
   private static let sizes = (1...500).map { 1000 + Double($0) / 8 }
 
   @Test("a font with font-style italic or oblique has an italic face, and a normal one doesn't")
-  func italicFont() {
+  func italicFont() throws {
     struct Context: SVGLengthContext {
       var viewBoxSize: CGSize { .zero }
       var font: SVGUIFont? { nil }
@@ -19,14 +19,14 @@ struct FontCacheTests {
       var viewPort: CGRect { .zero }
       var writingMode: WritingMode? { nil }
     }
-    func isItalic(_ style: FontStyle) -> Bool {
+    func isItalic(_ style: FontStyle) throws -> Bool {
       let font = SVGUIFont(name: "Times New Roman", size: .length(.pixel(20)), weight: .normal, style: style)
         .ctFont(context: Context())
-      return CTFontGetSymbolicTraits(font).contains(.traitItalic)
+      return CTFontGetSymbolicTraits(try #require(font)).contains(.traitItalic)
     }
-    #expect(isItalic(.italic))
-    #expect(isItalic(.oblique(nil)))
-    #expect(!isItalic(.normal))
+    #expect(try isItalic(.italic))
+    #expect(try isItalic(.oblique(nil)))
+    #expect(try !isItalic(.normal))
   }
 
   @Test("system font cascade lists can be looked up from many tasks at once")

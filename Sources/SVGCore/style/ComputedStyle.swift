@@ -15,6 +15,7 @@ enum PropertyID: String, CaseIterable, Sendable {
   case fontStretch = "font-stretch"
   case fontSynthesisWeight = "font-synthesis-weight"
   case fontSynthesisStyle = "font-synthesis-style"
+  case fontSizeAdjust = "font-size-adjust"
   case fontSynthesisSmallCaps = "font-synthesis-small-caps"
   case fontKerning = "font-kerning"
   case fontVariantLigatures = "font-variant-ligatures"
@@ -124,6 +125,7 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .fontStretch: visitor.visit(FontStretchProperty.self)
     case .fontSynthesisWeight: visitor.visit(FontSynthesisWeightProperty.self)
     case .fontSynthesisStyle: visitor.visit(FontSynthesisStyleProperty.self)
+    case .fontSizeAdjust: visitor.visit(FontSizeAdjustProperty.self)
     case .fontSynthesisSmallCaps: visitor.visit(FontSynthesisSmallCapsProperty.self)
     case .fontKerning: visitor.visit(FontKerningProperty.self)
     case .fontVariantLigatures: visitor.visit(FontVariantLigaturesProperty.self)
@@ -412,6 +414,14 @@ struct ComputedStyle: Sendable, Equatable {
       updateRareValues { $0.fontStretch = newValue }
     }
   }
+  /// How large a metric of every font of the text is.
+  var fontSizeAdjust: FontSizeAdjust {
+    get { rareValues?.values.fontSizeAdjust ?? .none }
+    set {
+      guard newValue != fontSizeAdjust else { return }
+      updateRareValues { $0.fontSizeAdjust = newValue }
+    }
+  }
   /// The values of the properties that choose glyphs by the features of fonts.
   var fontVariants: FontVariants {
     get { rareValues?.values.fontVariants ?? .initial }
@@ -438,12 +448,14 @@ struct ComputedStyle: Sendable, Equatable {
     var colorMissing: MissingColor?
     var fontVariants = FontVariants.initial
     var fontStretch = FontStretchProperty.initial
+    var fontSizeAdjust = FontSizeAdjust.none
 
     /// Whether every value is its initial value.
     var isInitial: Bool {
       motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
         && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
         && colorMissing == nil && fontVariants == .initial && fontStretch == FontStretchProperty.initial
+        && fontSizeAdjust == .none
     }
   }
 
@@ -738,7 +750,7 @@ struct ComputedStyle: Sendable, Equatable {
   var font: SVGUIFont {
     SVGUIFont(
       name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, width: fontStretch, synthesisWeight: fontSynthesisWeight,
-      synthesisStyle: fontSynthesisStyle, language: language?.tag)
+      synthesisStyle: fontSynthesisStyle, sizeAdjust: fontSizeAdjust, language: language?.tag)
   }
 
   /// The paint with `currentColor` resolved.

@@ -12,7 +12,7 @@ extension SVGBaseContext {
   /// The values are the ones of this context, so a context at a time has the values that its animations give then.
   package func computedValue(of property: String, for element: ElementID) -> String? {
     guard let root, let chain = RenderTreeBuilder.chain(to: element, from: root) else { return nil }
-    return chain.last?.base.style.serializedValue(of: property)
+    return chain.last?.base.style.serializedValue(of: property, documentFonts: stylesheet.fonts)
   }
 }
 
@@ -33,6 +33,11 @@ extension ComputedStyle {
   /// - Parameter name: The name of a property, such as `fill`, whose case doesn't matter, or of a custom property,
   ///   such as `--size`, whose case does.
   package func serializedValue(of name: String) -> String? {
+    serializedValue(of: name, documentFonts: nil)
+  }
+
+  /// - Parameter documentFonts: The fonts of the document, which `from-font` of `font-size-adjust` measures.
+  fileprivate func serializedValue(of name: String, documentFonts: DocumentFonts?) -> String? {
     if name.hasPrefix("--") { return customProperties[name] }
     let name = name.lowercased()
     if name == "marker" {
@@ -49,10 +54,10 @@ extension ComputedStyle {
     if name == FontVariantShorthand.name {
       return fontVariantText
     }
-    return PropertyID(cssName: name).map(serializedValue)
+    return PropertyID(cssName: name).map { serializedValue(of: $0, documentFonts: documentFonts) }
   }
 
-  private func serializedValue(of id: PropertyID) -> String {
+  private func serializedValue(of id: PropertyID, documentFonts: DocumentFonts?) -> String {
     switch id {
     case .fontFamily: CSSText.fontFamily(fontFamily)
     case .fontSize: fontSizeText
@@ -61,6 +66,7 @@ extension ComputedStyle {
     case .fontStretch: CSSText.number(fontStretch) + "%"
     case .fontSynthesisWeight: fontSynthesisWeight.rawValue
     case .fontSynthesisStyle: fontSynthesisStyle.rawValue
+    case .fontSizeAdjust: fontSizeAdjustText(documentFonts: documentFonts)
     case .fontSynthesisSmallCaps: fontVariants.synthesisSmallCaps.rawValue
     case .fontKerning: fontVariants.kerning.rawValue
     case .fontVariantLigatures: CSSText.fontVariant(fontVariants.ligatures)
@@ -247,6 +253,14 @@ extension ComputedStyle {
     }
   }
 
+  /// The metric, unless it's the default one, and the number, which `from-font` has too.
+  private func fontSizeAdjustText(documentFonts: DocumentFonts?) -> String {
+    guard let (metric, aspect) = fontSizeAdjust.resolved(in: NoLengthContext(documentFonts: documentFonts)) else {
+      return "none"
+    }
+    return (metric == .exHeight ? "" : metric.rawValue + " ") + CSSText.number(aspect)
+  }
+
   private var filterText: String {
     guard case .list(let functions) = filter else { return "none" }
     return functions.map { function in
@@ -264,13 +278,13 @@ extension ComputedStyle {
 
 /// A context for the lengths that don't need one, such as the sizes of the keywords of `font-size`.
 private struct NoLengthContext: SVGLengthContext {
+  var documentFonts: DocumentFonts?
   var viewBoxSize: CGSize { .zero }
   var font: SVGUIFont? { nil }
   var textScale: Double { 1 }
   var rootFont: SVGUIFont? { nil }
   var viewPort: CGRect { .zero }
   var writingMode: WritingMode? { nil }
-  var documentFonts: DocumentFonts? { nil }
 }
 
 /// The texts of computed values.

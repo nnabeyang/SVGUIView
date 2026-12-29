@@ -22,7 +22,8 @@ struct FontWidthTests {
     let context = ResolveContext(
       base: base, viewPort: CGRect(x: 0, y: 0, width: 400, height: 400), scale: 1,
       viewBox: CGRect(x: 0, y: 0, width: 400, height: 400))
-    return CTFontCopyPostScriptName(try #require(base["t"]).style.font.ctFont(context: context)) as String
+    let element = try #require(base["t"])
+    return CTFontCopyPostScriptName(try #require(element.style.font.ctFont(context: context))) as String
   }
 
   // MARK: Values
@@ -282,7 +283,8 @@ struct FontWidthTests {
       css: #"@font-face { font-family: x; src: local("\#(name)") }"#)
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 400)
     let context = ResolveContext(base: base, viewPort: bounds, scale: 1, viewBox: bounds)
-    let font = try #require(base["t"]).style.font.ctFont(context: context)
+    let element = try #require(base["t"])
+    let font = try #require(element.style.font.ctFont(context: context))
     let named = CTFontCreateWithName(expected as CFString, 100, nil)
     func outline(_ font: CTFont) -> CGPath? {
       CTFontCreatePathForGlyph(font, CTFontGetGlyphWithName(font, "H" as CFString), nil)
