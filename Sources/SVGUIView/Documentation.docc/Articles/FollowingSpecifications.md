@@ -258,6 +258,15 @@ browsers don't:
   more, by an amount that CSS leaves to user agents. They grow on every side,
   as in Chrome, and keep their advances. Firefox and Safari make them bold to
   the right only, and move the next glyphs a little.
+- `font-stretch` can be written `font-width` in style sheets, as CSS Fonts 4
+  names it, but not as an attribute. Chrome reads only `font-stretch`. The
+  values `narrower` and `wider` of SVG 1.1 aren't valid, as in browsers.
+- A variable font of an `@font-face` rule is drawn at the weight, the width and
+  the angle of the text, as near as the rule and the font have them. If the
+  rule says that the font is `oblique` or `normal`, `italic` text is slanted,
+  and doesn't use the font's `ital` axis. Where a font has axes for both,
+  `italic` and `oblique` text differ, as in Firefox and Safari, while Chrome
+  draws both of them like the one that it draws first.
 - Small capitals of `font-variant-caps` that a font doesn't have are its capital
   letters at 0.7 times the size, as in Chrome and Safari. Firefox draws them at
   0.8 times. Digits and punctuation keep their size, as CSS Fonts 4 says and
@@ -296,7 +305,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- `font-stretch`, `font-size-adjust`, `font-variant-alternates` and
-  `font-variant-emoji`, and the descriptors of `@font-face` for font features.
+- `font-size-adjust`, `font-variant-alternates`, `font-variant-emoji` and
+  `font-variation-settings`, and the descriptors of `@font-face` for font features.
 - The pseudo-elements `::first-letter` and `::first-line` of text.
 - Colors wider than Display P3.
