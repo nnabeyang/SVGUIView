@@ -19,6 +19,11 @@ extension SnapshotTests {
       try await assertSVGSnapshot(of: file)
     }
 
+    @Test(arguments: SVGFile.all(in: "basic", "text", "font-stretch"))
+    func fontStretch(_ file: SVGFile) async throws {
+      try await assertSVGSnapshot(of: file)
+    }
+
     @Test(arguments: SVGFile.all(in: "basic", "text", "font-family"))
     func fontFamily(_ file: SVGFile) async throws {
       try await assertSVGSnapshot(of: file)
