@@ -43,11 +43,54 @@ To run it on a device, choose your team in Signing & Capabilities of the
 
 ## Usage
 
-Creating a SVGUIView:
+### SwiftUI
+
+Showing an SVG file with `SVGView`:
+```swift
+import SVGView
+import SwiftUI
+
+struct ContentView: View {
+  var body: some View {
+    SVGView(contentsOf: Bundle.main.url(forResource: "example", withExtension: "svg")!)
+  }
+}
 ```
-let data = Bundle.main.url(forResource: "example", withExtension: "svg")!
-let svgView = SVGUIView(contentsOf: data)!
-view.addSubView(svgView)
+
+From 0.51.0, an app can keep the document, read it and change it. The view shows the changes:
+```swift
+import SVGUIView
+import SVGView
+import SwiftUI
+
+struct BadgeView: View {
+  @State private var document: SVGDocument
+
+  init(data: Data) {
+    _document = State(initialValue: SVGDocument(data: data))
+  }
+
+  var body: some View {
+    SVGView(document: document)
+    Button("Highlight") {
+      document.element(id: "star")?.setAttribute("fill", to: "gold")
+    }
+  }
+}
+```
+
+[Editing documents in SwiftUI](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svgview/editinginswiftui) describes how to
+find the elements that a person touches, move them, and edit text.
+
+### UIKit
+
+Creating an `SVGUIView`:
+```swift
+import SVGUIView
+
+let url = Bundle.main.url(forResource: "example", withExtension: "svg")!
+let svgView = SVGUIView(contentsOf: url)!
+view.addSubview(svgView)
 ```
 
 The view plays the animations of the document by default, except while Reduce Motion is on. Showing the document as a still image instead:
@@ -59,7 +102,7 @@ svgView.configuration = SVGUIViewConfiguration(animation: .none)
 
 ### SwiftPM
 
-Add the `SVGUIView` as a dependency:
+Add the package as a dependency, and the product `SVGView` for SwiftUI, `SVGUIView` for UIKit, or both:
 
 ```swift
 let package = Package(
@@ -71,7 +114,8 @@ let package = Package(
     targets: [
         .executableTarget(name: "<executable-target-name>", dependencies: [
             // other dependencies
-                .product(name: "SVGUIView", package: "SVGUIView"),
+            .product(name: "SVGView", package: "SVGUIView"),
+            .product(name: "SVGUIView", package: "SVGUIView"),
         ]),
         // other targets
     ]
