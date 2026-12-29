@@ -167,6 +167,26 @@ struct CascadeTests {
     #expect(cascade(element: element, stylesheet: stylesheet(css)).declared(WidthProperty.self) == .pixel(200))
   }
 
+  @Test(
+    "the specificity of a rule with a selector list is the one of the most specific selector that matches the element",
+    arguments: [
+      // The rule with the list wins in any order of its selectors.
+      ("rect, #main { fill: blue } .container { fill: red }", "blue"),
+      ("#main, rect { fill: blue } .container { fill: red }", "blue"),
+      (".container { fill: red } rect, g, .container.wide { fill: blue } .wide { fill: red }", "blue"),
+      // A selector that doesn't match doesn't count.
+      ("rect, #other { fill: red } .container { fill: blue }", "blue"),
+      ("#other, rect { fill: red } .container { fill: blue }", "blue"),
+      // Of rules with the same specificity, the later one wins, and important declarations win first.
+      ("rect, .wide { fill: red } .container { fill: blue }", "blue"),
+      ("rect, #main { fill: red } .container { fill: blue !important }", "blue"),
+      ("rect, #main { fill: blue !important } .container { fill: red !important }", "blue"),
+    ])
+  func selectorListSpecificity(css: String, color: String) {
+    let element = ElementCursor(root: documentElement(0, "rect", ["class": "container wide", "id": "main"]))
+    #expect(fill(cascade(element: element, stylesheet: stylesheet(css))) == color)
+  }
+
   @Test("the specificity of :nth-child() with selectors after of is a pseudo-class and the most specific selector")
   func nthChildOfSpecificity() {
     let css = #"""
