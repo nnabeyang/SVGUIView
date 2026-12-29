@@ -344,8 +344,9 @@ The document doesn't keep the changes that were made to it, so that one undo
 manager of the app has them all, of the shapes and of the text, in the order
 that a person made them. Each method of the model that changes the document
 registers the change back, which is a call of a method that registers too, so
-that redo works. Removing a text that is edited ends its editing first, so that
-the gestures of the app work again:
+that redo works. Removing a text ends its editing, a moment after the change. The
+model ends it before, so that the characters that the keyboard composes are
+registered before the removal:
 
 ```swift
 extension EditorModel {

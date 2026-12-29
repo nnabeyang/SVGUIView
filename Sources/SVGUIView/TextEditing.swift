@@ -499,8 +499,8 @@ extension SVGUIView {
   ///
   /// The view becomes the first responder, shows the keyboard, and shows the caret, the selection, the loupe and the
   /// edit menu over the text. Japanese and other text that the keyboard composes is shown in the text, underlined,
-  /// until it's committed. A tap outside the text, ``endTextEditing()`` and new data end the editing, and the
-  /// ``textEditingDelegate`` hears about the changes.
+  /// until it's committed. A tap outside the text, ``endTextEditing()``, new data and removing the element from the
+  /// document end the editing, and the ``textEditingDelegate`` hears about the changes.
   ///
   /// The element is a `text` element of the document that the view shows, in a window, whose content is a line of
   /// character data and `tspan` elements of runs, or `tspan` elements that are lines of them: each line with an `x`
@@ -614,6 +614,9 @@ extension SVGUIView {
   /// The changes made in one turn of the run loop place them once. The selection stays where it is in the text, so the
   /// keyboard isn't told, as in `refreshTextEditingTransform()`. A change that the editing itself makes places them
   /// before the turn ends, and then nothing is left to do.
+  ///
+  /// The editing ends here too if the text is no longer in the document. An app that moves the text can remove it before
+  /// it inserts it elsewhere, so the end waits for the changes of the turn.
   func documentDidChangeWhileEditing() {
     guard let session = textEditing else { return }
     let isWaiting = session.needsPlacing
@@ -621,7 +624,12 @@ extension SVGUIView {
     session.needsPlacing = true
     guard !isWaiting else { return }
     Task { @MainActor [weak self, weak session] in
-      guard let self, let session, textEditing === session, session.needsPlacing else { return }
+      guard let self, let session, textEditing === session else { return }
+      guard session.element.isConnected else {
+        endTextEditing()
+        return
+      }
+      guard session.needsPlacing else { return }
       session.needsPlacing = false
       updateMarkLayer(of: session)
       session.display?.setNeedsSelectionUpdate()
@@ -673,8 +681,10 @@ extension SVGUIView {
     session.dismissEditMenu()
     removeInteraction(session.editMenu)
     session.markLayer.removeFromSuperlayer()
-    resignFirstResponder()
+    // The state changes before the keyboard hides. Hiding it lays out the SwiftUI views around, and on iOS 18 a view that
+    // reads the state then can miss a change that comes right after, and keep showing the editing.
     session.state?.sessionDidEnd(session)
+    resignFirstResponder()
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)
     if session.hasBegun { onTextEditingEnd?(session.element) }
   }

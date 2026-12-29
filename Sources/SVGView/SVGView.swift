@@ -386,6 +386,8 @@ extension View {
   ///   }
   /// ```
   ///
+  /// Removing the element from the document ends its editing too, and the action receives the element that was removed.
+  ///
   /// - Parameter action: The action, which receives the `text` element.
   public func onSVGTextEditingEnd(_ action: @escaping @MainActor (SVGDocument.Element) -> Void) -> some View {
     environment(\.svgTextEditingEnd, action)
