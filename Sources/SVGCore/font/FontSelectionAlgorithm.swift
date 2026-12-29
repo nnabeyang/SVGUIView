@@ -157,7 +157,7 @@ class FontSelectionAlgorithm {
   }
 
   func indexOfBestCapabilities() -> Int? {
-    var eliminated = [Bool].init(repeating: false, count: 256)
+    var eliminated = [Bool].init(repeating: false, count: capabilities.count)
     filterCapability(eliminated: &eliminated, computeDistance: stretchDistance(capabilities:), key: \.width)
     filterCapability(eliminated: &eliminated, computeDistance: styleDistance(capabilities:), key: \.slope)
     filterCapability(eliminated: &eliminated, computeDistance: weightDistance(capabilities:), key: \.weight)

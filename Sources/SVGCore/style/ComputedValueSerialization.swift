@@ -49,7 +49,7 @@ extension ComputedStyle {
     if name == FontVariantShorthand.name {
       return fontVariantText
     }
-    return PropertyID(rawValue: name).map(serializedValue)
+    return PropertyID(cssName: name).map(serializedValue)
   }
 
   private func serializedValue(of id: PropertyID) -> String {
@@ -58,6 +58,7 @@ extension ComputedStyle {
     case .fontSize: fontSizeText
     case .fontWeight: CSSText.fontWeight(fontWeight)
     case .fontStyle: CSSText.fontStyle(fontStyle)
+    case .fontStretch: CSSText.number(fontStretch) + "%"
     case .fontSynthesisWeight: fontSynthesisWeight.rawValue
     case .fontSynthesisStyle: fontSynthesisStyle.rawValue
     case .fontSynthesisSmallCaps: fontVariants.synthesisSmallCaps.rawValue

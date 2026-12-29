@@ -252,6 +252,52 @@ enum FontStyleProperty: StyleProperty {
   }
 }
 
+/// `font-stretch`, the width of the face of the font, as a percentage of the normal one. CSS Fonts 4 names it `font-width`
+/// too.
+///
+/// SVG 1.1 also has `narrower` and `wider`, which CSS doesn't have and no browser reads.
+enum FontStretchProperty: StyleProperty {
+  static let id = PropertyID.fontStretch
+  static let isInherited = true
+  static let initial = 100.0
+  static var computed: WritableKeyPath<ComputedStyle, Computed> & Sendable { \ComputedStyle.fontStretch }
+
+  /// The percentages of the keywords, except `normal`, which are the only widths that the shorthand `font` takes.
+  static let keywords: [String: Double] = [
+    "ultra-condensed": 50, "extra-condensed": 62.5, "condensed": 75, "semi-condensed": 87.5, "semi-expanded": 112.5,
+    "expanded": 125, "extra-expanded": 150, "ultra-expanded": 200,
+  ]
+
+  /// Attributes take the keywords regardless of their case too, as they do in browsers.
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> Double? {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if text == "normal" { return initial }
+    if let width = keywords[text] { return width }
+    if CalcNode.startsWithFunction(text) {
+      let node = CalcParser(percentages: .alone).parse(text, types: [.percentage])
+      // A percentage that's out of range is clamped in a math function, and invalid without one.
+      return node.map { $0.constant(percentage: 100) }.flatMap { $0.isFinite ? max($0, 0) : nil }
+    }
+    guard text.hasSuffix("%"), !text.contains("x"), let width = Double(text.dropLast()), width.isFinite, width >= 0
+    else { return nil }
+    return width
+  }
+
+  /// Most elements and their parents have the normal width.
+  static func inherit(in resolver: inout StyleResolver) {
+    guard resolver.style.hasRareValues || resolver.parent.hasRareValues else { return }
+    resolver.style.fontStretch = resolver.parent.fontStretch
+  }
+
+  static func interpolated(_ from: Double, _ to: Double, progress: Double, in _: StyleResolver) -> Double {
+    max(from.animated(to: to, progress: progress), 0)
+  }
+
+  static func added(_ value: Double, to underlying: Double, in _: StyleResolver) -> Double? {
+    max(underlying + value, 0)
+  }
+}
+
 /// `font-synthesis-weight`, whether bold glyphs are synthesized for a font without a bold face. It isn't a presentation
 /// attribute, as SVG 2 doesn't list it.
 enum FontSynthesisWeightProperty: StyleProperty {
@@ -1519,26 +1565,24 @@ enum MarkerShorthand {
   }
 }
 
-/// The shorthand `font`, which sets the style, the weight, the size and the family of the font, as CSS Fonts 4
+/// The shorthand `font`, which sets the style, the weight, the width, the size and the family of the font, as CSS Fonts 4
 /// defines it. It's a property of CSS only, so the attribute `font` isn't read.
 ///
-/// The variant (`small-caps`), the width (such as `condensed`) and the line height are read but not kept, since
-/// SVGUIView doesn't have those properties. A system font, such as `caption`, is `system-ui` in the initial size,
-/// since its family and size are the user agent's, which browsers don't agree on.
+/// The line height is read but not kept, since SVGUIView doesn't have the property. A system font, such as `caption`, is
+/// `system-ui` in the initial size, since its family and size are the user agent's, which browsers don't agree on.
 enum FontShorthand {
   static let name = "font"
 
   static var longhands: [any StyleProperty.Type] {
-    [FontStyleProperty.self, FontWeightProperty.self, FontSizeProperty.self, FontFamilyProperty.self]
+    [
+      FontStyleProperty.self, FontWeightProperty.self, FontStretchProperty.self, FontSizeProperty.self,
+      FontFamilyProperty.self,
+    ]
       + FontVariantShorthand.longhands + [FontKerningProperty.self, FontFeatureSettingsProperty.self]
   }
 
   private static let systemFonts: Set<String> = [
     "caption", "icon", "menu", "message-box", "small-caption", "status-bar",
-  ]
-  private static let widths: Set<String> = [
-    "ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "semi-expanded", "expanded",
-    "extra-expanded", "ultra-expanded",
   ]
   /// The keywords that a family name without quotes can't have.
   private static let reservedNames: Set<String> = [
@@ -1555,7 +1599,9 @@ enum FontShorthand {
       return input.isExhausted() ? true : nil
     }
     if isSystemFont != nil {
-      return declarations(style: .normal, caps: .normal, weight: .normal, size: .medium, family: "system-ui")
+      return declarations(
+        style: .normal, caps: .normal, weight: .normal, width: FontStretchProperty.initial, size: .medium,
+        family: "system-ui")
     }
     var prefix = Prefix()
     while prefix.read(&input) {}
@@ -1566,16 +1612,17 @@ enum FontShorthand {
     guard let family = family(&input) else { return nil }
     return declarations(
       style: prefix.style ?? .normal, caps: prefix.hasVariant ? .smallCaps : .normal, weight: prefix.weight ?? .normal,
-      size: size, family: family)
+      width: prefix.width ?? FontStretchProperty.initial, size: size, family: family)
   }
 
   private static func declarations(
-    style: FontStyle, caps: FontVariantCaps, weight: SVGUIFont.Weight, size: SVGUIFont.Size, family: String
+    style: FontStyle, caps: FontVariantCaps, weight: SVGUIFont.Weight, width: Double, size: SVGUIFont.Size, family: String
   ) -> [PropertyDeclaration] {
     // The shorthand sets the other properties of glyphs to their initial values too.
     keywordDeclarations(.initial, of: longhands.filter { !Self.values.contains($0.id) }) + [
       PropertyDeclaration(FontStyleProperty.self, .value(style)),
       PropertyDeclaration(FontWeightProperty.self, .value(weight)),
+      PropertyDeclaration(FontStretchProperty.self, .value(width)),
       PropertyDeclaration(FontSizeProperty.self, .value(size)),
       PropertyDeclaration(FontFamilyProperty.self, .value(family)),
       PropertyDeclaration(FontVariantCapsProperty.self, .value(caps)),
@@ -1583,7 +1630,9 @@ enum FontShorthand {
   }
 
   /// The longhands that the shorthand has values for.
-  private static let values: Set<PropertyID> = [.fontStyle, .fontWeight, .fontSize, .fontFamily, .fontVariantCaps]
+  private static let values: Set<PropertyID> = [
+    .fontStyle, .fontWeight, .fontStretch, .fontSize, .fontFamily, .fontVariantCaps,
+  ]
 
   /// The style, the variant, the weight and the width before the size, which come in any order, each at most once.
   /// `normal` is one of them that hasn't come yet.
@@ -1591,11 +1640,11 @@ enum FontShorthand {
     var style: FontStyle?
     var weight: SVGUIFont.Weight?
     var hasVariant = false
-    var hasWidth = false
+    var width: Double?
     var normals = 0
 
     private var count: Int {
-      normals + [style != nil, weight != nil, hasVariant, hasWidth].count(where: { $0 })
+      normals + [style != nil, weight != nil, hasVariant, width != nil].count(where: { $0 })
     }
 
     /// Reads one of them, or returns `false` with the input as it was.
@@ -1625,8 +1674,8 @@ enum FontShorthand {
         case "small-caps" where !hasVariant:
           hasVariant = true
           return true
-        case let name where !hasWidth && FontShorthand.widths.contains(name):
-          hasWidth = true
+        case let name where width == nil && FontStretchProperty.keywords[name] != nil:
+          width = FontStretchProperty.keywords[name]
           return true
         case let name where weight == nil && ["bold", "bolder", "lighter"].contains(name):
           weight = FontWeightProperty.parse(name, origin: .css)

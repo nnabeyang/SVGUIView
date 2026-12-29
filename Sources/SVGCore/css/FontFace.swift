@@ -17,7 +17,8 @@ struct FontFaceRule: Sendable, Equatable {
   enum Style: Sendable, Equatable {
     case normal
     case italic
-    case oblique
+    /// The angles in degrees that the font has.
+    case oblique(ClosedRange<Double>)
   }
 
   /// The family, as `font-family` names it.
@@ -26,9 +27,12 @@ struct FontFaceRule: Sendable, Equatable {
   let sources: [Source]
   /// The weights that the font has.
   let weight: ClosedRange<Double>
+  /// The widths that the font has, as percentages of the normal one.
+  let width: ClosedRange<Double>
   let style: Style
-  /// Whether the rule has a valid weight or style, instead of leaving it to the font.
+  /// Whether the rule has a valid weight, width or style, instead of leaving it to the font.
   let declaresWeight: Bool
+  let declaresWidth: Bool
   let declaresStyle: Bool
 
   /// The formats of fonts that Core Text reads.
@@ -47,14 +51,12 @@ struct FontFaceRule: Sendable, Equatable {
     let weight = descriptors["font-weight"].flatMap(Self.weight)
     self.weight = weight ?? 400...400
     declaresWeight = weight != nil
-    let styleKeyword = descriptors["font-style"]?.split(whereSeparator: \.isWhitespace).first?.lowercased()
-    declaresStyle = ["normal", "italic", "oblique"].contains(styleKeyword)
-    style =
-      switch styleKeyword {
-      case "italic": .italic
-      case "oblique": .oblique
-      default: .normal
-      }
+    let width = descriptors["font-stretch"].flatMap(Self.width)
+    self.width = width ?? FontStretchProperty.initial...FontStretchProperty.initial
+    declaresWidth = width != nil
+    let style = descriptors["font-style"].flatMap(Self.style)
+    self.style = style ?? .normal
+    declaresStyle = style != nil
   }
 
   /// A family name: a string, or identifiers separated by spaces.
@@ -121,9 +123,37 @@ struct FontFaceRule: Sendable, Equatable {
       default: Double(word).flatMap { (1...1000).contains($0) ? $0 : nil }
       }
     }
-    guard !values.isEmpty, values.count <= 2, values.allSatisfy({ $0 != nil }) else { return nil }
-    let weights = values.compactMap { $0 }
-    return weights.min()!...weights.max()!
+    return range(values)
+  }
+
+  /// The widths of `font-stretch`: a keyword or a percentage, or a range of two of them.
+  private static func width(_ text: String) -> ClosedRange<Double>? {
+    range(listItems(text).map { FontStretchProperty.parse($0, origin: .css) })
+  }
+
+  /// The style of `font-style`: `normal`, `italic`, or `oblique` with an angle or a range of two of them.
+  private static func style(_ text: String) -> Style? {
+    let words = listItems(text)
+    if words.count == 3, words[0].lowercased() == "oblique" {
+      let angles = words.dropFirst().map { word -> Double? in
+        guard case .oblique(let angle?) = FontStyleProperty.parse("oblique \(word)", origin: .css) else { return nil }
+        return angle
+      }
+      return range(angles).map(Style.oblique)
+    }
+    return switch FontStyleProperty.parse(text, origin: .css) {
+    case .normal: .normal
+    case .italic: .italic
+    case .oblique(let angle): .oblique((angle ?? FontSynthesis.defaultAngle)...(angle ?? FontSynthesis.defaultAngle))
+    case nil: nil
+    }
+  }
+
+  /// The range of one or two values in any order, or `nil` if one of them isn't valid.
+  private static func range(_ values: [Double?]) -> ClosedRange<Double>? {
+    let valid = values.compactMap { $0 }
+    guard (1...2).contains(valid.count), valid.count == values.count else { return nil }
+    return valid.min()!...valid.max()!
   }
 }
 
@@ -151,14 +181,16 @@ struct FontFaceDescriptorParser: RuleBodyItemParser {
     return .success((name.lowercased(), input.slice(from: start).trimmingCharacters(in: .whitespacesAndNewlines)))
   }
 
-  /// The descriptors of a block, by their names in lowercase. Of the descriptors with the same name, the last one
-  /// wins.
+  /// The descriptors of a block, by their names in lowercase, where `font-width` is `font-stretch`. Of the descriptors
+  /// with the same name, the last one wins.
   static func descriptors(in input: inout _CSSParser.Parser) -> [String: String] {
     var bodyParser: RuleBodyParser<FontFaceDescriptorParser, (name: String, value: String), StyleParseErrorKind> =
       RuleBodyParser(input: input, parser: FontFaceDescriptorParser())
     var descriptors = [String: String]()
     while let item = bodyParser.next() {
-      if case .success(let descriptor) = item { descriptors[descriptor.name] = descriptor.value }
+      if case .success(let descriptor) = item {
+        descriptors[descriptor.name == "font-width" ? "font-stretch" : descriptor.name] = descriptor.value
+      }
     }
     input = bodyParser.input
     return descriptors
@@ -168,60 +200,136 @@ struct FontFaceDescriptorParser: RuleBodyItemParser {
 /// The fonts that the `@font-face` rules of a document read, which `font-family` finds before the fonts of the
 /// system. They aren't registered with the system, so another document doesn't find them.
 final class DocumentFonts: Sendable {
-  /// A font that a rule read, with the weights and the style that the rule gives it.
+  /// A font that a rule read, with the weights, the widths and the style that the rule gives it.
   struct Face: Sendable {
     /// The family in lowercase, as families are found regardless of their case.
     let family: String
     let weight: ClosedRange<Double>
+    var width = FontStretchProperty.initial...FontStretchProperty.initial
     let style: FontFaceRule.Style
     let descriptor: CTFontDescriptor
-    /// Whether the rule leaves the weight or the style to a font with an axis for it. Its glyphs aren't synthesized, as
-    /// CSS gives the axis the value, though the font is drawn at the default values of its axes so far.
-    var variesWeight = false
-    var variesSlant = false
+    /// Whether the rule gives the font the weight, the width or the style. A font that it doesn't give one is chosen as
+    /// a normal one, but is drawn at any value that its axis has.
+    var declaresWeight = true
+    var declaresWidth = true
+    var declaresStyle = true
+    /// The values that a variable font has on each of its axes, by the tags of the axes.
+    var axes: [String: ClosedRange<Double>] = [:]
+    /// Whether the font is a bold instance of a variable font, which `local()` names, such as "PingFang SC Semibold".
+    var isBoldInstance = false
 
-    /// Whether the font isn't slanted by synthesis: the rule says that it's italic or oblique, or the font has an
-    /// axis for it.
-    var isSlanted: Bool { style != .normal || variesSlant }
-    /// Whether the font isn't made bold by synthesis: the rule says that it has a bold weight, or the font has an
-    /// axis for it.
-    var isBold: Bool { weight.upperBound >= FontSelectionValue.boldThreshold.double || variesWeight }
+    /// Whether the font isn't slanted by synthesis for a style: the rule says that it's italic or oblique, or leaves
+    /// that to a font that has an axis for the style.
+    func isSlanted(for style: FontStyle) -> Bool {
+      if declaresStyle { return self.style != .normal && self.style != .oblique(0...0) }
+      return axes["slnt"] != nil || style == .italic && axes["ital"] != nil
+    }
+
+    /// Whether the font isn't made bold by synthesis: the rule says that it has a bold weight, or leaves the weight to
+    /// a font that has an axis for it.
+    var isBold: Bool {
+      weight.upperBound >= FontSelectionValue.boldThreshold.double || isBoldInstance || !declaresWeight && axes["wght"] != nil
+    }
+
+    /// The slopes that the face is chosen for, where an italic face and one at any angle to the right are the same.
+    fileprivate func slopes(skipsOblique: Bool) -> ClosedRange<FontSelectionValue> {
+      switch style {
+      case .italic: .italicValue ... .italicValue
+      case .oblique(let angles) where !skipsOblique:
+        (angles.lowerBound <= 0 ? .normalItalicValue : .italicValue)...(angles.upperBound <= 0 ? .normalItalicValue : .italicValue)
+      case .normal, .oblique: .normalItalicValue ... .normalItalicValue
+      }
+    }
+
+    /// The values of the axes of a variable font for the text of an element, as CSS Fonts 4 gives them: the values that
+    /// the text asks for, as near as the rule and then the font have them. It's empty for a font without the axes.
+    func variation(weight: Double, width: Double, style: FontStyle) -> [String: Double] {
+      var values = [String: Double]()
+      if !axes.isEmpty {
+        values["wght"] = declaresWeight ? weight.clamped(to: self.weight) : weight
+        values["wdth"] = declaresWidth ? width.clamped(to: self.width) : width
+        if style == .italic, axes["ital"] != nil, !declaresStyle || self.style == .italic {
+          values["ital"] = 1
+        } else if style != .italic || self.style != .italic {
+          // Angles are clockwise in CSS, and counterclockwise on the axis. A font that the rule calls italic, but that has
+          // no axis for it, is italic as it is, so Firefox and Safari don't slant it either.
+          values["slnt"] = -angle(of: style)
+        }
+      }
+      return Dictionary(
+        uniqueKeysWithValues: values.compactMap { tag, value in axes[tag].map { (tag, value.clamped(to: $0)) } })
+    }
+
+    /// The angle in degrees that text of a style is drawn at, as near as the rule has it.
+    private func angle(of style: FontStyle) -> Double {
+      let angle =
+        switch style {
+        case .normal: 0.0
+        case .italic: FontSynthesis.defaultAngle
+        case .oblique(let angle): angle ?? FontSynthesis.defaultAngle
+        }
+      guard declaresStyle else { return angle }
+      return switch self.style {
+      case .normal: 0
+      case .italic: FontSynthesis.defaultAngle
+      case .oblique(let angles): angle.clamped(to: angles)
+      }
+    }
   }
 
   let faces: [Face]
 
   /// The face of a rule in the font that one of its sources gives.
-  static func face(of rule: FontFaceRule, descriptor: CTFontDescriptor) -> Face {
-    var face = Face(family: rule.family.lowercased(), weight: rule.weight, style: rule.style, descriptor: descriptor)
-    guard !rule.declaresWeight || !rule.declaresStyle else { return face }
-    let axes = variationAxes(of: descriptor)
-    face.variesWeight = !rule.declaresWeight && axes.contains("wght")
-    face.variesSlant = !rule.declaresStyle && !axes.isDisjoint(with: ["slnt", "ital"])
-    return face
+  ///
+  /// A name of another instance of a variable font than the regular one, such as "PingFang SC Semibold", is of that
+  /// instance, so its axes don't change, as in Safari, and in Firefox for text of the normal weight.
+  static func face(of rule: FontFaceRule, descriptor: CTFontDescriptor, isLocal: Bool = false) -> Face {
+    let (axes, values) = variationAxes(of: descriptor)
+    let isRegular = [("wght", 400.0), ("wdth", 100), ("slnt", 0), ("ital", 0)].allSatisfy { tag, regular in
+      values[tag] == nil || values[tag] == regular
+    }
+    return Face(
+      family: rule.family.lowercased(), weight: rule.weight, width: rule.width, style: rule.style,
+      descriptor: descriptor, declaresWeight: rule.declaresWeight, declaresWidth: rule.declaresWidth,
+      declaresStyle: rule.declaresStyle, axes: isLocal && !isRegular ? [:] : axes,
+      isBoldInstance: isLocal && values["wght", default: 0] >= FontSelectionValue.boldThreshold.double)
   }
 
-  /// The tags of the axes that a variable font varies on.
-  private static func variationAxes(of descriptor: CTFontDescriptor) -> Set<String> {
-    let axes = CTFontCopyVariationAxes(CTFontCreateWithFontDescriptor(descriptor, 0, nil)) as? [[CFString: Any]] ?? []
-    return Set(
-      axes.compactMap { axis in
-        (axis[kCTFontVariationAxisIdentifierKey] as? NSNumber).map { number in
-          let tag = number.uint32Value
-          return String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: tag >> $0) }, as: UTF8.self)
-        }
-      })
+  /// The values that a variable font has on each of its axes, and the ones that it's at, by the tags of the axes.
+  private static func variationAxes(
+    of descriptor: CTFontDescriptor
+  ) -> (ranges: [String: ClosedRange<Double>], values: [String: Double]) {
+    let font = CTFontCreateWithFontDescriptor(descriptor, 0, nil)
+    let axes = CTFontCopyVariationAxes(font) as? [[CFString: Any]] ?? []
+    // The variation has only the axes that aren't at their default values.
+    let variation = CTFontCopyVariation(font) as? [NSNumber: NSNumber] ?? [:]
+    var ranges = [String: ClosedRange<Double>]()
+    var values = [String: Double]()
+    for axis in axes {
+      guard let tag = (axis[kCTFontVariationAxisIdentifierKey] as? NSNumber)?.uint32Value,
+        let minimum = (axis[kCTFontVariationAxisMinimumValueKey] as? NSNumber)?.doubleValue,
+        let maximum = (axis[kCTFontVariationAxisMaximumValueKey] as? NSNumber)?.doubleValue, minimum <= maximum
+      else { continue }
+      let name = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: tag >> $0) }, as: UTF8.self)
+      ranges[name] = minimum...maximum
+      values[name] = (variation[tag as NSNumber] ?? axis[kCTFontVariationAxisDefaultValueKey] as? NSNumber)?.doubleValue
+    }
+    return (ranges, values)
   }
 
   init(faces: [Face]) {
     self.faces = faces
   }
 
-  /// The font of a family at a size that best matches a request of a weight and a style, as CSS Fonts 4 matches
+  /// The font of a family at a size that best matches a request of a weight, a width and a style, as CSS Fonts 4 matches
   /// fonts, and its face, or `nil` if no rule reads a font of the family.
   ///
-  /// - Parameter skipsObliqueFaces: Whether an oblique face is chosen like an upright one, and not for an italic one.
+  /// - Parameters:
+  ///   - style: The style that the slope of the request is of.
+  ///   - skipsObliqueFaces: Whether an oblique face is chosen like an upright one, and not for an italic one.
   func font(
-    family: String, request: FontSelectionRequest, skipsObliqueFaces: Bool = false, size: Double
+    family: String, request: FontSelectionRequest, style: FontStyle = .normal, skipsObliqueFaces: Bool = false,
+    size: Double
   ) -> (font: CTFont, face: Face)? {
     let family = family.lowercased()
     let candidates = faces.filter { $0.family == family }
@@ -229,20 +337,29 @@ final class DocumentFonts: Sendable {
     let capabilities = candidates.map { face in
       let capabilities = FontSelectionCapabilities()
       capabilities.weight = FontSelectionValue(face.weight.lowerBound)...FontSelectionValue(face.weight.upperBound)
-      let isUpright = face.style == .normal || skipsObliqueFaces && face.style == .oblique
-      let slope = isUpright ? FontSelectionValue.normalItalicValue : .italicValue
-      capabilities.slope = slope...slope
+      capabilities.width = FontSelectionValue(face.width.lowerBound)...FontSelectionValue(face.width.upperBound)
+      capabilities.slope = face.slopes(skipsOblique: skipsObliqueFaces)
       return capabilities
     }
     let bounds = FontSelectionCapabilities()
     bounds.weight = capabilities[0].weight
+    bounds.width = capabilities[0].width
     bounds.slope = capabilities[0].slope
     for capability in capabilities.dropFirst() {
       bounds.expand(other: capability)
     }
     let algorithm = FontSelectionAlgorithm(request: request, capabilities: capabilities, capabilitiesBounds: bounds)
     guard let index = algorithm.indexOfBestCapabilities(), index < candidates.count else { return nil }
-    return (CTFontCreateWithFontDescriptor(candidates[index].descriptor, size, nil), candidates[index])
+    let face = candidates[index]
+    let variation = face.variation(weight: request.weight.double, width: request.width.double, style: style)
+    guard !variation.isEmpty else { return (CTFontCreateWithFontDescriptor(face.descriptor, size, nil), face) }
+    let values = Dictionary(
+      uniqueKeysWithValues: variation.map { tag, value in
+        (tag.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } as NSNumber, value as NSNumber)
+      })
+    let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+      face.descriptor, [kCTFontVariationAttribute: values] as CFDictionary)
+    return (CTFontCreateWithFontDescriptor(descriptor, size, nil), face)
   }
 
   /// The font that a source gives, or `nil` if Core Text doesn't read it.
@@ -269,7 +386,7 @@ final class DocumentFontSelector: CSSFontSelector {
 
   override func fontRangesForFamily(fontDescription: FontDescription, familyName: String) -> FontRanges {
     if let (font, face) = fonts.font(
-      family: familyName, request: fontDescription.fontSelectionRequest,
+      family: familyName, request: fontDescription.fontSelectionRequest, style: fontDescription.style,
       skipsObliqueFaces: fontDescription.skipsObliqueFaces, size: fontDescription.computedSize)
     {
       return FontRanges(
@@ -278,5 +395,12 @@ final class DocumentFontSelector: CSSFontSelector {
           documentFace: face))
     }
     return super.fontRangesForFamily(fontDescription: fontDescription, familyName: familyName)
+  }
+}
+
+extension Double {
+  /// The nearest value in a range.
+  fileprivate func clamped(to range: ClosedRange<Double>) -> Double {
+    min(max(self, range.lowerBound), range.upperBound)
   }
 }

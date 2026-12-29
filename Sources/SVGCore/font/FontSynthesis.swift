@@ -30,9 +30,9 @@ struct FontSynthesis {
   let isBold: Bool
   /// How much larger the fonts are than in the user space.
   private let textScale: CGFloat
-  /// The name and the face of the font of an `@font-face` rule, whose descriptors say what the font has instead of
-  /// the font itself, or `nil` if the text is in a font of the system.
-  private let documentFont: (name: String, face: DocumentFonts.Face)?
+  /// The name of the font of an `@font-face` rule, and whether it has the faces, which the descriptors of the rule and
+  /// the axes of the font say instead of its traits, or `nil` if the text is in a font of the system.
+  private let documentFont: (name: String, isSlanted: Bool, isBold: Bool)?
 
   /// The angle of `oblique` without an angle, which `italic` is synthesized at too.
   static let defaultAngle = 14.0
@@ -56,7 +56,7 @@ struct FontSynthesis {
     guard angle != 0 || isBold else { return nil }
     self.angle = angle
     self.textScale = textScale
-    documentFont = face.map { (CTFontCopyPostScriptName(font) as String, $0) }
+    documentFont = face.map { (CTFontCopyPostScriptName(font) as String, $0.isSlanted(for: style.style), $0.isBold) }
   }
 
   /// What to do to the glyphs of a font of the line, or `nil` if the font has the face.
@@ -65,8 +65,8 @@ struct FontSynthesis {
     let hasSlant: Bool
     let hasBold: Bool
     if let documentFont, CTFontCopyPostScriptName(font) as String == documentFont.name {
-      hasSlant = documentFont.face.isSlanted
-      hasBold = documentFont.face.isBold
+      hasSlant = documentFont.isSlanted
+      hasBold = documentFont.isBold
     } else {
       hasSlant = traits.contains(.traitItalic)
       hasBold = !isBold || traits.contains(.traitBold) || Self.weight(of: font) >= FontWeight.semibold
