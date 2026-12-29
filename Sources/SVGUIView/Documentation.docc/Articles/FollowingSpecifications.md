@@ -261,6 +261,13 @@ browsers don't:
 - `font-stretch` can be written `font-width` in style sheets, as CSS Fonts 4
   names it, but not as an attribute. Chrome reads only `font-stretch`. The
   values `narrower` and `wider` of SVG 1.1 aren't valid, as in browsers.
+- `font-size-adjust` gives each font of a text its own size, as CSS Fonts 5
+  says, so Japanese in a text of Helvetica has the x-height of the Latin
+  letters, as in Chrome and Firefox. Safari scales every font of the text by the
+  factor of the first one. With the value `0`, the text isn't drawn, and `ex`
+  is 0, as in Firefox and Safari. In Chrome, `ex` isn't 0. The property is an
+  attribute too, as in SVG 2, Firefox and Safari. Chrome reads it only in style
+  sheets and `style`.
 - A variable font of an `@font-face` rule is drawn at the weight, the width and
   the angle of the text, as near as the rule and the font have them. If the
   rule says that the font is `oblique` or `normal`, `italic` text is slanted,
@@ -305,7 +312,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- `font-size-adjust`, `font-variant-alternates`, `font-variant-emoji` and
-  `font-variation-settings`, and the descriptors of `@font-face` for font features.
+- `font-variant-alternates`, `font-variant-emoji` and `font-variation-settings`,
+  and the descriptors of `@font-face` for font features and `size-adjust`.
 - The pseudo-elements `::first-letter` and `::first-line` of text.
 - Colors wider than Display P3.

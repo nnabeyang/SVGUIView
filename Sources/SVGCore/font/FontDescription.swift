@@ -2,7 +2,6 @@ import Foundation
 import _ICU
 
 class FontDescription {
-  var sizeAdjust = FontSizeAdjust()
   var locale: String?
   var specifiedLocale: String = ""
 

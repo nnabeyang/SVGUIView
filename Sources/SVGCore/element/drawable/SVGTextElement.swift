@@ -128,7 +128,7 @@ final class SVGTextElement: ShapeGeometry {
       paths: pathLayouts, isVertical: isVertical, uprights: uprights,
       centralBaselines: isVertical
         ? owners.map { owner in
-          Self.font(of: owner.style, context: context).map { Self.position(of: .central, in: $0) / context.textScale } ?? 0
+          Self.usedFont(of: owner.style, context: context).map { Self.position(of: .central, in: $0.font) / context.textScale } ?? 0
         } : [], lengthAdjustments: lengthAdjustments)
   }
 
@@ -238,7 +238,8 @@ final class SVGTextElement: ShapeGeometry {
           of: line, for: glyph.owner, content: content, decorators: decorators, owners: owners.count)
         {
           let decoratorStyle = decorators[decorator].style
-          guard let font = Self.font(of: decoratorStyle, context: context) else { continue }
+          guard let used = Self.usedFont(of: decoratorStyle, context: context) else { continue }
+          let font = used.font
           var fontThickness = CTFontGetUnderlineThickness(font)
           // The edge of the line of the font closest to the text, and which way the line grows from it across the line,
           // or the middle of the line through the text, which grows both ways. A thicker line keeps the edge, so that
@@ -267,7 +268,8 @@ final class SVGTextElement: ShapeGeometry {
             direction = 0
             fontThickness = strikeout?.thickness ?? fontThickness
           }
-          let thickness = Self.thickness(decoratorStyle.textDecorationThickness, font: font, from: fontThickness, context: context)
+          let thickness = Self.thickness(
+            decoratorStyle.textDecorationThickness, size: used.size, from: fontThickness, context: context)
           let lineStyle = decoratorStyle.textDecorationStyle
           let band = lineStyle.bandHeight(thickness: thickness)
           let minY =
@@ -295,19 +297,19 @@ final class SVGTextElement: ShapeGeometry {
 
   /// How thick a line of `text-decoration` is, in the coordinates of a font, which are scaled by the text scale:
   /// the thickness of the line of the font for `auto` and `from-font`, as browsers draw `auto`, or a length, where a
-  /// percentage is of the size of the font. A negative thickness draws no line.
+  /// percentage is of the computed size of the font. A negative thickness draws no line.
   private static func thickness(
-    _ thickness: TextDecorationThickness, font: CTFont, from fontThickness: CGFloat, context: any GeometryContext
+    _ thickness: TextDecorationThickness, size: CGFloat, from fontThickness: CGFloat, context: any GeometryContext
   ) -> CGFloat {
     let value: CGFloat
     switch thickness {
     case .auto, .fromFont:
       return fontThickness
     case .length(.percent(let percent)):
-      value = percent / 100 * CTFontGetSize(font)
+      value = percent / 100 * size
     case .length(let length):
       // A percentage in a sum, which an animation makes, is of the size of the font too.
-      value = length.value(total: CTFontGetSize(font) / context.textScale, context: context) * context.textScale
+      value = length.value(total: size / context.textScale, context: context) * context.textScale
     }
     return value.isFinite ? max(value, 0) : 0
   }
@@ -342,11 +344,12 @@ final class SVGTextElement: ShapeGeometry {
     var offsets = [CGFloat]()
     for owner in owners.indices {
       let style = owners[owner].style
-      guard let font = Self.font(of: style, context: context) else {
+      guard let used = Self.usedFont(of: style, context: context) else {
         shifts.append(parents[owner].map { shifts[$0] } ?? 0)
         offsets.append(0)
         continue
       }
+      let font = used.font
       // The baseline-shift of a tspan adds to the ones of the tspans that it's in.
       var shift = parents[owner].map { shifts[$0] } ?? 0
       if owner != 0 {
@@ -359,10 +362,10 @@ final class SVGTextElement: ShapeGeometry {
         case .super:
           shift += (CTFontGetAscent(font) + CTFontGetDescent(font)) / 2 / textScale
         case .length(.percent(let percent)):
-          shift += percent / 100 * CTFontGetSize(font) / textScale
+          shift += percent / 100 * used.size / textScale
         case .length(let length):
           // A percentage in a sum, which an animation makes, is of the size of the font too.
-          shift += length.value(total: CTFontGetSize(font) / textScale, context: context)
+          shift += length.value(total: used.size / textScale, context: context)
         }
       }
       shifts.append(shift)
@@ -442,29 +445,30 @@ final class SVGTextElement: ShapeGeometry {
     of characters: [TextCharacter], owners: [any SVGDrawableElement], parents: [Int?], uprights: [Bool],
     context: any SVGLengthContext
   ) -> TextLine? {
-    let fontsAndSyntheses = owners.map { fontAndSynthesis(of: $0.style, context: context) }
-    let fonts = fontsAndSyntheses.map(\.?.font)
+    let usedFonts = owners.map { usedFont(of: $0.style, context: context) }
+    let fonts = usedFonts.map(\.?.font)
     let languages = owners.map { $0.style.language?.tag }
     guard let text = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0) else { return nil }
     if characters.isEmpty {
       guard fonts.first.flatMap(\.self) != nil else { return nil }
       return TextLine(line: CTLineCreateWithAttributedString(text), characters: [], spacings: [])
     }
-    // The line is in the fonts, which are scaled by the text scale. A percentage is of the size of the font.
-    func spacing(_ length: SVGLength, font: CTFont) -> CGFloat {
+    // The line is in the fonts, which are scaled by the text scale. A percentage is of the computed size
+    // of the font.
+    func spacing(_ length: SVGLength, size: CGFloat) -> CGFloat {
       let value: CGFloat =
         if case .percent(let percent) = length {
-          percent / 100 * CTFontGetSize(font)
+          percent / 100 * size
         } else {
           // A percentage in a sum, which an animation makes, is of the size of the font too.
-          length.value(total: CTFontGetSize(font) / context.textScale, context: context) * context.textScale
+          length.value(total: size / context.textScale, context: context) * context.textScale
         }
       return value.isFinite ? value : 0
     }
     let spacings = owners.indices.map { owner -> (letter: CGFloat, word: CGFloat) in
-      guard let font = fonts[owner] else { return (0, 0) }
+      guard let size = usedFonts[owner]?.size else { return (0, 0) }
       let style = owners[owner].style
-      return (spacing(style.letterSpacing, font: font), spacing(style.wordSpacing, font: font))
+      return (spacing(style.letterSpacing, size: size), spacing(style.wordSpacing, size: size))
     }
     // The embeddings of the characters of each element, from the outermost one, as Core Text takes them.
     var embeddings = [[NSNumber]]()
@@ -559,14 +563,24 @@ final class SVGTextElement: ShapeGeometry {
     var line = CTLineCreateWithAttributedString(text)
     var smallCapitals = Set<Int>()
     var movesGlyphs = false
+    // The fonts that Core Text found, in their own sizes, which few elements ask for.
+    var adjusted: [CharacterShape?]?
+    if usedFonts.contains(where: { $0?.adjustment != nil }) {
+      adjusted = adjustedShapes(of: characters, in: line, characterOfIndex: characterOfIndex, fonts: usedFonts)
+      if let adjusted {
+        setText(shapes: adjusted)
+        line = CTLineCreateWithAttributedString(text)
+      }
+    }
     if hasVariants {
       let features = owners.indices.map { owner in
         variants[owner].features(isSpaced: spacings[owner].letter != 0, isVertical: !uprights.isEmpty)
       }
-      if let shapes = shapes(
+      if var shapes = shapes(
         of: characters, in: line, characterOfIndex: characterOfIndex, variants: variants, features: features,
         languages: languages)
       {
+        if let adjusted { shapes = zip(shapes, adjusted).map { $0 ?? $1 } }
         setText(shapes: shapes)
         line = CTLineCreateWithAttributedString(text)
         smallCapitals = Set(shapes.indices.filter { shapes[$0]?.isSmallCapital == true })
@@ -576,8 +590,33 @@ final class SVGTextElement: ShapeGeometry {
       }
     }
     return TextLine(
-      line: line, characters: characterOfIndex, spacings: kerns, syntheses: fontsAndSyntheses.map { $0?.synthesis },
+      line: line, characters: characterOfIndex, spacings: kerns, syntheses: usedFonts.map { $0?.synthesis },
       smallCapitals: smallCapitals, movesGlyphs: movesGlyphs)
+  }
+
+  /// How the characters are drawn in the fonts that Core Text found for them, which `font-size-adjust` gives other sizes
+  /// than the font of the element, or `nil` if there are none.
+  ///
+  /// Core Text finds a font in the size of the font of the element, so the letters of the fonts of a line would look as
+  /// large as each other only where the fonts have the same metrics.
+  private static func adjustedShapes(
+    of characters: [TextCharacter], in line: CTLine, characterOfIndex: [Int], fonts: [SVGUIFont.UsedFont?]
+  ) -> [CharacterShape?]? {
+    var shapes: [CharacterShape?]?
+    for run in TextLayout.fontRanges(of: line) {
+      var found = [Int: CTFont?]()
+      for index in run.range {
+        let character = characterOfIndex[index]
+        let owner = characters[character].owner
+        let font = found[owner] ?? fonts[owner]?.adjusted(run.font)
+        found[owner] = .some(font)
+        guard let font else { continue }
+        var all = shapes ?? [CharacterShape?](repeating: nil, count: characters.count)
+        all[character] = CharacterShape(text: String(characters[character].character), font: font)
+        shapes = all
+      }
+    }
+    return shapes
   }
 
   /// How the characters whose elements set features of fonts are drawn, or `nil` if none of them do.
@@ -646,15 +685,7 @@ final class SVGTextElement: ShapeGeometry {
   }
 
   /// The font of a style, scaled by the text scale, or `nil` if its text isn't drawn.
-  private static func font(of style: ComputedStyle, context: any SVGLengthContext) -> CTFont? {
-    fontAndSynthesis(of: style, context: context)?.font
-  }
-
-  /// The font of a style, scaled by the text scale, and what to synthesize for the glyphs of the fonts of its text, or
-  /// `nil` if its text isn't drawn.
-  private static func fontAndSynthesis(
-    of style: ComputedStyle, context: any SVGLengthContext
-  ) -> (font: CTFont, synthesis: FontSynthesis?)? {
+  private static func usedFont(of style: ComputedStyle, context: any SVGLengthContext) -> SVGUIFont.UsedFont? {
     let font = style.font
     let modifiedFont: SVGUIFont? = {
       switch font.size {
@@ -666,7 +697,7 @@ final class SVGTextElement: ShapeGeometry {
           return SVGUIFont(
             name: style.fontFamily, size: .medium, weight: style.fontWeight, style: style.fontStyle,
             width: style.fontStretch, synthesisWeight: style.fontSynthesisWeight, synthesisStyle: style.fontSynthesisStyle,
-            language: style.language?.tag)
+            sizeAdjust: style.fontSizeAdjust, language: style.language?.tag)
         }
       default:
         break
@@ -674,7 +705,7 @@ final class SVGTextElement: ShapeGeometry {
       return font
     }()
     guard let modifiedFont = modifiedFont else { return nil }
-    return modifiedFont.fontAndSynthesis(context: context, textScale: context.textScale)
+    return modifiedFont.usedFont(context: context, textScale: context.textScale)
   }
 
   /// The bounds of the lines of text, which are larger than the bounds of its glyphs.

@@ -3,8 +3,8 @@ import CoreText
 import Foundation
 
 /// A font with the computed values of `font-family`, `font-size`, `font-weight`, `font-style` and
-/// `font-stretch`.
-struct SVGUIFont {
+/// `font-stretch`, and what `font-size-adjust` and `font-synthesis` do to it.
+struct SVGUIFont: Equatable, Sendable {
   let name: String
   let size: Size
   let weight: Weight
@@ -13,6 +13,7 @@ struct SVGUIFont {
   let width: Double
   let synthesisWeight: FontSynthesisWeight
   let synthesisStyle: FontSynthesisStyle
+  let sizeAdjust: FontSizeAdjust
   /// The font families, in order of preference.
   let families: [String]
   /// The locale for choosing fonts, such as the fonts for Han characters, or `nil` for none.
@@ -22,7 +23,8 @@ struct SVGUIFont {
   ///   for Han characters, or `nil` for the language of the app.
   init(
     name: String, size: Size, weight: Weight, style: FontStyle = .normal, width: Double = FontStretchProperty.initial,
-    synthesisWeight: FontSynthesisWeight = .auto, synthesisStyle: FontSynthesisStyle = .auto, language: String? = nil
+    synthesisWeight: FontSynthesisWeight = .auto, synthesisStyle: FontSynthesisStyle = .auto,
+    sizeAdjust: FontSizeAdjust = .none, language: String? = nil
   ) {
     self.name = name
     self.size = size
@@ -31,6 +33,7 @@ struct SVGUIFont {
     self.width = width
     self.synthesisWeight = synthesisWeight
     self.synthesisStyle = synthesisStyle
+    self.sizeAdjust = sizeAdjust
     var name = name
     let families = name.withUTF8 {
       let bytes = BufferView(unsafeBufferPointer: $0)!
@@ -89,17 +92,50 @@ struct SVGUIFont {
     return FontCascade(fontDescription: fontDescription, fonts: FontCascadeFonts(fontSelector: fontSelector))
   }
 
-  func ctFont(context: any SVGLengthContext, textScale: Double = 1.0) -> CTFont {
-    fontAndSynthesis(context: context, textScale: textScale).font
+  /// The font in the size that `font-size-adjust` gives it, or `nil` if that is 0. Core Text has no font in that size.
+  func ctFont(context: any SVGLengthContext, textScale: Double = 1.0) -> CTFont? {
+    usedFont(context: context, textScale: textScale)?.font
   }
 
-  /// The font, and what to synthesize for the glyphs of the fonts of its text, or `nil` if nothing is.
-  func fontAndSynthesis(context: any SVGLengthContext, textScale: Double) -> (font: CTFont, synthesis: FontSynthesis?) {
-    let font = fontCascade(textScale: textScale, context: context).primaryFont()
-    return (
-      font.ctFont,
-      FontSynthesis(style: self, font: font.ctFont, face: font.documentFace, textScale: textScale)
-    )
+  /// The font in its `font-size`.
+  func unadjustedFont(context: any SVGLengthContext, textScale: Double) -> Font {
+    fontCascade(textScale: textScale, context: context).primaryFont()
+  }
+
+  /// The font that text is laid out in, or `nil` if `font-size-adjust` gives it the size 0.
+  func usedFont(context: any SVGLengthContext, textScale: Double) -> UsedFont? {
+    let primary = unadjustedFont(context: context, textScale: textScale)
+    let size = CTFontGetSize(primary.ctFont)
+    let adjustment = sizeAdjust.resolved(in: context)
+    var font = primary.ctFont
+    if let (metric, aspect) = adjustment {
+      guard let adjusted = metric.adjustedSize(size, to: aspect, in: font) else { return nil }
+      font = CTFontCreateCopyWithAttributes(font, adjusted, nil, nil)
+    }
+    return UsedFont(
+      font: font, size: size, adjustment: adjustment,
+      synthesis: FontSynthesis(style: self, font: font, face: primary.documentFace, textScale: textScale))
+  }
+
+  /// The font that the text of an element is laid out in.
+  struct UsedFont {
+    /// The font, in the size that `font-size-adjust` gives it.
+    let font: CTFont
+    /// The computed `font-size`, scaled by the text scale, which percentages and `em` are of.
+    let size: CGFloat
+    /// The metric that every font of the text has as a part of the size, or `nil` if `font-size-adjust` is `none`.
+    let adjustment: (metric: FontSizeAdjust.Metric, aspect: Double)?
+    /// What to synthesize for the glyphs of the fonts of the text, or `nil` if nothing is.
+    let synthesis: FontSynthesis?
+
+    /// A font that Core Text found for characters that the font has no glyphs for, in the size that `font-size-adjust`
+    /// gives it, or `nil` if it has that size.
+    func adjusted(_ fallback: CTFont) -> CTFont? {
+      guard let adjustment, CTFontCopyPostScriptName(fallback) != CTFontCopyPostScriptName(font),
+        let size = adjustment.metric.adjustedSize(size, to: adjustment.aspect, in: fallback)
+      else { return nil }
+      return CTFontCreateCopyWithAttributes(fallback, size, nil, nil)
+    }
   }
 }
 
