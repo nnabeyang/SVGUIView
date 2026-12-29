@@ -9,6 +9,13 @@ import Synchronization
 package struct RenderID: Hashable, Sendable {
   package let element: ElementID
   package let instance: [ElementID]
+
+  /// The last identity of the instance of a part of the `::first-letter` pseudo-element.
+  static let firstLetter = ElementID(rawValue: Int.min + 1 << 18)
+
+  /// Whether the node is of a part of the `::first-letter` pseudo-element, which has the identity of the element that
+  /// it's in. What changes the compositing of the element doesn't change the one of the part.
+  package var isFirstLetter: Bool { instance.last == Self.firstLetter }
 }
 
 /// An immutable path, which a render tree holds. `CGPath` isn't `Sendable`, but a path that nothing changes can be

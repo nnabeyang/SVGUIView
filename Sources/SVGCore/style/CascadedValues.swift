@@ -74,6 +74,8 @@ struct CascadedValues: Sendable {
   let important: Set<PropertyID>
   /// Whether a declaration that wins has `var()`, or sets a custom property.
   private(set) var hasVariables = false
+  /// The cascaded values of the `::first-letter` pseudo-element of the element, or `nil` if no rule selects it.
+  var firstLetter: FirstLetterCascade?
 
   init() {
     important = []

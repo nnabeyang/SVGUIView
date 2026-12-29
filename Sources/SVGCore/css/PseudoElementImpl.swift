@@ -12,8 +12,9 @@ enum PseudoElementImpl: Int, Equatable {
   // Implemented pseudos.
   case colorSwatch
   case placeholder
+  case firstLetter
 
-  static let count = Self.placeholder.rawValue + 1
+  static let count = Self.firstLetter.rawValue + 1
   static let eagerCount = 3
 }
 
@@ -28,6 +29,7 @@ extension PseudoElementImpl: ToCSS {
       case .marker: "::marker"
       case .colorSwatch: "::color-swatch"
       case .placeholder: "::placeholder"
+      case .firstLetter: "::first-letter"
       }
     dest.write(string)
   }

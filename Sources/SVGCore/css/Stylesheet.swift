@@ -28,6 +28,8 @@ struct Stylesheet: Sendable {
   /// Whether a selector has an attribute selector, such as `[transform]`, so that any attribute of an element can
   /// change what the rules give it.
   let hasAttributeSelectors: Bool
+  /// The rules that a selector of selects the `::first-letter` pseudo-element, which few documents have.
+  let firstLetterRules: [CSSRule]
   /// The style sheets that the rules come from, where some of them are in other files, or `nil` if the rules are all
   /// in the document.
   let sources: StyleSheetSources?
@@ -45,6 +47,7 @@ struct Stylesheet: Sendable {
     self.sources = sources
     self.hasExternalRules = hasExternalRules
     self.fonts = fonts
+    firstLetterRules = rules.filter(\.selectsFirstLetters)
     var finder = SiblingCombinatorFinder()
     hasSiblingCombinators = rules.contains { rule in rule.selectors.slice.contains { !$0.visit(&finder) } }
     var structuralFinder = StructuralPseudoClassFinder()
@@ -58,9 +61,19 @@ struct Stylesheet: Sendable {
   }
 
   func matchElement(element: ElementCursor) -> [RuleMatch] {
+    matches(of: rules) { $0.matchSelector(element: element) }
+  }
+
+  /// The rules that select the `::first-letter` pseudo-element of an element.
+  func matchFirstLetter(of element: ElementCursor) -> [RuleMatch] {
+    matches(of: firstLetterRules) { $0.matchFirstLetter(of: element) }
+  }
+
+  /// The declarations of the rules that a selector of matches, with the specificity of the selector.
+  private func matches(of rules: [CSSRule], selector: (CSSRule) -> Selector<SVGSelectorImpl>?) -> [RuleMatch] {
     var matches = [RuleMatch]()
-    for rule in self.rules {
-      guard let selector = rule.matchSelector(element: element) else { continue }
+    for rule in rules {
+      guard let selector = selector(rule) else { continue }
       let specificity = selector.specificity
       var declarations = [CSSDeclaration]()
       for declaration in rule.declarations {

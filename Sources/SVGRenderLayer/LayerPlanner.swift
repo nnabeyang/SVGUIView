@@ -126,10 +126,16 @@ package struct LayerPlanner: Sendable {
     return layers
   }
 
+  /// Whether the compositing of a node is animated. The one of a part of a `::first-letter` isn't when the one of the
+  /// element that it's in is.
+  private func isPromoted(_ node: RenderNode) -> Bool {
+    promoted.contains(node.id.element) && !node.id.isFirstLetter
+  }
+
   /// The container layer of a node, or `nil` if the node is painted with the nodes around it, or into a painted layer
   /// of its own: when neither it nor a node in it gets a container of its own.
   private func container(of node: RenderNode, in context: Context) -> ContainerLayer? {
-    let isPromoted = promoted.contains(node.id.element)
+    let isPromoted = isPromoted(node)
     guard isPromoted || containsOwnLayer(node) else { return nil }
     // An animation moves what the layer of a promoted node shows.
     let isFixed = !isPromoted
@@ -211,7 +217,7 @@ package struct LayerPlanner: Sendable {
   /// paints as one image.
   private func containsOwnLayer(_ node: RenderNode) -> Bool {
     func isOrContainsOwnLayer(_ node: RenderNode) -> Bool {
-      promoted.contains(node.id.element) || isFilteredLayer(node) || containsOwnLayer(node)
+      isPromoted(node) || isFilteredLayer(node) || containsOwnLayer(node)
     }
     switch node {
     case .group(let group):

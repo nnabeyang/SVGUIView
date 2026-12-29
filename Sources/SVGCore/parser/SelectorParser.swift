@@ -152,6 +152,8 @@ extension SelectorParser: _SelectorParser.Parser {
         return .failure(location.newCustomError(error: .unexpectedIdent(name)))
       }
       pseudoElement = .placeholder
+    case "first-letter":
+      pseudoElement = .firstLetter
     default:
       return .failure(location.newCustomError(error: .unexpectedIdent(name)))
     }

@@ -19,11 +19,32 @@ final class SVGTSpanElement: SVGDrawableElement {
   let children: [any SVGElement]
   /// The positions that the span gives its characters. A `<textPath>` gives none.
   let positions: CharacterPositions
+  /// Whether the span is the part of the `::first-letter` pseudo-element of the text in one of its elements, which has
+  /// the identity of that element.
+  let isFirstLetter: Bool
+
+  /// Makes the part of the `::first-letter` pseudo-element of text that's in an element: a span around its characters
+  /// with the values of the pseudo-element, which inherit from the element.
+  ///
+  /// - Parameters:
+  ///   - cascade: The cascaded values of the pseudo-element.
+  ///   - root: The computed values of the root element.
+  init(firstLetterIn element: SVGBaseElement, cascade: FirstLetterCascade, root: ComputedStyle) {
+    var style = ComputedStyle(cascaded: cascade.cascaded, parent: element.style, root: root)
+    style.language = element.style.language
+    base = SVGBaseElement(
+      elementID: element.elementID, name: .tspan, texts: [""], attributes: [:], cascaded: cascade.cascaded, style: style,
+      passesConditions: true)
+    children = []
+    positions = CharacterPositions(attributes: [:])
+    isFirstLetter = true
+  }
 
   init(base: SVGBaseElement, contents children: [any SVGElement]) {
     self.base = base
     self.children = children
     positions = CharacterPositions(attributes: base.name == .textPath ? [:] : base.attributes)
+    isFirstLetter = false
   }
 
   /// The ID of the `<path>` or the basic shape that a `<textPath>` lays its characters out along, or `nil` if it
