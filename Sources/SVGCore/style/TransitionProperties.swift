@@ -198,7 +198,7 @@ private func transitionProperty(_ input: inout _CSSParser.Parser) -> TransitionP
   case "all": return .all
   case "initial", "inherit", "unset", "default", "revert", "revert-layer": return nil
   default:
-    if let id = PropertyID(rawValue: name) { return .property(id) }
+    if let id = PropertyID(cssName: name) { return .property(id) }
     return TransitionProperty.longhands[name] != nil ? .shorthand(name) : .unrecognized(name)
   }
 }

@@ -2,12 +2,15 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// A font with the computed values of `font-family`, `font-size`, `font-weight` and `font-style`.
+/// A font with the computed values of `font-family`, `font-size`, `font-weight`, `font-style` and
+/// `font-stretch`.
 struct SVGUIFont {
   let name: String
   let size: Size
   let weight: Weight
   let style: FontStyle
+  /// The width of the face, as a percentage of the normal one.
+  let width: Double
   let synthesisWeight: FontSynthesisWeight
   let synthesisStyle: FontSynthesisStyle
   /// The font families, in order of preference.
@@ -18,13 +21,14 @@ struct SVGUIFont {
   /// - Parameter language: The language of the text, which chooses the fonts of its characters, such as the fonts
   ///   for Han characters, or `nil` for the language of the app.
   init(
-    name: String, size: Size, weight: Weight, style: FontStyle = .normal, synthesisWeight: FontSynthesisWeight = .auto,
-    synthesisStyle: FontSynthesisStyle = .auto, language: String? = nil
+    name: String, size: Size, weight: Weight, style: FontStyle = .normal, width: Double = FontStretchProperty.initial,
+    synthesisWeight: FontSynthesisWeight = .auto, synthesisStyle: FontSynthesisStyle = .auto, language: String? = nil
   ) {
     self.name = name
     self.size = size
     self.weight = weight
     self.style = style
+    self.width = width
     self.synthesisWeight = synthesisWeight
     self.synthesisStyle = synthesisStyle
     var name = name
@@ -60,13 +64,13 @@ struct SVGUIFont {
 
   func fontCascade(textScale: Double, context: any SVGLengthContext) -> FontCascade {
     Self.createFontCascade(
-      size: size, weight: weight, style: style, fontDescription: makeDescription(), textScale: textScale,
+      size: size, weight: weight, style: style, width: width, fontDescription: makeDescription(), textScale: textScale,
       context: context)
   }
 
   static func createFontCascade(
-    size: Size?, weight: Weight?, style: FontStyle = .normal, fontDescription: FontCascadeDescription,
-    textScale: Double, context: any SVGLengthContext
+    size: Size?, weight: Weight?, style: FontStyle = .normal, width: Double = FontStretchProperty.initial,
+    fontDescription: FontCascadeDescription, textScale: Double, context: any SVGLengthContext
   ) -> FontCascade {
     let weight = weight ?? .normal
     // The fonts of the document are found before the fonts of the system, which the cache of fonts keeps for every
@@ -76,9 +80,10 @@ struct SVGUIFont {
     let computedSize = size.value(context: context, shouldUseFixedDefaultSize: fontDescription.useFixedDefaultSize) * textScale
 
     fontDescription.computedSize = computedSize
+    fontDescription.style = style
     fontDescription.fontSelectionRequest = FontSelectionRequest(
       weight: weight.value,
-      width: .normalStretchValue,
+      width: FontSelectionValue(width),
       slope: style.slope
     )
     return FontCascade(fontDescription: fontDescription, fonts: FontCascadeFonts(fontSelector: fontSelector))
@@ -118,7 +123,7 @@ extension SVGUIFont {
       case "bolder":
         self = .bolder
       default:
-        guard let value = Double(rawValue), value <= 1000 else {
+        guard let value = Double(rawValue), (1...1000).contains(value) else {
           return nil
         }
         self = .number(value)

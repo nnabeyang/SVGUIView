@@ -15,6 +15,8 @@ class FontDescription {
   /// Whether the oblique faces of `@font-face` rules aren't italic faces, which `font-synthesis-style: oblique-only`
   /// asks for where the style is `italic`.
   var skipsObliqueFaces = false
+  /// The style that the slope of the request is of, whose angle a font with an axis for it is drawn at.
+  var style = FontStyle.normal
   var computedSize: Double = 0
   var orientation: FontOrientation = .horizontal
   var widthVariant: FontWidthVariant = .regular

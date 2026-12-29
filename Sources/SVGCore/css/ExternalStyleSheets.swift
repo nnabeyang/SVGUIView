@@ -156,6 +156,7 @@ struct StyleSheetSources: Sendable, Equatable {
       for (rule, loader) in fontFaces {
         for source in rule.sources {
           let descriptor: CTFontDescriptor?
+          var isLocal = false
           switch source {
           case .url(let url, _) where EmbeddedImage.isDataURL(url):
             descriptor = EmbeddedImage.data(ofHref: url).flatMap(DocumentFonts.descriptor(of:))
@@ -163,9 +164,10 @@ struct StyleSheetSources: Sendable, Equatable {
             descriptor = await loader.data(forHref: url).flatMap(DocumentFonts.descriptor(of:))
           case .local(let name):
             descriptor = DocumentFonts.descriptor(ofLocal: name)
+            isLocal = true
           }
           if let descriptor {
-            faces.append(DocumentFonts.face(of: rule, descriptor: descriptor))
+            faces.append(DocumentFonts.face(of: rule, descriptor: descriptor, isLocal: isLocal))
             break
           }
         }

@@ -10,8 +10,9 @@ struct FontSelectionValue {
     backing = Self.fractionalEntropy &* Int16(x)
   }
 
+  /// The nearest value to a number, which is the largest or the smallest one for a number out of their range.
   init(_ x: Double) {
-    backing = Self.fractionalEntropy &* Int16(x)
+    backing = Int16(min(max((x * Double(Self.fractionalEntropy)).rounded(), Double(Int16.min)), Double(Int16.max)))
   }
 
   var double: Double { Double(backing) / Double(Self.fractionalEntropy) }

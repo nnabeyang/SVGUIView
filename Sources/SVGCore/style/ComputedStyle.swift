@@ -12,6 +12,7 @@ enum PropertyID: String, CaseIterable, Sendable {
   case fontSize = "font-size"
   case fontWeight = "font-weight"
   case fontStyle = "font-style"
+  case fontStretch = "font-stretch"
   case fontSynthesisWeight = "font-synthesis-weight"
   case fontSynthesisStyle = "font-synthesis-style"
   case fontSynthesisSmallCaps = "font-synthesis-small-caps"
@@ -120,6 +121,7 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .fontSize: visitor.visit(FontSizeProperty.self)
     case .fontWeight: visitor.visit(FontWeightProperty.self)
     case .fontStyle: visitor.visit(FontStyleProperty.self)
+    case .fontStretch: visitor.visit(FontStretchProperty.self)
     case .fontSynthesisWeight: visitor.visit(FontSynthesisWeightProperty.self)
     case .fontSynthesisStyle: visitor.visit(FontSynthesisStyleProperty.self)
     case .fontSynthesisSmallCaps: visitor.visit(FontSynthesisSmallCapsProperty.self)
@@ -402,6 +404,14 @@ struct ComputedStyle: Sendable, Equatable {
       updateRareValues { $0.textUnderlineOffset = newValue }
     }
   }
+  /// The width of the font, as a percentage of the normal one.
+  var fontStretch: Double {
+    get { rareValues?.values.fontStretch ?? FontStretchProperty.initial }
+    set {
+      guard newValue != fontStretch else { return }
+      updateRareValues { $0.fontStretch = newValue }
+    }
+  }
   /// The values of the properties that choose glyphs by the features of fonts.
   var fontVariants: FontVariants {
     get { rareValues?.values.fontVariants ?? .initial }
@@ -427,12 +437,13 @@ struct ComputedStyle: Sendable, Equatable {
     var textUnderlineOffset = TextUnderlineOffsetProperty.initial
     var colorMissing: MissingColor?
     var fontVariants = FontVariants.initial
+    var fontStretch = FontStretchProperty.initial
 
     /// Whether every value is its initial value.
     var isInitial: Bool {
       motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
         && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
-        && colorMissing == nil && fontVariants == .initial
+        && colorMissing == nil && fontVariants == .initial && fontStretch == FontStretchProperty.initial
     }
   }
 
@@ -726,7 +737,7 @@ struct ComputedStyle: Sendable, Equatable {
   /// The font, with its size resolved except for viewport units.
   var font: SVGUIFont {
     SVGUIFont(
-      name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, synthesisWeight: fontSynthesisWeight,
+      name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, width: fontStretch, synthesisWeight: fontSynthesisWeight,
       synthesisStyle: fontSynthesisStyle, language: language?.tag)
   }
 
@@ -874,11 +885,13 @@ struct Language: Sendable, Hashable {
 }
 
 extension PropertyID {
-  /// The property of a name in a style sheet or the `style` attribute, in lowercase, which is also a legacy name that
-  /// browsers alias to a property, such as `-webkit-clip-path` for `clip-path`.
+  /// The property of a name in a style sheet or the `style` attribute, in lowercase, which can also be another name
+  /// of the property, such as `-webkit-clip-path` for `clip-path`.
   init?(cssName name: String) {
     switch name {
     case "-webkit-clip-path": self = .clipPath
+    // The name of `font-stretch` in CSS Fonts 4, which Chrome and Firefox don't read as an attribute.
+    case "font-width": self = .fontStretch
     default: self.init(rawValue: name)
     }
   }
