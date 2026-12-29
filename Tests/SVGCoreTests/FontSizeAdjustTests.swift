@@ -36,10 +36,11 @@ struct FontSizeAdjustTests {
     return try text("font-size-adjust", of: "t", in: base)
   }
 
-  /// The advances of the characters of a text in Helvetica, 100 pixels large.
+  /// The advances of the characters of a text in Helvetica, 100 pixels large. It's Japanese, so that the font of Han
+  /// characters is the same in every language of the device.
   private func advances(_ text: String, _ style: String, css: String = "", scale: CGFloat = 1) async throws -> [CGFloat] {
     let base = await document(
-      #"<text id="t" style="font-family: Helvetica; font-size: 100px; \#(style)">\#(text)</text>"#, css: css)
+      #"<text id="t" xml:lang="ja" style="font-family: Helvetica; font-size: 100px; \#(style)">\#(text)</text>"#, css: css)
     let element = try #require(base["t"] as? SVGTextElement)
     let geometry = try #require(element.characterGeometry(of: nil, in: context(base, scale: scale)))
     return try geometry.characters.map {
@@ -155,9 +156,9 @@ struct FontSizeAdjustTests {
   func fallbackFonts() async throws {
     let plain = try await advances("x水あ", "")
     let adjusted = try await advances("x水あ", "font-size-adjust: 0.3")
-    let base = await document(#"<text id="t" font-family="Helvetica" font-size="100">水</text>"#)
+    let base = await document(#"<text id="t" font-family="Helvetica" font-size="100">あ</text>"#)
     let helvetica = try font(in: base)
-    let japanese = CTFontCreateForString(helvetica, "水" as CFString, CFRange(location: 0, length: 1))
+    let japanese = CTFontCreateForString(helvetica, "あ" as CFString, CFRange(location: 0, length: 1))
     let factors = [aspect(.exHeight, "Helvetica"), FontSizeAdjust.Metric.exHeight.aspect(of: japanese)].map { 0.3 / $0 }
     #expect(abs(factors[0] - factors[1]) > 0.005, "the fonts have different aspects")
     #expect(isClose(adjusted, [plain[0] * factors[0], plain[1] * factors[1], plain[2] * factors[1]]))
