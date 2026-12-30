@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 
 /// An end of the selection, whose handle a person drags.
@@ -227,3 +228,4 @@ extension TextEditingSession: @MainActor UIEditMenuInteractionDelegate {
     (view as any UITextInput).willDismissEditMenu?(animator: animator)
   }
 }
+#endif
