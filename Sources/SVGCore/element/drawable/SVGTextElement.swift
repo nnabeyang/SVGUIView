@@ -457,7 +457,7 @@ final class SVGTextElement: ShapeGeometry {
     guard let text = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0) else { return nil }
     if characters.isEmpty {
       guard fonts.first.flatMap(\.self) != nil else { return nil }
-      return TextLine(line: CTLineCreateWithAttributedString(text), characters: [], spacings: [])
+      return TextLine(line: FontServer.ask { CTLineCreateWithAttributedString(text) }, characters: [], spacings: [])
     }
     // The line is in the fonts, which are scaled by the text scale. A percentage is of the computed size
     // of the font.
@@ -566,7 +566,7 @@ final class SVGTextElement: ShapeGeometry {
     }
     setText()
     guard !characterOfIndex.isEmpty else { return nil }
-    var line = CTLineCreateWithAttributedString(text)
+    var line = FontServer.ask { CTLineCreateWithAttributedString(text) }
     var smallCapitals = Set<Int>()
     var movesGlyphs = false
     // The fonts that Core Text found, in their own sizes, which few elements ask for.
@@ -575,7 +575,7 @@ final class SVGTextElement: ShapeGeometry {
       adjusted = adjustedShapes(of: characters, in: line, characterOfIndex: characterOfIndex, fonts: usedFonts)
       if let adjusted {
         setText(shapes: adjusted)
-        line = CTLineCreateWithAttributedString(text)
+        line = FontServer.ask { CTLineCreateWithAttributedString(text) }
       }
     }
     if hasVariants {
@@ -588,7 +588,7 @@ final class SVGTextElement: ShapeGeometry {
       {
         if let adjusted { shapes = zip(shapes, adjusted).map { $0 ?? $1 } }
         setText(shapes: shapes)
-        line = CTLineCreateWithAttributedString(text)
+        line = FontServer.ask { CTLineCreateWithAttributedString(text) }
         smallCapitals = Set(shapes.indices.filter { shapes[$0]?.isSmallCapital == true })
         movesGlyphs = features.contains { features in
           FontVariants.placingTags.contains { features[$0] ?? 0 > 0 }

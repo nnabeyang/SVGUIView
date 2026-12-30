@@ -103,7 +103,7 @@ class UnrealizedCoreTextFont {
         guard let value = CTFontCopyAttribute(font, kCTFontSizeAttribute) as? NSNumber else { return nil }
         return value.doubleValue
       case .descriptor(let descriptor):
-        guard let value = CTFontDescriptorCopyAttribute(descriptor, kCTFontSizeAttribute) as? NSNumber else { return nil }
+        guard let value = FontServer.ask({ CTFontDescriptorCopyAttribute(descriptor, kCTFontSizeAttribute) }) as? NSNumber else { return nil }
         return value.doubleValue
       }
     }()
@@ -116,13 +116,13 @@ class UnrealizedCoreTextFont {
       case .font(let font):
         if attributes.isEmpty { return font }
         let modification = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-        return CTFontCreateCopyWithAttributes(font, size, nil, modification)
+        return FontServer.ask { CTFontCreateCopyWithAttributes(font, size, nil, modification) }
       case .descriptor(let descriptor):
         if attributes.isEmpty {
-          return CTFontCreateWithFontDescriptor(descriptor, CGFloat(size), nil)
+          return FontServer.ask { CTFontCreateWithFontDescriptor(descriptor, CGFloat(size), nil) }
         }
         let updatedFontDescriptor = CTFontDescriptorCreateCopyWithAttributes(descriptor, attributes as CFDictionary)
-        return CTFontCreateWithFontDescriptor(updatedFontDescriptor, CGFloat(size), nil)
+        return FontServer.ask { CTFontCreateWithFontDescriptor(updatedFontDescriptor, CGFloat(size), nil) }
       }
     }()
     return font

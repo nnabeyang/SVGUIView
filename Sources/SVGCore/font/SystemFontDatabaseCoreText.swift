@@ -97,7 +97,7 @@ package final class SystemFontDatabaseCoreText: Sendable {
 
   func computeCascadeList(font: CTFont, locale: CFString?) -> [CTFontDescriptor] {
     let localeArray = locale.flatMap { [$0] as CFArray }
-    let cascadeList = CTFontCopyDefaultCascadeListForLanguages(font, localeArray)
+    let cascadeList = FontServer.ask { CTFontCopyDefaultCascadeListForLanguages(font, localeArray) }
     var result = [CTFontDescriptor]()
     let fontDescriptor = CTFontCopyFontDescriptor(font)
     result.append(removeCascadeList(fontDescriptor: fontDescriptor))
@@ -117,7 +117,7 @@ package final class SystemFontDatabaseCoreText: Sendable {
   }
 
   static func createSystemUIFont(parameters: CascadeListParameters, locale: CFString?) -> CTFont? {
-    let result = CTFontCreateUIFontForLanguage(CTFontUIFontType.system, parameters.size, locale)
+    let result = FontServer.ask { CTFontCreateUIFontForLanguage(CTFontUIFontType.system, parameters.size, locale) }
     return Self.createFontByApplyingWeightWidthItalicsAndFallbackBehavior(
       font: result,
       weight: parameters.weight,
@@ -151,7 +151,7 @@ package final class SystemFontDatabaseCoreText: Sendable {
 
   static func createTextStyleFont(parameters: CascadeListParameters) -> CTFont? {
     guard let textStyleDescriptor else { return createSystemUIFont(parameters: parameters, locale: nil) }
-    var descriptor = textStyleDescriptor(parameters.fontName)
+    var descriptor = FontServer.ask { textStyleDescriptor(parameters.fontName) }
     let traits: CTFontSymbolicTraits = [
       parameters.weight >= FontWeight.semibold ? .boldTrait : .zero,
       parameters.width >= kCTFontWidthSemiExpanded ? .expandedTrait : .zero,
@@ -159,21 +159,21 @@ package final class SystemFontDatabaseCoreText: Sendable {
       parameters.italic ? .italicTrait : .zero,
     ]
     if traits != .zero,
-      let modified = CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, traits, traits)
+      let modified = FontServer.ask({ CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, traits, traits) })
     {
       descriptor = modified
     }
-    return CTFontCreateWithFontDescriptor(descriptor, parameters.size, nil)
+    return FontServer.ask { CTFontCreateWithFontDescriptor(descriptor, parameters.size, nil) }
   }
 
   static func createFontForInstalledFonts(fontDescriptor: CTFontDescriptor, size: CGFloat, allowUserInstalledFonts: AllowUserInstalledFonts) -> CTFont? {
     var attributes = [CFString: Any]()
     Self.addAttributesForInstalledFonts(attributes: &attributes, allowUserInstalledFonts: allowUserInstalledFonts)
     guard !attributes.isEmpty else {
-      return CTFontCreateWithFontDescriptor(fontDescriptor, size, nil)
+      return FontServer.ask { CTFontCreateWithFontDescriptor(fontDescriptor, size, nil) }
     }
     let resultFontDescriptor = CTFontDescriptorCreateCopyWithAttributes(fontDescriptor, attributes as CFDictionary)
-    return CTFontCreateWithFontDescriptor(resultFontDescriptor, size, nil)
+    return FontServer.ask { CTFontCreateWithFontDescriptor(resultFontDescriptor, size, nil) }
   }
 
   static func createFontByApplyingWeightWidthItalicsAndFallbackBehavior(
@@ -194,9 +194,9 @@ package final class SystemFontDatabaseCoreText: Sendable {
     Self.addAttributesForInstalledFonts(attributes: &attributes, allowUserInstalledFonts: allowUserInstalledFonts)
     let modification = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
     if let font = font {
-      return CTFontCreateCopyWithAttributes(font, size, nil, modification)
+      return FontServer.ask { CTFontCreateCopyWithAttributes(font, size, nil, modification) }
     }
-    return CTFontCreateWithFontDescriptor(modification, size, nil)
+    return FontServer.ask { CTFontCreateWithFontDescriptor(modification, size, nil) }
   }
 
   static func addAttributesForInstalledFonts(attributes: inout [CFString: Any], allowUserInstalledFonts: AllowUserInstalledFonts) {
