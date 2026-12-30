@@ -1057,7 +1057,7 @@ struct TextLayout {
   /// How far a font moves the outline of a character from where the character starts.
   private static func placement(of character: Character, in font: CTFont) -> CGFloat {
     let text = CFAttributedStringCreate(nil, String(character) as CFString, [kCTFontAttributeName: font] as CFDictionary)!
-    return glyphRuns(of: CTLineCreateWithAttributedString(text)).first?.positions.first?.x ?? 0
+    return glyphRuns(of: FontServer.ask { CTLineCreateWithAttributedString(text) }).first?.positions.first?.x ?? 0
   }
 
   /// The advance down a vertical line of a character of East Asia that stands upright, and how far up a feature of its
@@ -1068,7 +1068,7 @@ struct TextLayout {
     guard SVGTextElement.isEastAsian(character) else { return nil }
     let attributes = [kCTFontAttributeName: font, kCTVerticalFormsAttributeName: true] as [CFString: Any]
     let text = CFAttributedStringCreate(nil, String(character) as CFString, attributes as CFDictionary)!
-    let runs = glyphRuns(of: CTLineCreateWithAttributedString(text))
+    let runs = glyphRuns(of: FontServer.ask { CTLineCreateWithAttributedString(text) })
     guard runs.count == 1, var glyph = runs[0].glyphs.first, runs[0].glyphs.count == 1 else { return nil }
     var translation = CGSize.zero
     CTFontGetVerticalTranslationsForGlyphs(font, &glyph, &translation, 1)

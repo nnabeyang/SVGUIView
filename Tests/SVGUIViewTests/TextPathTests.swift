@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -75,11 +74,13 @@ struct TextPathTests {
   @Test("a length without a view is a part of the pathLength of the shape, or 0")
   func readingWithoutView() throws {
     // The view that parsed the document is gone.
-    let document = SVGUIView(
-      data: Data(
-        ##"<svg xmlns="http://www.w3.org/2000/svg"><path id="p" d="M0 0 H40" pathLength="10"/><path id="q" d="M0 0 H40"/><text id="a"><textPath href="#p" startOffset="4">a</textPath></text><text id="b"><textPath href="#q" startOffset="4">b</textPath></text></svg>"##
-          .utf8)
-    ).document
+    let document = autoreleasepool {
+      SVGUIView(
+        data: Data(
+          ##"<svg xmlns="http://www.w3.org/2000/svg"><path id="p" d="M0 0 H40" pathLength="10"/><path id="q" d="M0 0 H40"/><text id="a"><textPath href="#p" startOffset="4">a</textPath></text><text id="b"><textPath href="#q" startOffset="4">b</textPath></text></svg>"##
+            .utf8)
+      ).document
+    }
     let first = try #require(document.element(id: "a"))
     let second = try #require(document.element(id: "b"))
     #expect(first.textPath?.startOffset == 0.4)
@@ -299,6 +300,7 @@ struct TextPathTests {
 
   // MARK: - Editing
 
+  #if canImport(UIKit)
   /// The middle of the caret in the view.
   private func caret(of view: SVGUIView) -> CGPoint {
     guard let session = view.textEditing else { return .zero }
@@ -374,12 +376,14 @@ struct TextPathTests {
     view.unmarkText()
     #expect(text.textContent == "abde")
   }
+  #endif
 
   /// A change of the text by an app, which places the caret at once.
   enum Change: CaseIterable {
     case path, styledText, width, attribute
   }
 
+  #if canImport(UIKit)
   @Test("the caret follows a transform that an app sets before another change of the text", arguments: Change.allCases)
   func changingTransformFirst(change: Change) async throws {
     let view = view(##"<text id="t" x="10" y="100">abc</text>"##)
@@ -420,4 +424,5 @@ struct TextPathTests {
     text.setAttribute("transform", to: "translate(50 0)")
     while abs(caret(of: view).x - before.x - 50) > 0.5 { await Task.yield() }
   }
+  #endif
 }

@@ -54,7 +54,7 @@ var kCTFontCSSFamilyMonospace: CFString { "monospace" as CFString }
 var kCTFontCSSFamilySystemUI: CFString { "system-ui" as CFString }
 
 func CTFontCreateLastResort(_ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?) -> CTFont {
-  CTFontCreateWithName("LastResort" as CFString, size, matrix)
+  FontServer.ask { CTFontCreateWithName("LastResort" as CFString, size, matrix) }
 }
 
 func CTFontIsAppleColorEmoji(_ font: CTFont) -> Bool {
@@ -62,7 +62,7 @@ func CTFontIsAppleColorEmoji(_ font: CTFont) -> Bool {
 }
 
 func CTFontDescriptorIsSystemUIFont(_ descriptor: CTFontDescriptor) -> Bool {
-  switch CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String {
+  switch FontServer.ask({ CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) }) as? String {
   case ".AppleSystemUIFont", ".AppleSystemUIFontMonospaced":
     return true
   default:

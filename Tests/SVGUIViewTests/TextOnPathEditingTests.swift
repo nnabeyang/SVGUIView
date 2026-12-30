@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import CoreGraphics
 import Foundation
 import Testing
@@ -366,3 +367,4 @@ struct TextOnPathEditingTests {
     #expect(view.editedText == "c\nab")
   }
 }
+#endif

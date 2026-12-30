@@ -3,7 +3,6 @@ import Foundation
 import SVGCore
 import Synchronization
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -48,7 +47,7 @@ struct SVGUIViewTests {
 
   /// The width in pixels of the image that the view shows.
   private func shownWidth(_ view: SVGUIView) -> Int? {
-    guard let contents = view.layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+    guard let contents = view.viewLayer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
     return (contents as! CGImage).width
   }
 
@@ -57,7 +56,7 @@ struct SVGUIViewTests {
   private func waitForImage(
     in view: SVGUIView, width: CGFloat, sourceLocation: SourceLocation = #_sourceLocation
   ) async throws {
-    let pixels = Int((width * UIScreen.main.scale).rounded(.up))
+    let pixels = Int((width * mainScreenScale).rounded(.up))
     try await waitUntil(
       "The view shows an image \(shownWidth(view).map(String.init) ?? "nil") pixels wide, not \(pixels)",
       sourceLocation: sourceLocation
@@ -67,7 +66,7 @@ struct SVGUIViewTests {
   /// Renders the view as UIKit does when it displays the view.
   private func render(_ view: SVGUIView) {
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
   }
 
   @Test("a snapshot is the rendered document")
@@ -76,7 +75,7 @@ struct SVGUIViewTests {
       #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>"#)
     let image = try await view.takeSnapshot()
     // The image is rendered at the screen's scale.
-    let pixels = Int(20 * UIScreen.main.scale)
+    let pixels = Int(20 * mainScreenScale)
     #expect(image.cgImage?.width == pixels)
     #expect(image.cgImage?.height == pixels)
   }
@@ -131,7 +130,7 @@ struct SVGUIViewTests {
   }
 
   /// The red, green, blue and alpha components of a pixel of an image, from the top left.
-  private func pixel(of image: UIImage, x: Int, y: Int) throws -> [UInt8] {
+  private func pixel(of image: PlatformImage, x: Int, y: Int) throws -> [UInt8] {
     let cgImage = try #require(image.cgImage)
     var components = [UInt8](repeating: 0, count: 4)
     let context = try #require(
@@ -158,7 +157,7 @@ struct SVGUIViewTests {
       </svg>
       """#)
     let image = try await view.takeSnapshot()
-    let scale = Int(UIScreen.main.scale)
+    let scale = Int(mainScreenScale)
     let filtered = try pixel(of: image, x: 5 * scale, y: 10 * scale)
     let other = try pixel(of: image, x: 15 * scale, y: 10 * scale)
     #expect(filtered == [255, 0, 0, 255])
@@ -178,7 +177,7 @@ struct SVGUIViewTests {
       </svg>
       """#)
     let image = try await view.takeSnapshot()
-    let scale = Int(UIScreen.main.scale)
+    let scale = Int(mainScreenScale)
     #expect(try pixel(of: image, x: 5 * scale, y: 10 * scale) == [0, 255, 0, 255])
     #expect(try pixel(of: image, x: 15 * scale, y: 10 * scale) == [0, 0, 0, 0])
   }
@@ -376,7 +375,7 @@ struct SVGUIViewTests {
     let image = try makeImage()
     view.show(.success(image))
     view.show(.failure(error))
-    let contents = try #require(view.layer.contents)
+    let contents = try #require(view.viewLayer.contents)
     #expect(contents as AnyObject === image)
   }
 
@@ -387,7 +386,7 @@ struct SVGUIViewTests {
     let view = makeView(#"<svg xmlns="http://www.w3.org/2000/svg"/>"#)
     view.show(.success(try makeImage()))
     view.show(.failure(error))
-    #expect(view.layer.contents == nil)
+    #expect(view.viewLayer.contents == nil)
   }
 
   @Test("setting the data that a view displays does not render it again")
@@ -397,9 +396,9 @@ struct SVGUIViewTests {
     try await waitForImage(in: view, width: 20)
     // New data marks the layer for display as it's set.
     view.data = Data(Self.square.utf8)
-    #expect(!view.layer.needsDisplay())
+    #expect(!view.viewLayer.needsDisplay())
     view.data = Data(Self.square.replacingOccurrences(of: "<rect", with: "<circle").utf8)
-    #expect(view.layer.needsDisplay(), "New data renders the view again")
+    #expect(view.viewLayer.needsDisplay(), "New data renders the view again")
   }
 
   @Test("a view renders again at its new size when its size changes")
@@ -409,7 +408,7 @@ struct SVGUIViewTests {
     try await waitForImage(in: view, width: 20)
     view.frame.size = CGSize(width: 40, height: 20)
     view.layoutIfNeeded()
-    #expect(view.layer.needsDisplay())
+    #expect(view.viewLayer.needsDisplay())
     render(view)
     try await waitForImage(in: view, width: 40)
   }
@@ -419,11 +418,11 @@ struct SVGUIViewTests {
     let view = makeView(Self.square)
     render(view)
     try await waitForImage(in: view, width: 20)
-    let image = try #require(view.layer.contents)
+    let image = try #require(view.viewLayer.contents)
     view.frame.size = CGSize(width: 40, height: 20)
     render(view)
     // The rendering for the new size has started but not finished, so that the view does not blink.
-    let contents = try #require(view.layer.contents)
+    let contents = try #require(view.viewLayer.contents)
     #expect(contents as AnyObject === image as AnyObject)
     try await waitForImage(in: view, width: 40)
   }
@@ -448,7 +447,7 @@ struct SVGUIViewTests {
     try await waitForImage(in: view, width: 20)
     view.frame.origin = CGPoint(x: 10, y: 10)
     view.layoutIfNeeded()
-    #expect(!view.layer.needsDisplay())
+    #expect(!view.viewLayer.needsDisplay())
   }
 
   @Test("a view renders again when its content mode changes to another one")
@@ -458,9 +457,9 @@ struct SVGUIViewTests {
     render(view)
     try await waitForImage(in: view, width: 20)
     view.contentMode = .scaleAspectFit
-    #expect(!view.layer.needsDisplay())
+    #expect(!view.viewLayer.needsDisplay())
     view.contentMode = .scaleAspectFill
-    #expect(view.layer.needsDisplay())
+    #expect(view.viewLayer.needsDisplay())
   }
 
   @Test("a rendering that finishes after a newer one does not replace its image")
@@ -481,7 +480,7 @@ struct SVGUIViewTests {
     render(view)
     try await waitForImage(in: view, width: 10)
     await older.value
-    #expect(shownWidth(view) == Int((10 * UIScreen.main.scale).rounded(.up)))
+    #expect(shownWidth(view) == Int((10 * mainScreenScale).rounded(.up)))
   }
 
   /// The smallest growth of a measure of the process over rounds of renderings.
@@ -536,7 +535,7 @@ struct SVGUIViewTests {
     }
     // A leak keeps at least one bitmap of the view, which is smaller than the filter region, per rendering, in every
     // round. The allocations of the other tests can make a round grow by more than a few bitmaps, but not every one.
-    let pixels = (100 * UIScreen.main.scale).rounded(.up)
+    let pixels = (100 * mainScreenScale).rounded(.up)
     let bitmap = Int(pixels * pixels) * 4
     #expect(
       growth < bitmap * renderings / 4,
@@ -568,7 +567,7 @@ struct SVGUIViewTests {
     }
     // Keeping the bitmap of each rendering until the timeout keeps all of them, in every round. The allocations of
     // the other tests can make a round grow by more than a few bitmaps, but not every one.
-    let pixels = (100 * UIScreen.main.scale).rounded(.up)
+    let pixels = (100 * mainScreenScale).rounded(.up)
     let bitmap = Int(pixels * pixels) * 4
     #expect(
       growth < bitmap * renderings / 4,

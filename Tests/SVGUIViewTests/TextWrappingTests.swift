@@ -1,9 +1,12 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests that the lines of a text with an `inline-size` wrap in its width as a person types.
 @MainActor
@@ -89,6 +92,7 @@ struct TextWrappingTests {
     #expect(breaks("", width: 10) == [])
   }
 
+  #if canImport(UIKit)
   @Test("typing into a text with an inline-size wraps its lines in the width, as tspan elements in paragraphs")
   func typing() async throws {
     let view = view(##"<text id="t" x="10" y="30" style="inline-size:150px"></text>"##)
@@ -143,6 +147,7 @@ struct TextWrappingTests {
     #expect(await again.beginTextEditing(of: copy))
     #expect(again.editedText == styled.string)
   }
+  #endif
 
   @Test("changing the inline-size wraps the lines again, and nil makes each paragraph one line")
   func changingWidth() async throws {
@@ -161,6 +166,7 @@ struct TextWrappingTests {
     #expect(!written(view).contains("inline-size"))
   }
 
+  #if canImport(UIKit)
   /// Records what the view tells the keyboard about its text.
   private final class InputRecorder: NSObject, UITextInputDelegate {
     var selectionChanges = 0
@@ -338,6 +344,7 @@ struct TextWrappingTests {
     #expect(text.children.map(\.children) == lines)
     #expect(text.children[0].children.last?.textContent == last + "s")
   }
+  #endif
 
   /// The lines that the characters of a paragraph wrap into in a width, found where a view renders them on one line.
   private func oneLineBreaks(of content: String, width: CGFloat, vertical: Bool = false) async throws -> [Int] {
@@ -359,6 +366,7 @@ struct TextWrappingTests {
     return offsets
   }
 
+  #if canImport(UIKit)
   @Test(
     "the lines wrap where the characters are when the paragraph is one line",
     arguments: [
@@ -378,6 +386,7 @@ struct TextWrappingTests {
     view.insertText(string)
     #expect(breaks(of: text) == expected)
   }
+  #endif
 
   @Test("a bold run wraps where the characters are when the paragraph is one line")
   func boldRun() async throws {
@@ -393,6 +402,7 @@ struct TextWrappingTests {
     #expect(breaks(of: text) == expected)
   }
 
+  #if canImport(UIKit)
   @Test("measuring the lines leaves the document as typing writes it, and new elements get new identifiers")
   func measuringLeavesDocumentAlone() async throws {
     let (view, text) = try await editedWrappedText()
@@ -404,6 +414,7 @@ struct TextWrappingTests {
     #expect(!ids.contains(created.id))
     #expect(created.id.rawValue > (ids.map(\.rawValue).max() ?? 0))
   }
+  #endif
 
   @Test("without a view, each paragraph of a text with an inline-size is one line")
   func withoutView() async throws {

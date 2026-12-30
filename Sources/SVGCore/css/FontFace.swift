@@ -299,7 +299,7 @@ final class DocumentFonts: Sendable {
   private static func variationAxes(
     of descriptor: CTFontDescriptor
   ) -> (ranges: [String: ClosedRange<Double>], values: [String: Double]) {
-    let font = CTFontCreateWithFontDescriptor(descriptor, 0, nil)
+    let font = FontServer.ask { CTFontCreateWithFontDescriptor(descriptor, 0, nil) }
     let axes = CTFontCopyVariationAxes(font) as? [[CFString: Any]] ?? []
     // The variation has only the axes that aren't at their default values.
     let variation = CTFontCopyVariation(font) as? [NSNumber: NSNumber] ?? [:]
@@ -352,24 +352,24 @@ final class DocumentFonts: Sendable {
     guard let index = algorithm.indexOfBestCapabilities(), index < candidates.count else { return nil }
     let face = candidates[index]
     let variation = face.variation(weight: request.weight.double, width: request.width.double, style: style)
-    guard !variation.isEmpty else { return (CTFontCreateWithFontDescriptor(face.descriptor, size, nil), face) }
+    guard !variation.isEmpty else { return (FontServer.ask { CTFontCreateWithFontDescriptor(face.descriptor, size, nil) }, face) }
     let values = Dictionary(
       uniqueKeysWithValues: variation.map { tag, value in
         (tag.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } as NSNumber, value as NSNumber)
       })
     let descriptor = CTFontDescriptorCreateCopyWithAttributes(
       face.descriptor, [kCTFontVariationAttribute: values] as CFDictionary)
-    return (CTFontCreateWithFontDescriptor(descriptor, size, nil), face)
+    return (FontServer.ask { CTFontCreateWithFontDescriptor(descriptor, size, nil) }, face)
   }
 
   /// The font that a source gives, or `nil` if Core Text doesn't read it.
   static func descriptor(of data: Data) -> CTFontDescriptor? {
-    CTFontManagerCreateFontDescriptorFromData(data as CFData)
+    FontServer.ask { CTFontManagerCreateFontDescriptorFromData(data as CFData) }
   }
 
   /// The font of the system that a name names, by its full name or its PostScript name, or `nil` if there is none.
   static func descriptor(ofLocal name: String) -> CTFontDescriptor? {
-    let font = CTFontCreateWithName(name as CFString, 0, nil)
+    let font = FontServer.ask { CTFontCreateWithName(name as CFString, 0, nil) }
     let names = [CTFontCopyPostScriptName(font), CTFontCopyFullName(font)].map { ($0 as String).lowercased() }
     return names.contains(name.lowercased()) ? CTFontCopyFontDescriptor(font) : nil
   }

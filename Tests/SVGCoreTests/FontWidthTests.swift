@@ -287,9 +287,13 @@ struct FontWidthTests {
     let font = try #require(element.style.font.ctFont(context: context))
     let named = CTFontCreateWithName(expected as CFString, 100, nil)
     func outline(_ font: CTFont) -> CGPath? {
-      CTFontCreatePathForGlyph(font, CTFontGetGlyphWithName(font, "H" as CFString), nil)
+      // The glyphs of PingFang have no names on a Mac.
+      var character = UniChar(UInt8(ascii: "H"))
+      var glyph = CGGlyph()
+      CTFontGetGlyphsForCharacters(font, &character, &glyph, 1)
+      return CTFontCreatePathForGlyph(font, glyph, nil)
     }
-    #expect(CTFontCopyPostScriptName(named) as String == expected, "the simulator has the font")
+    #expect(CTFontCopyPostScriptName(named) as String == expected, "the system has the font")
     #expect(try #require(outline(font)).boundingBoxOfPath == outline(named)?.boundingBoxOfPath)
     let synthesis = try #require((base["t"] as? SVGTextElement)?.glyphSyntheses(in: context)).first ?? nil
     #expect((synthesis != nil) == isEmboldened)

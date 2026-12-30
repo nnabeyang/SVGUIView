@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -32,7 +31,7 @@ struct SMILControlTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .play)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     return (view, clock)
   }

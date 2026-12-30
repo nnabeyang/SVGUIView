@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -257,6 +256,7 @@ struct ClickAnimationTests {
     #expect(try !isLime(view, at: 0.5))
   }
 
+  #if canImport(UIKit)
   @Test("clicks begin nothing while a text is edited")
   func editing() async throws {
     let window = TestWindow(width: 200, height: 100)
@@ -268,6 +268,7 @@ struct ClickAnimationTests {
     view.endTextEditing()
     #expect(try !isLime(view, at: 5))
   }
+  #endif
 
   @Test("a tap in a document with many animations that wait for clicks is quick")
   func manyAnimations() async throws {

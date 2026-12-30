@@ -2,10 +2,13 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import Testing
-import UIKit
 import UniformTypeIdentifiers
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests that a bitmap is drawn in the orientation that its metadata gives, as UIKit draws it, unless
 /// `image-orientation` is `none`.
@@ -52,9 +55,10 @@ struct ImageOrientationTests {
     return #"<image width="16" height="16" preserveAspectRatio="none" href="\#(url)" "# + attributes + "/>"
   }
 
-  /// The colors of the middles of the quarters of an image that UIKit draws stretched to 16 by 16, in the orientation
-  /// that its metadata gives.
+  /// The colors of the middles of the quarters of an image that UIKit draws stretched to 16 by 16, or Image I/O on a
+  /// Mac, in the orientation that its metadata gives.
   private func expectedQuarters(of data: Data) throws -> [[UInt8]] {
+    #if canImport(UIKit)
     let image = try #require(UIImage(data: data))
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
@@ -63,6 +67,19 @@ struct ImageOrientationTests {
       image.draw(in: CGRect(x: 0, y: 0, width: 16, height: 16))
     }
     let cgImage = try #require(drawn.cgImage)
+    #else
+    let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+    ]
+    let image = try #require(CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary))
+    let context = try #require(
+      CGContext(
+        data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16 * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+    let cgImage = try #require(context.makeImage())
+    #endif
     let components = try pixels(of: cgImage)
     return Self.quarters.map { x, y in
       let offset = (y * cgImage.width + x) * 4

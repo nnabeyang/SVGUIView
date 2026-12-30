@@ -52,6 +52,9 @@ extension SVGUIView {
     updatePlayback()
   }
 
+  /// Whether the view can't be seen in its window.
+  var isOutOfSight: Bool { isHidden }
+
   /// The number of pixels in a point of the screen of the view, or of the traits of the app for a view that isn't on
   /// a screen, or of the main screen if neither has one.
   var displayScale: CGFloat {

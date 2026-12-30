@@ -1,6 +1,14 @@
 public import SVGUIView
 public import SwiftUI
 
+#if canImport(UIKit)
+/// The protocol of SwiftUI for a view of UIKit, or of AppKit on a Mac.
+public typealias _PlatformViewRepresentable = UIViewRepresentable
+#else
+/// The protocol of SwiftUI for a view of AppKit, or of UIKit on the other platforms.
+public typealias _PlatformViewRepresentable = NSViewRepresentable
+#endif
+
 /// A SwiftUI view that displays a single SVG image.
 ///
 /// The view parses its SVG data off the main actor, so that a larger document
@@ -13,7 +21,7 @@ public import SwiftUI
 ///
 /// The view takes its rendering settings from
 /// ``SwiftUICore/EnvironmentValues/svgViewConfiguration``.
-public struct SVGView: UIViewRepresentable {
+public struct SVGView: _PlatformViewRepresentable {
   /// The SVG data that the view displays, or the file that it's read from.
   enum Content: Equatable {
     /// SVG data, with the URL that its relative URLs are relative to.
@@ -117,20 +125,15 @@ public struct SVGView: UIViewRepresentable {
     Coordinator()
   }
 
+  #if canImport(UIKit)
   public func makeUIView(context _: Context) -> SVGUIView {
-    let uiView = SVGUIView()
-    return uiView
+    SVGUIView()
   }
 
   public func updateUIView(_ uiView: SVGUIView, context: Context) {
     TextEditingEvents.updates += 1
     defer { TextEditingEvents.updates -= 1 }
-    uiView.contentMode = contentMode.asUIView()
-    uiView.configuration = context.environment.svgViewConfiguration
-    uiView.onLinkTap = context.environment.svgLinkTap
-    context.coordinator.updateTextEditing(of: uiView, in: context.environment)
-    // A document is shown at once, with the configuration.
-    context.coordinator.load(content, into: uiView)
+    update(uiView, context: context)
   }
 
   public static func dismantleUIView(_ uiView: SVGUIView, coordinator: Coordinator) {
@@ -138,6 +141,30 @@ public struct SVGView: UIViewRepresentable {
     defer { TextEditingEvents.updates -= 1 }
     uiView.endTextEditing()
     coordinator.cancel()
+  }
+  #else
+  public func makeNSView(context _: Context) -> SVGUIView {
+    SVGUIView()
+  }
+
+  public func updateNSView(_ nsView: SVGUIView, context: Context) {
+    update(nsView, context: context)
+  }
+
+  public static func dismantleNSView(_: SVGUIView, coordinator: Coordinator) {
+    coordinator.cancel()
+  }
+  #endif
+
+  private func update(_ view: SVGUIView, context: Context) {
+    view.contentMode = contentMode.asUIView()
+    view.configuration = context.environment.svgViewConfiguration
+    view.onLinkTap = context.environment.svgLinkTap
+    #if canImport(UIKit)
+    context.coordinator.updateTextEditing(of: view, in: context.environment)
+    #endif
+    // A document is shown at once, with the configuration.
+    context.coordinator.load(content, into: view)
   }
 
   /// Loads the content of the view into its SVGUIView, off the main actor.
@@ -147,6 +174,7 @@ public struct SVGView: UIViewRepresentable {
     private var content: Content?
     /// The loading in progress, which loading other content cancels.
     private(set) var task: Task<Void, Never>?
+    #if canImport(UIKit)
     /// The actions for the editing of text.
     private let textEditingEvents = TextEditingEvents()
 
@@ -162,6 +190,7 @@ public struct SVGView: UIViewRepresentable {
       // Assigning the same state does nothing.
       uiView.textEditingState = environment.svgTextEditing
     }
+    #endif
 
     /// Starts loading the content, unless it's the content that the coordinator already loads.
     func load(_ content: Content, into uiView: SVGUIView) {
@@ -199,18 +228,33 @@ public struct SVGView: UIViewRepresentable {
     }
   }
 
+  #if canImport(UIKit)
   /// Takes the size that SwiftUI proposes, and the size of the document in a dimension without a proposal.
   ///
   /// Otherwise SwiftUI keeps the view at least as large as the document, whose size is the view's intrinsic
   /// content size, and the view doesn't fit in a smaller frame.
   public func sizeThatFits(_ proposal: ProposedViewSize, uiView: SVGUIView, context _: Context) -> CGSize? {
-    let documentSize = uiView.intrinsicContentSize
+    size(of: uiView, for: proposal)
+  }
+  #else
+  /// Takes the size that SwiftUI proposes, and the size of the document in a dimension without a proposal.
+  ///
+  /// Otherwise SwiftUI keeps the view at least as large as the document, whose size is the view's intrinsic
+  /// content size, and the view doesn't fit in a smaller frame.
+  public func sizeThatFits(_ proposal: ProposedViewSize, nsView: SVGUIView, context _: Context) -> CGSize? {
+    size(of: nsView, for: proposal)
+  }
+  #endif
+
+  private func size(of view: SVGUIView, for proposal: ProposedViewSize) -> CGSize {
+    let documentSize = view.intrinsicContentSize
     return CGSize(
       width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? documentSize.width,
       height: proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? documentSize.height)
   }
 }
 
+#if canImport(UIKit)
 /// Performs the actions of a view for the editing of text, after SwiftUI updated its views.
 ///
 /// The editing can end while SwiftUI updates or removes a view, which commits the characters that the keyboard
@@ -253,13 +297,13 @@ final class TextEditingEvents {
     }
   }
 }
+#endif
 
 extension SwiftUI.ContentMode {
-  /// Returns the UIKit content mode that corresponds to this content mode.
+  /// Returns the content mode of an SVGUIView that corresponds to this content mode.
   ///
-  /// `fit` becomes `UIView.ContentMode.scaleAspectFit` and `fill` becomes
-  /// `UIView.ContentMode.scaleAspectFill`.
-  func asUIView() -> UIKit.UIView.ContentMode {
+  /// `fit` becomes `scaleAspectFit` and `fill` becomes `scaleAspectFill`.
+  func asUIView() -> SVGUIView.ContentMode {
     switch self {
     case .fit:
       return .scaleAspectFit
@@ -277,6 +321,7 @@ private struct SVGLinkTapKey: EnvironmentKey {
   static let defaultValue: (@MainActor (SVGUIView.Link) -> Void)? = nil
 }
 
+#if canImport(UIKit)
 private struct SVGTextEditingKey: EnvironmentKey {
   static let defaultValue: SVGTextEditing? = nil
 }
@@ -288,6 +333,7 @@ private struct SVGTextChangeKey: EnvironmentKey {
 private struct SVGTextEditingEndKey: EnvironmentKey {
   static let defaultValue: (@MainActor (SVGDocument.Element) -> Void)? = nil
 }
+#endif
 
 extension View {
   /// Adds an action to perform when a person taps a link in an
@@ -317,6 +363,7 @@ extension View {
     environment(\.svgLinkTap, action)
   }
 
+  #if canImport(UIKit)
   /// Edits text in the ``SVGView/SVGView`` instances in this view with the
   /// state of an editing.
   ///
@@ -392,6 +439,7 @@ extension View {
   public func onSVGTextEditingEnd(_ action: @escaping @MainActor (SVGDocument.Element) -> Void) -> some View {
     environment(\.svgTextEditingEnd, action)
   }
+  #endif
 }
 
 extension EnvironmentValues {
@@ -401,6 +449,7 @@ extension EnvironmentValues {
     set { self[SVGLinkTapKey.self] = newValue }
   }
 
+  #if canImport(UIKit)
   /// The state of the editing of text in the SVG views.
   var svgTextEditing: SVGTextEditing? {
     get { self[SVGTextEditingKey.self] }
@@ -418,6 +467,7 @@ extension EnvironmentValues {
     get { self[SVGTextEditingEndKey.self] }
     set { self[SVGTextEditingEndKey.self] = newValue }
   }
+  #endif
 
   /// The rendering settings for ``SVGView/SVGView`` instances in this
   /// environment.

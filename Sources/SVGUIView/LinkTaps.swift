@@ -3,6 +3,8 @@ import SVGCore
 
 #if canImport(UIKit)
 import UIKit
+#else
+import AppKit
 #endif
 
 extension SVGUIView {
@@ -108,6 +110,41 @@ final class LinkTapRecognition: NSObject, UIGestureRecognizerDelegate {
 
   func gestureRecognizer(
     _: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
+  ) -> Bool {
+    true
+  }
+}
+#else
+/// The recognition of clicks on the links of a view, and on the shapes whose clicks begin and end animations.
+///
+/// It leaves every click to the other gestures and to the views too, and gets none in a document where a click does
+/// nothing, since whether a point is on a link is found off the main actor, after the gesture ends.
+@MainActor
+final class LinkTapRecognition: NSObject, NSGestureRecognizerDelegate {
+  private weak var view: SVGUIView?
+  let gesture = NSClickGestureRecognizer()
+
+  func attach(to view: SVGUIView) {
+    self.view = view
+    gesture.target = self
+    gesture.action = #selector(tap(_:))
+    gesture.delegate = self
+    gesture.delaysPrimaryMouseButtonEvents = false
+    view.addGestureRecognizer(gesture)
+  }
+
+  @objc private func tap(_ gesture: NSClickGestureRecognizer) {
+    guard let view else { return }
+    let point = gesture.location(in: view)
+    Task { [weak view] in await view?.tap(at: point) }
+  }
+
+  func gestureRecognizer(_: NSGestureRecognizer, shouldAttemptToRecognizeWith _: NSEvent) -> Bool {
+    view?.respondsToTaps ?? false
+  }
+
+  func gestureRecognizer(
+    _: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith _: NSGestureRecognizer
   ) -> Bool {
     true
   }

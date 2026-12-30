@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -134,7 +133,7 @@ struct PathLengthTests {
   @Test
   func noView() throws {
     // The view that showed the document is gone, so the percentages have no viewport.
-    let document = SVGUIView(data: Data(Self.shapes.utf8)).document
+    let document = autoreleasepool { SVGUIView(data: Data(Self.shapes.utf8)).document }
     #expect(try #require(document.element(id: "rect")).totalLength() == nil)
   }
 

@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -197,11 +196,11 @@ struct ElementGeometryTests {
   @Test(
     "the transform to the view places the document as the content mode does",
     arguments: [
-      (UIView.ContentMode.scaleAspectFit, CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 0, ty: 50)),
+      (SVGUIView.ContentMode.scaleAspectFit, CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 0, ty: 50)),
       (.scaleAspectFill, CGAffineTransform(a: 4, b: 0, c: 0, d: 4, tx: -100, ty: 0)),
       (.scaleToFill, CGAffineTransform(a: 2, b: 0, c: 0, d: 4, tx: 0, ty: 0)),
-    ] as [(UIView.ContentMode, CGAffineTransform)])
-  func contentMode(mode: UIView.ContentMode, transform: CGAffineTransform) async throws {
+    ] as [(SVGUIView.ContentMode, CGAffineTransform)])
+  func contentMode(mode: SVGUIView.ContentMode, transform: CGAffineTransform) async throws {
     // A document of 100 by 50 in a view of 200 by 200.
     let view = view(
       #"<rect id="r" width="10" height="10"/>"#, root: #"width="100" height="50""#,

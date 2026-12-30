@@ -49,7 +49,7 @@ class FontDatabase {
       let attributes: [CFString: Any] = [kCTFontFamilyNameAttribute: folded as CFString]
       let fontDescriptorToMatch = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
       let mandatoryAttributes = Self.installedFontMandatoryAttributes(allowUserInstalledFonts: allowUserInstalledFonts)
-      if let matches = CTFontDescriptorCreateMatchingFontDescriptors(fontDescriptorToMatch, mandatoryAttributes) {
+      if let matches = FontServer.ask({ CTFontDescriptorCreateMatchingFontDescriptors(fontDescriptorToMatch, mandatoryAttributes) }) {
         let count = CFArrayGetCount(matches)
         var result = [InstalledFont]()
         for i in 0..<count {
@@ -72,7 +72,7 @@ class FontDatabase {
     SystemFontDatabaseCoreText.addAttributesForInstalledFonts(attributes: &attributes, allowUserInstalledFonts: allowUserInstalledFonts)
     let fontDescriptorToMatch = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
     let mandatoryAttributes = Self.installedFontMandatoryAttributes(allowUserInstalledFonts: allowUserInstalledFonts)
-    guard let match = CTFontDescriptorCreateMatchingFontDescriptor(fontDescriptorToMatch, mandatoryAttributes) else {
+    guard let match = FontServer.ask({ CTFontDescriptorCreateMatchingFontDescriptor(fontDescriptorToMatch, mandatoryAttributes) }) else {
       return nil
     }
     return InstalledFont(fontDescriptor: match)

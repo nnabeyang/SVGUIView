@@ -1,9 +1,14 @@
-import SVGUIView
 import SwiftUI
 import Testing
-import UIKit
 
+@testable import SVGUIView
 @testable import SVGView
+
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 @MainActor
 @Suite("SVGView")
@@ -16,12 +21,10 @@ struct SVGViewTests {
   /// Lays out a SwiftUI view in a window and returns the size of the SVGUIView in it, after it shows its data, which
   /// it parses off the main actor. SwiftUI makes the views of a representable only in a window.
   private func sizeOfSVGUIView(in rootView: some View) async throws -> CGSize {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
-    window.rootViewController = UIHostingController(rootView: rootView)
-    window.makeKeyAndVisible()
-    defer { window.isHidden = true }
+    let window = HostingWindow(rootView: rootView)
+    defer { window.hide() }
     window.layoutIfNeeded()
-    let view = try #require(Self.svgUIView(in: window))
+    let view = try #require(Self.svgUIView(in: window.root))
     let deadline = ContinuousClock.now + .seconds(10)
     while view.data.isEmpty, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
@@ -30,7 +33,7 @@ struct SVGViewTests {
     return view.bounds.size
   }
 
-  private static func svgUIView(in view: UIView) -> SVGUIView? {
+  private static func svgUIView(in view: _PlatformView) -> SVGUIView? {
     if let view = view as? SVGUIView { return view }
     return view.subviews.lazy.compactMap(svgUIView(in:)).first
   }
@@ -38,12 +41,10 @@ struct SVGViewTests {
   @Test("the action for link taps is the handler of the view, which has none without it")
   func linkTaps() throws {
     func handler(in rootView: some View) throws -> ((SVGUIView.Link) -> Void)? {
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
-      window.rootViewController = UIHostingController(rootView: rootView)
-      window.makeKeyAndVisible()
-      defer { window.isHidden = true }
+      let window = HostingWindow(rootView: rootView)
+      defer { window.hide() }
       window.layoutIfNeeded()
-      return try #require(Self.svgUIView(in: window)).onLinkTap
+      return try #require(Self.svgUIView(in: window.root)).onLinkTap
     }
     #expect(try handler(in: SVGView(data: Self.document)) == nil)
     #expect(try handler(in: VStack { SVGView(data: Self.document) }.onSVGLinkTap { _ in }) != nil)
@@ -175,15 +176,13 @@ struct SVGViewTests {
   @Test("two views of a document don't take it from each other when they're updated, and the first goes on alone")
   func twoViews() async throws {
     let model = Model()
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
-    window.rootViewController = UIHostingController(rootView: Views(model: model))
-    window.makeKeyAndVisible()
-    defer { window.isHidden = true }
+    let window = HostingWindow(rootView: Views(model: model))
+    defer { window.hide() }
     func views() -> [SVGUIView] {
-      func find(in view: UIView) -> [SVGUIView] {
+      func find(in view: _PlatformView) -> [SVGUIView] {
         (view as? SVGUIView).map { [$0] } ?? view.subviews.flatMap(find(in:))
       }
-      return find(in: window)
+      return find(in: window.root)
     }
     func settle(sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool) async throws {
       // The limit only catches an update that never comes, also while the machine is busy.
@@ -199,9 +198,13 @@ struct SVGViewTests {
     }
     /// The view that shows a new element, which only the view that shows the document finds.
     func isShown(in view: SVGUIView) async -> Bool {
+      #if canImport(UIKit)
       let tapped = await view.beginTextEditing(of: text)
       view.endTextEditing()
       return tapped
+      #else
+      return view.holdsDocument
+      #endif
     }
     window.layoutIfNeeded()
     let first = try #require(views().first)
@@ -231,6 +234,7 @@ struct SVGViewTests {
     #expect(await isShown(in: first))
   }
 
+  #if canImport(UIKit)
   /// What the views of a test of the editing show, and what their actions hear.
   @MainActor
   @Observable
@@ -277,13 +281,11 @@ struct SVGViewTests {
 
   /// Runs a test of the editing in a window, with what waits until a condition holds.
   private func withEditingViews(
-    _ test: @MainActor (EditingModel, UIWindow, @MainActor (@MainActor () -> Bool) async throws -> Void) async throws -> Void
+    _ test: @MainActor (EditingModel, HostingWindow, @MainActor (@MainActor () -> Bool) async throws -> Void) async throws -> Void
   ) async throws {
     let model = EditingModel()
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
-    window.rootViewController = UIHostingController(rootView: EditingViews(model: model))
-    window.makeKeyAndVisible()
-    defer { window.isHidden = true }
+    let window = HostingWindow(rootView: EditingViews(model: model))
+    defer { window.hide() }
     window.layoutIfNeeded()
     try await test(model, window) { condition in
       let deadline = ContinuousClock.now + .seconds(20)
@@ -295,7 +297,7 @@ struct SVGViewTests {
     }
   }
 
-  private static func editor(in view: UIView) -> SVGUIView? {
+  private static func editor(in view: _PlatformView) -> SVGUIView? {
     if let view = view as? SVGUIView, view.editedTextElement != nil { return view }
     return view.subviews.lazy.compactMap(editor(in:)).first
   }
@@ -304,7 +306,7 @@ struct SVGViewTests {
   func disappearingWhileEditing() async throws {
     try await withEditingViews { model, window, settle in
       #expect(await model.editing.begin(try model.text(0)))
-      model.view = Self.editor(in: window)
+      model.view = Self.editor(in: window.root)
       #expect(model.view != nil)
       model.view?.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
       model.shown = [1]
@@ -325,7 +327,7 @@ struct SVGViewTests {
   func updatingWhileEditing() async throws {
     try await withEditingViews { model, window, settle in
       #expect(await model.editing.begin(try model.text(0)))
-      let view = try #require(Self.editor(in: window))
+      let view = try #require(Self.editor(in: window.root))
       view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
       for _ in 0..<3 {
         model.updates += 1
@@ -365,4 +367,54 @@ struct SVGViewTests {
     events.send(.end(document.createElement("d")))
     #expect(heard.last == "d")
   }
+  #endif
+}
+
+/// A window that shows a SwiftUI view.
+@MainActor
+struct HostingWindow {
+  #if canImport(UIKit)
+  private let window: UIWindow
+
+  init(rootView: some View) {
+    window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    window.rootViewController = UIHostingController(rootView: rootView)
+    window.makeKeyAndVisible()
+  }
+
+  /// The view that has the others in it.
+  var root: _PlatformView { window }
+
+  func layoutIfNeeded() {
+    window.layoutIfNeeded()
+  }
+
+  func hide() {
+    window.isHidden = true
+  }
+  #else
+  private let window: NSWindow
+
+  init(rootView: some View) {
+    window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 400, height: 800), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    let root = NSHostingView(rootView: rootView)
+    root.sizingOptions = []
+    window.contentView = root
+    window.orderFrontRegardless()
+  }
+
+  /// The view that has the others in it.
+  var root: _PlatformView { window.contentView! }
+
+  func layoutIfNeeded() {
+    root.layoutSubtreeIfNeeded()
+  }
+
+  func hide() {
+    window.orderOut(nil)
+  }
+  #endif
 }

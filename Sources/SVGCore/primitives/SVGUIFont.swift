@@ -110,7 +110,7 @@ struct SVGUIFont: Equatable, Sendable {
     var font = primary.ctFont
     if let (metric, aspect) = adjustment {
       guard let adjusted = metric.adjustedSize(size, to: aspect, in: font) else { return nil }
-      font = CTFontCreateCopyWithAttributes(font, adjusted, nil, nil)
+      font = FontServer.ask { CTFontCreateCopyWithAttributes(font, adjusted, nil, nil) }
     }
     return UsedFont(
       font: font, size: size, adjustment: adjustment,
@@ -134,7 +134,7 @@ struct SVGUIFont: Equatable, Sendable {
       guard let adjustment, CTFontCopyPostScriptName(fallback) != CTFontCopyPostScriptName(font),
         let size = adjustment.metric.adjustedSize(size, to: adjustment.aspect, in: fallback)
       else { return nil }
-      return CTFontCreateCopyWithAttributes(fallback, size, nil, nil)
+      return FontServer.ask { CTFontCreateCopyWithAttributes(fallback, size, nil, nil) }
     }
   }
 }

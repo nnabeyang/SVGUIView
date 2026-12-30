@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -35,7 +34,7 @@ struct DocumentAPITests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: animation)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     return (view, clock)
   }

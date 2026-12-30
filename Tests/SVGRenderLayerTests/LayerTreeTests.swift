@@ -43,6 +43,10 @@ private func renderings(
     promoted: base.elementsWithAnimatedCompositing(), painting: base.elementsWithAnimatedPainting(), scale: scale)
   let host = CALayer()
   host.bounds = rect
+  #if os(macOS)
+  // The layer of the view, which is flipped, has its origin at the top left.
+  host.isGeometryFlipped = true
+  #endif
   let layerTree = LayerTree(host: host)
   var previous: RenderedContainer?
   var renderings = [(bitmap: [UInt8], layers: [UInt8])]()

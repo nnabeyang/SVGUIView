@@ -33,12 +33,12 @@ struct VariationCapabilities {
   }
 
   static func variationAxes(fontDescriptor: CTFontDescriptor) -> [[String: Any]]? {
-    CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontVariationAxesAttribute) as? [[String: Any]]
+    FontServer.ask { CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontVariationAxesAttribute) } as? [[String: Any]]
   }
 
   static func variationCapabilitiesForFontDescriptor(fontDescriptor: CTFontDescriptor) -> VariationCapabilities {
     var result = VariationCapabilities()
-    guard CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontVariationAttribute) != nil else { return result }
+    guard FontServer.ask({ CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontVariationAttribute) }) != nil else { return result }
     guard let axes = Self.variationAxes(fontDescriptor: fontDescriptor) else { return result }
     for axis in axes {
       guard let axisIdentifier = (axis[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.int32Value else {
@@ -57,7 +57,7 @@ struct VariationCapabilities {
     }
     let optOutFromGXNormalization = CTFontDescriptorIsSystemUIFont(fontDescriptor)
     let variationType: FontInterrogation.VariationType? = {
-      let font = CTFontCreateWithFontDescriptor(fontDescriptor, 0, nil)
+      let font = FontServer.ask { CTFontCreateWithFontDescriptor(fontDescriptor, 0, nil) }
       return FontInterrogation(font: font).variationType
     }()
 
@@ -94,7 +94,7 @@ struct VariationCapabilities {
   }
 
   static func getCSSAttribute(fontDescriptor: CTFontDescriptor, attribute: CFString, fallback: Double) -> Double {
-    guard let number = CTFontDescriptorCopyAttribute(fontDescriptor, attribute) as? NSNumber else {
+    guard let number = FontServer.ask({ CTFontDescriptorCopyAttribute(fontDescriptor, attribute) }) as? NSNumber else {
       return fallback
     }
     return number.doubleValue
@@ -104,7 +104,7 @@ struct VariationCapabilities {
     guard let fontDescriptor = fontDescriptor else { return .init() }
     var variation = Self.variationCapabilitiesForFontDescriptor(fontDescriptor: fontDescriptor)
     if variation.slope == nil {
-      guard let traits = CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontTraitsAttribute) as? [CFString: Any] else {
+      guard let traits = FontServer.ask({ CTFontDescriptorCopyAttribute(fontDescriptor, kCTFontTraitsAttribute) }) as? [CFString: Any] else {
         fatalError()
       }
       if let symbolicTraits = traits[kCTFontSymbolicTrait] as? NSNumber {
