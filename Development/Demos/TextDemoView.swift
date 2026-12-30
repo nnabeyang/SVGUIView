@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SVGUIView
 import SVGView
 import SwiftUI
@@ -37,7 +38,7 @@ struct TextDemoView: View {
         .ignoresSafeArea(.keyboard)
     }
     .navigationTitle("Type Text")
-    .navigationBarTitleDisplayMode(.inline)
+    .inlineNavigationTitle()
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Menu("Share", systemImage: "square.and.arrow.up") {
@@ -436,3 +437,4 @@ private struct AccessibilityProbe: View {
       .position(x: rect.midX, y: rect.midY)
   }
 }
+#endif

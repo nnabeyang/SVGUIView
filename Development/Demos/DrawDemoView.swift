@@ -50,9 +50,9 @@ struct DrawDemoView: View {
     }
     .padding(.vertical)
     .navigationTitle("Draw and Share")
-    .navigationBarTitleDisplayMode(.inline)
+    .inlineNavigationTitle()
     .toolbar {
-      ToolbarItemGroup(placement: .topBarTrailing) {
+      ToolbarItemGroup(placement: .primaryAction) {
         Button("Undo", systemImage: "arrow.uturn.backward") { drawing.undo() }
           .disabled(drawing.elementCount == 0)
         Button("Clear", systemImage: "trash") { drawing.clear() }

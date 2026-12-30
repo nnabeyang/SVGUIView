@@ -31,7 +31,7 @@ struct LinkDemoView: View {
       }
     }
     .navigationTitle("Links")
-    .navigationBarTitleDisplayMode(.inline)
+    .inlineNavigationTitle()
   }
 
   /// The document with an action that counts the taps on its links under a name.

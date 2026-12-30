@@ -76,7 +76,7 @@ struct HitTestDemoView: View {
     }
     .padding(.vertical)
     .navigationTitle("Hit Testing")
-    .navigationBarTitleDisplayMode(.inline)
+    .inlineNavigationTitle()
   }
 
   /// The outline of the frontmost element, and a circle of the tolerance around the touch, or a dot without a
