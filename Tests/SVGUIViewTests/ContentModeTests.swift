@@ -4,6 +4,10 @@ import Testing
 
 @testable import SVGUIView
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 /// Tests that a content mode places the box of the width and the height of the root element in the bounds of the
 /// view, and that the root element places its view box in that box.
 @MainActor
