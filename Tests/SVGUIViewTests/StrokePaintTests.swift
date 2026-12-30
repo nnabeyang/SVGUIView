@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -64,7 +63,7 @@ struct StrokePaintTests {
   func shapeRendering() async throws {
     // At the scale of the screen, the edges of the line are between pixels.
     let line = #"<line x1="0" y1="10.25" x2="20" y2="10.25" stroke="black" stroke-width="0.5" "#
-    let scale = Int(UIScreen.main.scale)
+    let scale = Int(mainScreenScale)
     func alphas(_ attributes: String) async throws -> [UInt8] {
       let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">"# + line + attributes + "/></svg>"
       let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: Data(svg.utf8))

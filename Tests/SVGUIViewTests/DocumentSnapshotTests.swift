@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -31,7 +30,7 @@ struct DocumentSnapshotTests {
   func ofView() async throws {
     let document = SVGDocument(data: Self.animated)
     let view = makeView(document)
-    for mode in [UIView.ContentMode.scaleAspectFit, .scaleAspectFill, .topLeft] {
+    for mode in [SVGUIView.ContentMode.scaleAspectFit, .scaleAspectFill, .topLeft] {
       view.contentMode = mode
       let image = try await document.takeSnapshot(scale: 2)
       #expect(image.width == 120 && image.height == 100)

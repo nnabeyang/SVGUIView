@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import CoreGraphics
 import Foundation
 import Observation
@@ -474,3 +475,4 @@ struct SVGTextEditingTests {
     }
   }
 }
+#endif

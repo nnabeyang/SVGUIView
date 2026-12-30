@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -34,7 +33,7 @@ struct TransitionTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: animation)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { $0 == 0 }
     return (view, clock)
   }

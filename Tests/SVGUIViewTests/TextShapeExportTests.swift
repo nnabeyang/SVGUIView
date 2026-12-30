@@ -1,6 +1,6 @@
+import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -155,9 +155,7 @@ struct TextShapeExportTests {
 
   @Test("a document that no view shows is written as it is")
   func withoutView() throws {
-    var view: SVGUIView? = view(#"<circle id="s" cx="50" cy="50" r="40"/>"# + Self.text)
-    let document = try #require(view?.document)
-    view = nil
+    let document = autoreleasepool { view(#"<circle id="s" cx="50" cy="50" r="40"/>"# + Self.text).document }
     #expect(document.svgData(options: .textShapesAsPaths) == document.svgData())
   }
 

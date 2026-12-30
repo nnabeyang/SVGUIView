@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -59,7 +58,7 @@ struct AnimatedImageTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .play)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     try await waitForRendering(of: view)
     return (view, clock)
@@ -116,7 +115,7 @@ struct AnimatedImageTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .paused)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     try await waitForRendering(of: view)
     #expect(green(in: view) == 0)
@@ -146,7 +145,7 @@ struct AnimatedImageTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .play)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     try await waitForRendering(of: view)
     #expect(!clock.isRunning)

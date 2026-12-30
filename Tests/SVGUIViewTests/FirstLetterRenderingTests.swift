@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -161,7 +160,7 @@ struct FirstLetterRenderingTests {
     for step in steps {
       for view in [styled, written] {
         try #require(view.document.element(id: step.id)).setAttribute(step.name, to: step.value)
-        view.layer.displayIfNeeded()
+        view.viewLayer.displayIfNeeded()
         try await waitForRendering(of: view)
       }
       let shown = try shownPixels(of: styled)
@@ -186,7 +185,7 @@ struct FirstLetterRenderingTests {
     var last = try shownPixels(of: changed)
     for (name, step) in steps {
       try step(changed.document)
-      changed.layer.displayIfNeeded()
+      changed.viewLayer.displayIfNeeded()
       try await waitForRendering(of: changed)
       let shown = try shownPixels(of: changed)
       #expect(shown != last, "\(name) changes nothing")
@@ -203,7 +202,7 @@ struct FirstLetterRenderingTests {
     view.continuousChangeInterval = .seconds(600)
     for x in [0, 2, 1] {
       try #require(view.document.element(id: "r")).setAttribute("x", to: "\(x)")
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       try await waitForRendering(of: view)
     }
   }
@@ -215,7 +214,7 @@ struct FirstLetterRenderingTests {
       CGContext(
         data: &components, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 800,
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    view.layer.render(in: context)
+    view.viewLayer.render(in: context)
     return components
   }
 }

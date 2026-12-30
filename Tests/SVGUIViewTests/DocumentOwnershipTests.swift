@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import Observation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -107,13 +106,14 @@ struct DocumentOwnershipTests {
         Self.svg(
           ##"<style>@keyframes k { to { opacity: 0 } } .on { animation: k 10s linear }</style><rect id="r" width="20" height="20"/>"##
         ).utf8))
-    var first: SVGUIView? = makeView(document, animation: .paused)
-    first?.seek(to: .seconds(3))
-    try rect(document).classList.add("on")
-    #expect(document.animations.first?.currentTime == .zero)
-    first?.seek(to: .seconds(5))
-    #expect(document.animations.first?.currentTime == .seconds(2))
-    first = nil
+    try autoreleasepool {
+      let first = makeView(document, animation: .paused)
+      first.seek(to: .seconds(3))
+      try rect(document).classList.add("on")
+      #expect(document.animations.first?.currentTime == .zero)
+      first.seek(to: .seconds(5))
+      #expect(document.animations.first?.currentTime == .seconds(2))
+    }
     #expect(document.host == nil)
     #expect(document.animations.isEmpty)
     let second = makeView(document, animation: .paused)
@@ -227,6 +227,7 @@ struct DocumentOwnershipTests {
     #expect(missed.isEmpty)
   }
 
+  #if canImport(UIKit)
   @Test("a view that loses its document ends the editing of its text, and can't edit or tap it")
   func losesEditing() async throws {
     let document = SVGDocument(
@@ -245,6 +246,7 @@ struct DocumentOwnershipTests {
     #expect(await second.beginTextEditing(of: text))
     second.endTextEditing()
   }
+  #endif
 
   @Test("a snapshot of a view has the changes of the document that another view shows")
   func snapshotWithoutDocument() async throws {
@@ -362,7 +364,7 @@ struct DocumentOwnershipTests {
     #expect(!notifies(reading: { document.svgData() }) { rect.setAttribute("fill", to: "#00ff00") })
     #expect(!notifies(reading: { created.attribute("id") }) { created.setAttribute("id", to: "g") })
     rect.setAttribute("x", to: "1")
-    #expect(!notifies(reading: { document.svgData() }) { makeView(document).layer.displayIfNeeded() })
+    #expect(!notifies(reading: { document.svgData() }) { makeView(document).viewLayer.displayIfNeeded() })
     // Showing the document and taking its changes, as an update of a SwiftUI view does, reads nothing.
     let view = makeView()
     #expect(

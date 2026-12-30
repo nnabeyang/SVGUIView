@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import Synchronization
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
