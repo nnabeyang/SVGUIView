@@ -2,8 +2,8 @@ name: Swift Package Tests
 
 # For now, the jobs that need macOS run only by hand (`gh workflow run main.yml --ref <branch>`), because GitHub is short
 # of machines with Xcode 27, and a job that gets none is cancelled after 15 minutes. The package tests run on Xcode Cloud
-# with the snapshot tests, which commenting `/xcode-cloud` on a pull request starts. `CI Required` doesn't wait for them,
-# so look at the result of Xcode Cloud before merging.
+# with the snapshot tests, which commenting `/xcode-cloud` on a pull request starts, but only for iOS: run
+# `scripts/test-on-mac.sh` for macOS. `CI Required` doesn't wait for them, so look at the results before merging.
 #
 # Once the machines are back, set MACOS_JOBS to `always`, and pull requests and pushes run the jobs again.
 
@@ -133,6 +133,40 @@ jobs:
           name: test-results
           path: ${{ runner.temp }}/test-results
 
+  # The same tests on a Mac, where the views are views of AppKit. They need no simulator.
+  test-mac:
+    name: Test on macOS (Xcode 27.2)
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    # Xcode 27 is only available on the xcode-27 image for now.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      TEST_PATIENCE_MINUTES: "3"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '27.2'
+
+      - name: Build and run the tests (macOS)
+        env:
+          TEST_RESULTS_DIR: ${{ runner.temp }}/mac-test-results
+        run: scripts/test-on-mac.sh
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-test-results
+          path: ${{ runner.temp }}/mac-test-results
+
   # Types text into the text demo of the demo app with the keyboard of the screen, as the package tests can't. The demo
   # app doesn't use the private assets, so it builds without a token. The job runs when the files of typing text
   # change. The test plan runs a failing test again, up to three times, since the keyboard of a new simulator
@@ -254,7 +288,7 @@ jobs:
   # that gets no machine doesn't fail the check of the commit.
   ci-required:
     name: CI Required
-    needs: [changes, test, documentation, ui-test]
+    needs: [changes, test, test-mac, documentation, ui-test]
     if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
@@ -266,11 +300,13 @@ jobs:
           CHANGES_DOCUMENTATION: ${{ needs.changes.outputs.documentation }}
           CHANGES_UI_TEST: ${{ needs.changes.outputs.ui_test }}
           TEST: ${{ needs.test.result }}
+          TEST_MAC: ${{ needs.test-mac.result }}
           DOCUMENTATION: ${{ needs.documentation.result }}
           UI_TEST: ${{ needs.ui-test.result }}
         run: |
           echo "changes: $CHANGES (test: $CHANGES_TEST, documentation: $CHANGES_DOCUMENTATION," \
-            "ui-test: $CHANGES_UI_TEST), test: $TEST, documentation: $DOCUMENTATION, ui-test: $UI_TEST"
+            "ui-test: $CHANGES_UI_TEST), test: $TEST, test-mac: $TEST_MAC," \
+            "documentation: $DOCUMENTATION, ui-test: $UI_TEST"
           # The other jobs are skipped also when finding the changes fails.
           if [ "$CHANGES" != success ]; then
             echo "::error::Finding the changed paths didn't succeed ($CHANGES)"
@@ -292,5 +328,6 @@ jobs:
             fi
           }
           check test "$CHANGES_TEST" "$TEST"
+          check test-mac "$CHANGES_TEST" "$TEST_MAC"
           check documentation "$CHANGES_DOCUMENTATION" "$DOCUMENTATION"
           check ui-test "$CHANGES_UI_TEST" "$UI_TEST"
