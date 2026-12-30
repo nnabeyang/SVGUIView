@@ -61,14 +61,14 @@ struct StrokePaintTests {
 
   @Test("a line between the pixels covers them partly with antialiasing, and not at all or wholly without it")
   func shapeRendering() async throws {
-    // At the scale of the screen, the edges of the line are between pixels.
+    // At this scale, the lower edge of the line is between pixels. At the scale of 2, neither of its edges is.
     let line = #"<line x1="0" y1="10.25" x2="20" y2="10.25" stroke="black" stroke-width="0.5" "#
-    let scale = Int(mainScreenScale)
+    let scale = 3
     func alphas(_ attributes: String) async throws -> [UInt8] {
       let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">"# + line + attributes + "/></svg>"
       let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: Data(svg.utf8))
       view.configuration = SVGUIViewConfiguration(timeoutDuration: .seconds(60))
-      let image = try #require(try await view.takeSnapshot().cgImage)
+      let image = try #require(try await view.takeSnapshot(scale: CGFloat(scale)).cgImage)
       var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
       let context = try #require(
         CGContext(

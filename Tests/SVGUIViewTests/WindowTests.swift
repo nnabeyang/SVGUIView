@@ -46,6 +46,8 @@ struct WindowTests {
   @Test("a document is upright, in the top left corner of a flipped view", arguments: [false, true])
   func isUpright(inLayers: Bool) async throws {
     defer { window.close() }
+    // The window draws in the colors of its screen otherwise, where lime isn't only green on a screen of a wide gamut.
+    window.colorSpace = .sRGB
     let (view, _) = try await makeView(Self.halves)
     if inLayers {
       view.showsStillFramesInLayers = true
