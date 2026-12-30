@@ -276,4 +276,14 @@ struct TokenizerTests {
       #expect(String(c) == "A")
     }
   }
+
+  @Test("the text of a string of Foundation is read as contiguous UTF-8")
+  func foundationString() throws {
+    // The tokenizer would count from the start for each byte otherwise, so a long style sheet would take minutes.
+    let text = NSString(string: "p { content: \"漢字\" }") as String
+    try #require(!text.isContiguousUTF8)
+    let tokenizer = Tokenizer(input: text)
+    #expect(tokenizer.src.isContiguousUTF8)
+    #expect(tokenizer.src == text)
+  }
 }
