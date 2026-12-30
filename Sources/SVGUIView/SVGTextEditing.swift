@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 public import CoreGraphics
 import Observation
 import UIKit
@@ -305,3 +306,4 @@ public struct SVGTextChange {
   /// characters of the old text.
   public let oldSelection: Range<Int>
 }
+#endif

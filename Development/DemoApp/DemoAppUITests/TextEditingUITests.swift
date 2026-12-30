@@ -96,18 +96,18 @@ final class TextEditingUITests: XCTestCase {
       NSPredicate(format: "selected == true AND NOT (label CONTAINS %@)", "recieve")
     ).firstMatch
     #if targetEnvironment(simulator)
-      // The test can't check the editing without a correction there, so it fails instead of being skipped.
-      guard correction.waitForExistence(timeout: 5) else {
-        XCTFail(
-          "The keyboard doesn't correct \"recieve\". Prepare the simulator with scripts/prepare-ui-test-simulator.sh, which turns on autocorrection."
-        )
-        return
-      }
-      let corrected = "Red cat \(correction.label)"
+    // The test can't check the editing without a correction there, so it fails instead of being skipped.
+    guard correction.waitForExistence(timeout: 5) else {
+      XCTFail(
+        "The keyboard doesn't correct \"recieve\". Prepare the simulator with scripts/prepare-ui-test-simulator.sh, which turns on autocorrection."
+      )
+      return
+    }
+    let corrected = "Red cat \(correction.label)"
     #else
-      // The keyboard of a device offers no corrections for the keys that the test presses, in a text view too, so the
-      // test checks that selecting and bolding keep the word as it's typed.
-      let corrected = correction.waitForExistence(timeout: 5) ? "Red cat \(correction.label)" : "Red cat recieve"
+    // The keyboard of a device offers no corrections for the keys that the test presses, in a text view too, so the
+    // test checks that selecting and bolding keep the word as it's typed.
+    let corrected = correction.waitForExistence(timeout: 5) ? "Red cat \(correction.label)" : "Red cat recieve"
     #endif
 
     // Selecting `Red` settles the correction of the word at the caret, if the keyboard selects one, as in a text view.

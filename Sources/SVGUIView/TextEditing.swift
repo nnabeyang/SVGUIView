@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SVGCore
 import UIKit
 
@@ -803,6 +804,14 @@ extension SVGUIView {
   /// Colors the line under the marked characters with the tint of the view in its appearance, as a text view does.
   func updateMarkColor(of session: TextEditingSession) {
     session.markLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
+  }
+
+  /// Whether a person types into a text of the document.
+  var isEditingText: Bool { textEditing != nil }
+
+  /// The view takes the input of the keyboard while it edits text.
+  override public var canBecomeFirstResponder: Bool {
+    textEditing != nil
   }
 
   override public func tintColorDidChange() {
@@ -1657,3 +1666,4 @@ extension SVGUIView: UITextInput {
     session.display?.setNeedsSelectionUpdate()
   }
 }
+#endif
