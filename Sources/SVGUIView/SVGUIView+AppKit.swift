@@ -134,6 +134,17 @@ extension SVGUIView {
     setNeedsDisplay()
   }
 
+  /// Passes the event on to the views around, as a view does. Some of them, such as the table of a `List`, follow the
+  /// mouse until its button is up, so that the gesture of the links never gets the end of the click. The event is then
+  /// the current one when they return, and the view taps where it is.
+  override public func mouseDown(with event: NSEvent) {
+    super.mouseDown(with: event)
+    guard linkTaps.gesture.state == .possible, let end = window?.currentEvent, end.type == .leftMouseUp,
+      end.windowNumber == event.windowNumber
+    else { return }
+    linkTaps.tap(from: event.locationInWindow, to: end.locationInWindow)
+  }
+
   /// A click on a link in a window that isn't active taps it, as well as activating the window.
   override public func acceptsFirstMouse(for _: NSEvent?) -> Bool {
     respondsToTaps

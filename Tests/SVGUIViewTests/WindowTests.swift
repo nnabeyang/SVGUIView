@@ -95,6 +95,13 @@ struct WindowTests {
     #expect(!clock.isRunning)
   }
 
+  private func event(_ type: NSEvent.EventType, at location: CGPoint) throws -> NSEvent {
+    try #require(
+      NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+  }
+
   @Test("a click on a link taps it, where the link is in the flipped view")
   func clicksLink() async throws {
     defer { window.close() }
@@ -107,15 +114,43 @@ struct WindowTests {
     for (index, y) in [5.0, 15].enumerated() {
       let location = view.convert(CGPoint(x: 10, y: y), to: nil)
       for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        window.sendEvent(
-          try #require(
-            NSEvent.mouseEvent(
-              with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-              windowNumber: window.windowNumber, context: nil, eventNumber: index, clickCount: 1, pressure: 1)))
+        window.sendEvent(try event(type, at: location))
       }
       try await waitUntil("The click tapped \(links)") { links.count == index + 1 }
     }
     #expect(links == ["#top", "#bottom"])
+  }
+
+  /// A view that follows the mouse until its button is up, as the table of a `List` does, so that the views in it don't
+  /// get the end of a click. The end becomes the current event of the window, since a test process has no events of an
+  /// app to wait for.
+  private final class TrackingView: NSView {
+    var end: NSEvent?
+
+    override func mouseDown(with event: NSEvent) {
+      (window as? PlatformWindow)?.trackedEvent = end
+    }
+  }
+
+  @Test("a click on a link taps it once in a view that follows the mouse, and a drag doesn't")
+  func clicksLinkInTrackingView() async throws {
+    defer { window.close() }
+    let tracking = TrackingView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+    window.addSubview(tracking)
+    let (view, _) = try await makeView(
+      document(##"<a href="#link"><rect width="20" height="20"/></a>"##), in: tracking)
+    var links = 0
+    view.onLinkTap = { _ in links += 1 }
+    for (distance, expected) in [(0.0, 1), (12, 1), (0, 2)] {
+      let start = view.convert(CGPoint(x: 4, y: 10), to: nil)
+      let end = CGPoint(x: start.x + distance, y: start.y)
+      tracking.end = try event(.leftMouseUp, at: end)
+      window.sendEvent(try event(.leftMouseDown, at: start))
+      if links < expected { try await waitUntil("The click tapped \(links) times") { links == expected } }
+      // A tap that shouldn't come would be found by now, as the document is so small.
+      try await Task.sleep(for: .milliseconds(100))
+      #expect(links == expected)
+    }
   }
 }
 #endif

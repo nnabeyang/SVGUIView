@@ -265,6 +265,11 @@ final class PlatformWindow: NSWindow {
 
   override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
 
+  /// The event that a view got while it followed the mouse, which is the current one then.
+  var trackedEvent: NSEvent?
+
+  override var currentEvent: NSEvent? { trackedEvent ?? super.currentEvent }
+
   private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
   }

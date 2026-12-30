@@ -277,6 +277,8 @@ Some notes on the gestures:
 
 ### Editing text
 
+Typing works on iOS only. The other parts of the editor work on a Mac too.
+
 An `SVGTextEditing` that ``SwiftUICore/View/svgTextEditing(_:)`` gives to the
 view lets a person type into a `text` element. `begin(_:selecting:)` shows the
 keyboard, and the person types and selects text as in a text field, until a tap
