@@ -139,6 +139,13 @@ final class LinkTapRecognition: NSObject, NSGestureRecognizerDelegate {
     Task { [weak view] in await view?.tap(at: point) }
   }
 
+  /// Taps where a click ended, between two points of the window, unless the mouse moved farther than in a click.
+  func tap(from start: CGPoint, to end: CGPoint) {
+    guard let view, view.respondsToTaps, hypot(end.x - start.x, end.y - start.y) <= 4 else { return }
+    let point = view.convert(end, from: nil)
+    Task { [weak view] in await view?.tap(at: point) }
+  }
+
   func gestureRecognizer(_: NSGestureRecognizer, shouldAttemptToRecognizeWith _: NSEvent) -> Bool {
     view?.respondsToTaps ?? false
   }
