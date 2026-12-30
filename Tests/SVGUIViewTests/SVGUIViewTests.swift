@@ -331,6 +331,31 @@ struct SVGUIViewTests {
     #expect(SystemFontDatabaseCoreText.textStyleDescriptor != nil)
   }
 
+  @Test(
+    "text whose family is a text style has the font of the system at its own size and weight",
+    arguments: [
+      "Headline", "Body", "Title0", "Title1", "Title2", "Title3", "Title4", "Subhead", "Footnote", "Caption1", "Caption2",
+      "ShortHeadline", "ShortBody", "ShortSubhead", "ShortFootnote", "ShortCaption1", "TallBody",
+    ])
+  func textStyleFontIsDrawn(name: String) async throws {
+    func image(_ family: String, weight: Int) async throws -> Data {
+      let view = SVGUIView(
+        frame: CGRect(x: 0, y: 0, width: 100, height: 30),
+        data: Data(
+          """
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">
+            <text x="2" y="22" font-family="\(family)" font-weight="\(weight)" font-size="20">Styles</text>
+          </svg>
+          """.utf8))
+      return try #require(try await view.takeSnapshot().pngData())
+    }
+    for weight in [400, 700] {
+      let drawn = try await image("UICTFontTextStyle\(name)", weight: weight)
+      #expect(drawn == (try await image("system-ui", weight: weight)))
+      #expect(drawn != (try await image("No such font", weight: weight)))
+    }
+  }
+
   @Test("a rendering may take ten seconds by default")
   func defaultTimeout() {
     #expect(SVGUIViewConfiguration().timeoutDuration == .seconds(10))
