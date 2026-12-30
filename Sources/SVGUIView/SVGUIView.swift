@@ -5,6 +5,8 @@ import os
 
 #if canImport(UIKit)
 public import UIKit
+#else
+public import AppKit
 #endif
 
 /// A view that displays a single SVG image.
@@ -414,6 +416,11 @@ public class SVGUIView: _PlatformView {
   /// The languages of the words that Replace… of the edit menu offers, first that of the keyboard, which tests
   /// replace.
   var spellingLanguages: () -> [String] = { [] }
+  #else
+  /// How the view fits its document in its bounds.
+  public var contentMode = ContentMode.scaleToFill {
+    didSet { contentModeDidChange(from: oldValue) }
+  }
   #endif
   /// The SVG images of the document whose animations change them.
   private var animatedImages: AnimatedImages {
@@ -970,7 +977,7 @@ public class SVGUIView: _PlatformView {
 
   /// Whether the animations advance: they play, and the view can be seen.
   private var advances: Bool {
-    playsAnimations && window != nil && !isHidden && bounds.width > 0 && bounds.height > 0 && !isInBackground
+    playsAnimations && window != nil && !isOutOfSight && bounds.width > 0 && bounds.height > 0 && !isInBackground
   }
 
   /// Starts or stops the clock, and renders the displayed time if it changed, or the frame in the other way if the
