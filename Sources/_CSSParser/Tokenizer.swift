@@ -37,6 +37,10 @@ public struct Tokenizer {
   var sourceUrl: String?
 
   init(input: String) {
+    // The tokenizer finds each byte by its offset, which takes the length of the text for a string of Foundation, such
+    // as those of the XML parser on macOS.
+    var input = input
+    input.makeContiguousUTF8()
     self.src = input
     self._position = 0
     self.currentLineStartPosition = 0
