@@ -22,6 +22,7 @@ struct DocumentSnapshotTests {
   private func makeView(_ document: SVGDocument) -> SVGUIView {
     let view = SVGUIView(frame: CGRect(x: 30, y: 10, width: 60, height: 50))
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .paused)
+    view.isReduceMotionEnabled = { false }
     view.document = document
     return view
   }

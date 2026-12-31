@@ -17,6 +17,7 @@ struct DocumentOwnershipTests {
   {
     let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: animation)
+    view.isReduceMotionEnabled = { false }
     if let document { view.document = document }
     return view
   }

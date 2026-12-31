@@ -12,7 +12,8 @@ The documentation is hosted on the [Swift Package Index](https://swiftpackageind
 ## Requirements
 
 - iOS 18 or later
-- macOS 15 or later, from 0.52.0. A person can't type into the text of a document there yet. [Showing documents on a Mac](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview/showingdocumentsonmac) lists what else differs.
+- macOS 15 or later, from 0.52.0. The tests run on macOS 27, and not on macOS 15 and 26. A person can't type into the text of a document there yet. [Showing documents on a Mac](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview/showingdocumentsonmac) lists what else differs.
+- Xcode 27 or later, to build the package
 
 ## Demo
 

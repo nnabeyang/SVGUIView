@@ -31,8 +31,11 @@ run() {
 
 flags=(-Xswiftc -warnings-as-errors)
 run mac-build swift build --build-tests "${flags[@]}"
-run mac-tests swift test --skip-build "${flags[@]}" "$@"
+# The second run tells more also when the first one fails.
+status=0
+run mac-tests swift test --skip-build "${flags[@]}" "$@" || status=1
 if [[ $# -eq 0 ]]; then
   LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 run mac-tests-one-thread \
-    swift test --skip-build "${flags[@]}" --filter SVGUIViewTests
+    swift test --skip-build "${flags[@]}" --filter SVGUIViewTests || status=1
 fi
+exit "$status"

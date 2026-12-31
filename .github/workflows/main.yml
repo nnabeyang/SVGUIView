@@ -1,11 +1,9 @@
 name: Swift Package Tests
 
-# For now, the jobs that need macOS run only by hand (`gh workflow run main.yml --ref <branch>`), because GitHub is short
-# of machines with Xcode 27, and a job that gets none is cancelled after 15 minutes. The package tests run on Xcode Cloud
-# with the snapshot tests, which commenting `/xcode-cloud` on a pull request starts, but only for iOS: run
-# `scripts/test-on-mac.sh` for macOS. `CI Required` doesn't wait for them, so look at the results before merging.
-#
-# Once the machines are back, set MACOS_JOBS to `always`, and pull requests and pushes run the jobs again.
+# If GitHub is short of machines with Xcode 27, a job that needs macOS gets none and is cancelled after 15 minutes. Then
+# set MACOS_JOBS to `by-hand`, so that these jobs run only by hand (`gh workflow run main.yml --ref <branch>`), and
+# `CI Required` doesn't wait for them. The package tests run on Xcode Cloud too, with the snapshot tests, which
+# commenting `/xcode-cloud` on a pull request starts, but only for iOS: run `scripts/test-on-mac.sh` for macOS.
 
 on:
   push:
@@ -20,7 +18,7 @@ permissions:
 
 env:
   # `by-hand` or `always`.
-  MACOS_JOBS: by-hand
+  MACOS_JOBS: always
 
 jobs:
   # Finds whether a pull request changes the files that the tests and the documentation use. A pull request that

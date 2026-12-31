@@ -389,23 +389,21 @@ struct TextLayout {
         let character = line.characters[run.stringIndices[index]]
         var advance = run.advances[index].width
         var start = run.positions[index].x + added
-        // A combining mark that an element splits from the character before it has no base. Core Text still
-        // attaches it to the glyph before it, by giving it the rest of the advance of that glyph. It's placed at the
-        // end of that glyph instead, moved so that its outline, which goes back over a base, starts there, and the
-        // glyphs after it are moved as far, as Chrome and Firefox draw it.
-        if !run.isRightToLeft, Self.isSplitMark(character, in: characters), !lineGlyphs.isEmpty,
-          !lineGlyphs[lineGlyphs.count - 1].isRightToLeft
+        // A combining mark that an element splits from the character before it has no base. It's placed at the end of
+        // the glyph before it, moved so that its outline, which goes back over a base, starts there, and the glyphs
+        // after it are moved as far, as Safari draws it. Core Text moves a mark in a run of its own so by itself.
+        if !run.isRightToLeft, Self.isSplitMark(character, in: characters), let last = lineGlyphs.last,
+          !last.isRightToLeft
         {
           var glyph = run.glyphs[index]
           let bounds = CTFontGetBoundingRectsForGlyphs(run.font, .horizontal, &glyph, nil, 1)
-          let last = lineGlyphs.count - 1
-          lineGlyphs[last].inlineAdvance = start + advance - lineGlyphs[last].inlineStart
-          lineGlyphs[last].advance = lineGlyphs[last].inlineAdvance
-          start = lineGlyphs[last].inlineStart + lineGlyphs[last].inlineAdvance
-          let shift = bounds.isNull ? 0 : max(-bounds.minX, 0)
+          let end = last.inlineStart + last.inlineAdvance
+          let moved = start - end
+          let shift = max(moved, bounds.isNull ? 0 : -bounds.minX, 0)
           markShifts[lineGlyphs.count] = shift
-          advance = shift
-          added += shift
+          start = end
+          advance += shift
+          added += shift - moved
         }
         lineGlyphs.append(
           LineGlyph(
