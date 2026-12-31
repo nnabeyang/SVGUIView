@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -15,7 +14,7 @@ struct DisplayWaitTests {
       data: Data(document(##"<rect id="r" width="20" height="20" fill="#00ff00"/>"##).utf8))
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .none)
     view.continuousChangeInterval = continuous ? .seconds(600) : .zero
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForRendering(of: view)
     return view
   }
@@ -44,7 +43,7 @@ struct DisplayWaitTests {
 
     /// Waits for the view of a document, or for the view itself, from before this returns, so that the run loop doesn't
     /// display a view in a window first.
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     init(immediately wait: @escaping @MainActor () async -> Void) {
       task = Task.immediate { [weak self] in
         await wait()
@@ -67,7 +66,7 @@ struct DisplayWaitTests {
     let waiter = Waiter(view)
     await yield()
     #expect(!waiter.returned)
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     await waiter.task?.value
     #expect(green(in: view) == 0)
   }
@@ -86,7 +85,7 @@ struct DisplayWaitTests {
     for value in [0x40, 0x80, 0x00] {
       rect.setAttribute("fill", to: "#00" + String(format: "%02x", value) + "00")
       let waiter = Waiter(view)
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       await waiter.task?.value
       #expect(green(in: view) == UInt8(value))
     }
@@ -98,11 +97,11 @@ struct DisplayWaitTests {
     let view = try await makeView(continuous: true)
     let rect = try #require(view.document.element(id: "r"))
     rect.setAttribute("fill", to: "#004000")
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     #expect(view.isRendering)
     rect.setAttribute("fill", to: "#000000")
     let waiter = Waiter(view)
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     await waiter.task?.value
     #expect(green(in: view) == 0)
   }
@@ -115,7 +114,7 @@ struct DisplayWaitTests {
     await yield()
     // A view without a pixel can't render the document.
     view.frame = .zero
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     await waiter.task?.value
     #expect(view.displayWaiters.isEmpty)
   }
@@ -131,7 +130,7 @@ struct DisplayWaitTests {
     #expect(view.displayWaiters.isEmpty)
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 26.0, macOS 26.0, *)
   @Test("waiting for the view of a document returns once it shows the change, and not before")
   func documentChange() async throws {
     let (view, window) = try await makeViewInWindow()
@@ -159,7 +158,7 @@ struct DisplayWaitTests {
     #expect(view.displayWaiters.isEmpty)
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 26.0, macOS 26.0, *)
   @Test("waiting for the view of a document returns when the view leaves its window, unlike waiting for the view")
   func documentLeavesWindow() async throws {
     let (view, window) = try await makeViewInWindow()
@@ -178,14 +177,14 @@ struct DisplayWaitTests {
     withExtendedLifetime(window) {}
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 26.0, macOS 26.0, *)
   @Test("a view that a task of its document waits for can be released")
   func documentReleasesView() async throws {
     let document: SVGDocument
     let waiter: Waiter
     weak var released: SVGUIView?
     do {
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+      let window = PlatformWindow(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
       let view = try await makeView()
       window.addSubview(view)
       released = view
@@ -193,12 +192,16 @@ struct DisplayWaitTests {
       try #require(document.element(id: "r")).setAttribute("fill", to: "#000000")
       waiter = Waiter(immediately: document.waitUntilDisplayed)
       #expect(view.displayWaiters.count == 1)
+      #if !canImport(UIKit)
+      // AppKit keeps the windows on the screen.
+      window.close()
+      #endif
     }
     await waiter.task?.value
     try await waitUntil("The view isn't released") { released == nil }
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 26.0, macOS 26.0, *)
   @Test("waiting returns when another view takes the document")
   func takenDocument() async throws {
     let (view, window) = try await makeViewInWindow()
@@ -215,7 +218,7 @@ struct DisplayWaitTests {
     await viewWaiter.task?.value
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 26.0, macOS 26.0, *)
   @Test("waiting for the view of a document returns when the task is cancelled, also before it waits")
   func documentCancellation() async throws {
     let (view, window) = try await makeViewInWindow()

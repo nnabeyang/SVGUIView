@@ -264,6 +264,8 @@ actor, as a rendering is, so read it again after changing the text.
 
 ### Typing text
 
+Typing works on iOS only: this API isn't declared on macOS.
+
 A person types into a `<text>` element of the document as into a text field:
 ``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` makes the view the first
 responder, shows the keyboard, and shows the caret, the selection with its

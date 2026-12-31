@@ -108,7 +108,7 @@ struct GlyphSynthesis {
     }
     // The outlines are kept in one size, so that they aren't made again in each frame of an animation that scales text.
     let size = BoldOutlines.size
-    guard let letter = CTFontCreatePathForGlyph(CTFontCreateCopyWithAttributes(font, size, nil, nil), glyph, nil) else {
+    guard let letter = CTFontCreatePathForGlyph(FontServer.ask { CTFontCreateCopyWithAttributes(font, size, nil, nil) }, glyph, nil) else {
       return nil
     }
     let scale = CTFontGetSize(font) / size

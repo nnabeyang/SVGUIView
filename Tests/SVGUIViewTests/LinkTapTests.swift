@@ -1,9 +1,12 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests what taps on the links of a document do.
 @MainActor
@@ -259,6 +262,7 @@ struct LinkTapTests {
     #expect(taps.links.isEmpty)
   }
 
+  #if canImport(UIKit)
   @Test("links aren't followed while a text is edited")
   func editing() async throws {
     let window = TestWindow(width: 200, height: 100)
@@ -273,6 +277,7 @@ struct LinkTapTests {
     await view.tap(at: CGPoint(x: 50, y: 25))
     #expect(taps.links.count == 1)
   }
+  #endif
 
   @Test("finding whether a touch can be for a link is quick in a deep document and in one with many links")
   func largeDocuments() {
@@ -292,6 +297,7 @@ struct LinkTapTests {
     }
   }
 
+  #if canImport(UIKit)
   @Test("the gesture takes touches only for links, and leaves them to the other gestures and the views")
   func gesture() {
     let (view, _) = view(#"<a href="https://example.com"><rect width="100" height="100"/></a>"#)
@@ -303,4 +309,5 @@ struct LinkTapTests {
     view.onLinkTap = nil
     #expect(!view.linkTaps.gestureRecognizer(gesture, shouldReceive: UITouch()))
   }
+  #endif
 }

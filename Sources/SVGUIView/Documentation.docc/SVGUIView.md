@@ -1,6 +1,6 @@
 # ``SVGUIView``
 
-Display an SVG image in a UIKit view.
+Display an SVG image in a view of UIKit or AppKit.
 
 ## Overview
 
@@ -38,6 +38,9 @@ Task {
   await svgView.setData(try Data(contentsOf: anotherURL))
 }
 ```
+
+The view works on iOS 18 and later, and on macOS 15 and later, where it's an
+`NSView`. <doc:ShowingDocumentsOnMac> lists what differs there.
 
 ### Controlling rendering
 
@@ -110,7 +113,7 @@ once for a document, until it's given other data.
 ### Taking a snapshot
 
 ``SVGUIView/SVGUIView/takeSnapshot(rect:at:scale:)`` renders the current document into a
-`UIImage` without changing what the view displays. It throws an
+`UIImage`, or an `NSImage` on a Mac, without changing what the view displays. It throws an
 ``SVGRenderingError`` when the document has no root `svg` element, the rectangle
 to render into has no width or no height, rendering times out, the task that
 waits for the snapshot is cancelled, or the memory for the image couldn't be
@@ -238,6 +241,7 @@ of those rules and for the features that SVGUIView doesn't support.
 ### Displaying SVG
 
 - ``SVGUIView/SVGUIView``
+- <doc:ShowingDocumentsOnMac>
 
 ### Changing the document
 

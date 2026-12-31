@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SVGUIView
 import SwiftUI
 
@@ -673,3 +674,4 @@ struct TextPlace {
     if let text { element.setStyledText(text) }
   }
 }
+#endif

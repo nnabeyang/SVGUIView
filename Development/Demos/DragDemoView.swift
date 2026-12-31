@@ -51,7 +51,7 @@ struct DragDemoView: View {
     }
     .padding(.vertical)
     .navigationTitle("Drag a Shape")
-    .navigationBarTitleDisplayMode(.inline)
+    .inlineNavigationTitle()
     .task(id: count) {
       handle = nil
       let document = await SVGDocument.load(Self.svg(count: count))

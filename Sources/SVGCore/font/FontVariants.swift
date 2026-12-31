@@ -316,7 +316,7 @@ struct FontVariants: Sendable, Equatable {
   static let smallCapitalScale: CGFloat = 0.7
 
   private static func font(_ font: CTFont, scale: CGFloat) -> CTFont {
-    CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * scale, nil, nil)
+    FontServer.ask { CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * scale, nil, nil) }
   }
 
   private static func font(_ font: CTFont, features: [String: Int]) -> CTFont {
@@ -325,7 +325,7 @@ struct FontVariants: Sendable, Equatable {
       [kCTFontOpenTypeFeatureTag: tag, kCTFontOpenTypeFeatureValue: value] as [CFString: Any]
     }
     let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: settings] as CFDictionary)
-    return CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nil, descriptor)
+    return FontServer.ask { CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nil, descriptor) }
   }
 
   /// Whether features change the glyphs of all of the letters in a font, or of any of them. Core Text lists the features
@@ -340,7 +340,7 @@ struct FontVariants: Sendable, Equatable {
 
   private static func glyphs(of text: String, in font: CTFont) -> [CGGlyph] {
     let text = CFAttributedStringCreate(nil, text as CFString, [kCTFontAttributeName: font] as CFDictionary)!
-    return TextLayout.glyphRuns(of: CTLineCreateWithAttributedString(text)).flatMap(\.glyphs)
+    return TextLayout.glyphRuns(of: FontServer.ask { CTLineCreateWithAttributedString(text) }).flatMap(\.glyphs)
   }
 }
 

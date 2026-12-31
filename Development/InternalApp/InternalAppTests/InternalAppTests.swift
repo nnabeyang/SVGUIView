@@ -126,15 +126,15 @@ extension UIDevice {
   /// The simulated device's name, such as `iPhone 17e`, or the machine identifier of a real device.
   fileprivate var deviceName: String {
     #if targetEnvironment(simulator)
-      return ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "unknown simulator"
+    return ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "unknown simulator"
     #else
-      var systemInfo = utsname()
-      uname(&systemInfo)
-      let machineMirror = Mirror(reflecting: systemInfo.machine)
-      return machineMirror.children.reduce("") { identifier, element in
-        guard let value = element.value as? Int8, value != 0 else { return identifier }
-        return identifier + String(UnicodeScalar(UInt8(value)))
-      }
+    var systemInfo = utsname()
+    uname(&systemInfo)
+    let machineMirror = Mirror(reflecting: systemInfo.machine)
+    return machineMirror.children.reduce("") { identifier, element in
+      guard let value = element.value as? Int8, value != 0 else { return identifier }
+      return identifier + String(UnicodeScalar(UInt8(value)))
+    }
     #endif
   }
 }

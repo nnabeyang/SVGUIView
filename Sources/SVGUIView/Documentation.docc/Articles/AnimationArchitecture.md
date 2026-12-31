@@ -60,10 +60,10 @@ the two ways of drawing it.
 
 | Target | Role |
 |---|---|
-| `SVGCore` | Parsing, the document tree, the cascade and computed values, the timeline, timing and interpolation, and the render tree. It uses Core Graphics and Core Text for geometry and text layout, but not UIKit. |
+| `SVGCore` | Parsing, the document tree, the cascade and computed values, the timeline, timing and interpolation, and the render tree. It uses Core Graphics and Core Text for geometry and text layout, but not UIKit or AppKit. |
 | `SVGRenderCG` | Paints a render tree into a `CGContext`. It produces still images, and the contents of individual layers for `SVGRenderLayer`. Filters are implemented with Core Graphics and vImage. |
 | `SVGRenderLayer` | Plans the layers that show a render tree and the bounds that their contents cover, paints their contents with `SVGRenderCG`, and updates a tree of `CALayer` objects with them. It runs the filters of the layers that paint only an element with a filter on Metal. |
-| `SVGUIView` | The public `UIView`. It draws still images with `SVGRenderCG`, and plays animations with `SVGRenderLayer`. It owns the document and the clock of its animations. |
+| `SVGUIView` | The public view, a `UIView` on iOS and an `NSView` on macOS. It draws still images with `SVGRenderCG`, and plays animations with `SVGRenderLayer`. It owns the document and the clock of its animations. |
 | `SVGView` | The SwiftUI wrapper of ``SVGUIView/SVGUIView``. |
 
 Design notes:
@@ -73,8 +73,18 @@ Design notes:
   declarations with `package` access, and the types that apps use, such as the
   document API, are declared in `SVGUIView`, so `import SVGUIView` is enough. A
   separate `SVGCore` product can be added if someone needs it without UIKit.
-- The fonts of text styles, such as `UICTFontTextStyleBody`, come from UIKit,
-  so `SVGUIView` passes them to `SVGCore` before it parses a document.
+- The view of iOS and that of macOS are one class, whose superclass is a type
+  alias. What depends on UIKit or AppKit is in an extension for each of them:
+  the events of the view and its window, the scale and the gamut of the screen,
+  Reduce Motion, and the images of snapshots. The rest, such as the document,
+  the timeline and the rendering tasks, is the same code, so both show the same
+  picture other than their fonts.
+- On macOS, Core Text finds fonts by waiting for another process, which answers
+  on the threads that Swift tasks run on too. When enough tasks wait at the same
+  time, no thread is left for the answers. `SVGCore` therefore asks one question
+  at a time there, with a lock around the calls that find or load a font.
+- The fonts of text styles, such as `UICTFontTextStyleBody`, come from UIKit or
+  AppKit, so `SVGUIView` passes them to `SVGCore` before it parses a document.
 - The private interfaces in `_SPI`, `_ICU` and `_CShims` are used by the code
   that needs them, which is mostly text layout in `SVGCore`.
 - There is one view for both still images and playback, and the renderer is
@@ -461,7 +471,13 @@ anything:
   without the coverage of the pixels that its edges cross. Clipping each layer
   in the viewport instead would clip the edges of what overlaps there twice.
 
-The clock is a `CADisplayLink`. Each frame advances the timeline to the link's
+On macOS, AppKit makes the layer of the view, and the view gives it the image or
+the layers in `updateLayer()`, which takes the place of `display(_:)` of the
+delegate of a layer on iOS. The view is flipped, so that its layers have the
+origin of a document, their top left corner.
+
+The clock is a `CADisplayLink`, which on macOS the view makes, so that it
+follows the screen that the window is on. Each frame advances the timeline to the link's
 target timestamp, and the layers of that time are set inside a `CATransaction`
 with actions disabled, so that Core Animation's implicit animations don't
 interfere. The clock stops after the frame that passes the time after which the
@@ -518,7 +534,7 @@ background.
 Playback stops in these cases, and the timeline doesn't advance while it's
 stopped:
 
-- **Reduce Motion:** When `UIAccessibility.isReduceMotionEnabled` is on, a
+- **Reduce Motion:** When Reduce Motion is on in the settings of the system, a
   view that plays animations shows the frame at time zero and doesn't start. An
   app can opt out with ``SVGUIViewConfiguration/playsWithReduceMotion`` for
   animations that are essential to its content. The view observes the setting
@@ -526,7 +542,9 @@ stopped:
 - **Background:** When the app moves to the background, the display link
   is stopped. Playback resumes where it stopped when the app returns.
 - **Not visible:** When the view isn't in a window, is hidden, or has a
-  zero size, the display link is stopped.
+  zero size, the display link is stopped. On macOS, also when its window is
+  minimized or covered by other windows. Being behind another app doesn't stop
+  it there, since its windows can still be seen.
 
 Stopping the timeline, instead of letting it run, keeps the animation from
 jumping when it resumes, and keeps a view that nobody can see from doing work.
@@ -599,7 +617,7 @@ Design notes:
   takes only about as long as two frames, so preparing it in the background and
   running the filters on the CPU until it's ready would make the first frames
   longer in total.
-- Every device that runs iOS 18 supports Metal. Without a GPU, such as in some
+- Every device that runs iOS 18 or macOS 15 supports Metal. Without a GPU, such as in some
   virtual machines, the filters run on the CPU.
 
 ## Testing and evaluation

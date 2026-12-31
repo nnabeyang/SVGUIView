@@ -1,9 +1,12 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests that a content mode places the box of the width and the height of the root element in the bounds of the
 /// view, and that the root element places its view box in that box.
@@ -24,7 +27,7 @@ struct ContentModeTests {
   struct Placement: Sendable, CustomTestStringConvertible {
     let document: (width: Int, height: Int)
     let view: (width: Int, height: Int)
-    let contentMode: UIView.ContentMode
+    let contentMode: SVGUIView.ContentMode
     let name: String
     let x: ClosedRange<Int>
     let y: ClosedRange<Int>
@@ -34,7 +37,7 @@ struct ContentModeTests {
     }
 
     init(
-      _ name: String, _ contentMode: UIView.ContentMode, document: (Int, Int), view: (Int, Int), x: ClosedRange<Int>,
+      _ name: String, _ contentMode: SVGUIView.ContentMode, document: (Int, Int), view: (Int, Int), x: ClosedRange<Int>,
       y: ClosedRange<Int>
     ) {
       self.name = name
@@ -112,7 +115,7 @@ struct ContentModeTests {
     let data = Self.svg(size: #"width="60""#)
     let frame = CGRect(x: 0, y: 0, width: 120, height: 120)
     // The box of 60 by 30 is placed in the view, and the view box fills it.
-    let expected: [(UIView.ContentMode, ClosedRange<Int>, ClosedRange<Int>)] = [
+    let expected: [(SVGUIView.ContentMode, ClosedRange<Int>, ClosedRange<Int>)] = [
       (.scaleToFill, 0...119, 0...119),
       (.scaleAspectFit, 0...119, 30...89),
       (.center, 30...89, 45...74),
@@ -124,8 +127,8 @@ struct ContentModeTests {
       view.contentMode = mode
       let image = try await view.takeCGImageSnapshot(rect: frame, scale: 1)
       let ranges = try #require(try paintedRanges(of: image))
-      #expect(ranges.x == x, "\(mode.rawValue)")
-      #expect(ranges.y == y, "\(mode.rawValue)")
+      #expect(ranges.x == x, "\(mode)")
+      #expect(ranges.y == y, "\(mode)")
     }
   }
 

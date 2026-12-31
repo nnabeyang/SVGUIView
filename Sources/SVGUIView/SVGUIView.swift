@@ -1,8 +1,13 @@
 import SVGCore
 import SVGRenderCG
 import SVGRenderLayer
-public import UIKit
 import os
+
+#if canImport(UIKit)
+public import UIKit
+#else
+public import AppKit
+#endif
 
 /// A view that displays a single SVG image.
 ///
@@ -23,7 +28,7 @@ import os
 /// continuously, such as while a finger drags a shape. Otherwise, such as when
 /// the animations are paused or have ended, it shows the image that
 /// ``takeSnapshot(rect:at:scale:)`` renders for the time.
-public class SVGUIView: UIView {
+public class SVGUIView: _PlatformView {
   /// How far the view has shown its document, which it shares with the document, or has a copy of while another view
   /// shows the document.
   private var presentation: DocumentPresentation
@@ -239,7 +244,9 @@ public class SVGUIView: UIView {
   /// Whether the animations advance when the view can be seen, which ``play()`` and ``pause()`` change.
   private var isPlaying = false
   /// Whether the app is in the background, where the animations don't advance, and the GPU can't be used.
-  private var isInBackground = false
+  var isInBackground = false {
+    didSet { updatePlayback() }
+  }
   /// Whether the layers run the filters of the elements that are painted into layers of their own on the GPU, where it
   /// gives the same results as the CPU, which tests turn off to compare them.
   var runsFiltersOnGPU = true
@@ -263,12 +270,9 @@ public class SVGUIView: UIView {
     }
   }
   /// Whether Reduce Motion is on, which tests replace.
-  var isReduceMotionEnabled: () -> Bool = { UIAccessibility.isReduceMotionEnabled } {
+  var isReduceMotionEnabled: () -> Bool = { SVGUIView.reducesMotion } {
     didSet { updatePlayback() }
   }
-  /// The languages of the words that Replace… of the edit menu offers, first that of the keyboard, which tests
-  /// replace.
-  var spellingLanguages: () -> [String] = { [] }
 
   /// Creates a view that displays the SVG file at the given URL.
   ///
@@ -291,18 +295,8 @@ public class SVGUIView: UIView {
     super.init(frame: frame)
     // The default configuration plays the animations, which a change of the configuration doesn't start.
     isPlaying = configuration.animation == .play
-    backgroundColor = .clear
     startObservingClock()
-    observeNotifications()
-    // A screen of another gamut shows colors outside sRGB in another way, and one of another scale has other pixels.
-    registerForTraitChanges([UITraitDisplayGamut.self, UITraitDisplayScale.self]) { (view: SVGUIView, _) in
-      view.setNeedsDisplay()
-    }
-    // The tint that colors the line under the marked characters is another color in another appearance.
-    registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
-      (view: SVGUIView, _) in
-      view.textEditing.map(view.updateMarkColor(of:))
-    }
+    setUpPlatformView()
     presentation.externalResources = configuration.externalResources
     storedDocument.host = self
     storedDocument.addViewer(self)
@@ -380,8 +374,6 @@ public class SVGUIView: UIView {
   /// configuration's ``SVGUIViewConfiguration/externalResources`` decides which
   /// of the files that the document refers to the view reads.
   public var baseURL: URL? { presentation.baseURL }
-  /// The text element that a person types into, and where the caret is, or `nil` if no text is edited.
-  var textEditing: TextEditingSession?
   /// Called when a person taps a link of the document, or `nil`, the
   /// default, to do nothing.
   ///
@@ -402,6 +394,9 @@ public class SVGUIView: UIView {
   public var onLinkTap: ((Link) -> Void)?
   /// The gesture that finds the taps on links and on what begins and ends animations.
   let linkTaps = LinkTapRecognition()
+  #if canImport(UIKit)
+  /// The text element that a person types into, and where the caret is, or `nil` if no text is edited.
+  var textEditing: TextEditingSession?
   /// The object that the view tells when the editing of text begins, changes the text and ends.
   public weak var textEditingDelegate: (any SVGUIViewTextEditingDelegate)?
   /// The state of the editing of text that a SwiftUI app observes, or `nil`. Changing it ends the editing.
@@ -418,6 +413,15 @@ public class SVGUIView: UIView {
   /// as bold with ⌘B, as `allowsEditingTextAttributes` lets them in a text view. It's `false` by default, and an app
   /// can always change them with ``setTextAttribute(_:to:in:)``.
   public var allowsEditingTextAttributes = false
+  /// The languages of the words that Replace… of the edit menu offers, first that of the keyboard, which tests
+  /// replace.
+  var spellingLanguages: () -> [String] = { [] }
+  #else
+  /// How the view fits its document in its bounds.
+  public var contentMode = ContentMode.scaleToFill {
+    didSet { contentModeDidChange(from: oldValue) }
+  }
+  #endif
   /// The SVG images of the document whose animations change them.
   private var animatedImages: AnimatedImages {
     get { presentation.animatedImages }
@@ -585,18 +589,17 @@ public class SVGUIView: UIView {
     contextGeneration += 1
   }
 
-  override public var contentMode: UIView.ContentMode {
-    didSet {
-      if contentMode != oldValue {
-        refreshTextEditingTransform()
-        setNeedsDisplay()
-      }
+  /// Renders the document again if the content mode of the view changed.
+  func contentModeDidChange(from oldValue: SVGUIView.ContentMode) {
+    if contentMode != oldValue {
+      refreshTextEditingTransform()
+      setNeedsDisplay()
     }
   }
 
-  override public func layoutSubviews() {
-    super.layoutSubviews()
-    // Otherwise UIKit only scales the image rendered for the old size, margins and all.
+  /// Renders the document again if the size of the view changed, after the platform laid the view out.
+  func viewDidLayOut() {
+    // Otherwise the platform only scales the image rendered for the old size, margins and all.
     if bounds.size != renderedSize {
       setNeedsDisplay()
     }
@@ -609,8 +612,8 @@ public class SVGUIView: UIView {
     updatePlayback()
   }
 
-  override public func didMoveToWindow() {
-    super.didMoveToWindow()
+  /// Takes the document when the view enters a window, and gives it back when the view leaves it.
+  func windowDidChange() {
     if window != nil {
       // The view that entered a window last shows the document.
       storedDocument.addViewer(self)
@@ -628,35 +631,24 @@ public class SVGUIView: UIView {
     updatePlayback()
   }
 
-  override public var isHidden: Bool {
-    didSet { updatePlayback() }
-  }
-
-  // UIKit marks the layer for display only for a view that implements `draw(_:)`. This view renders in
-  // `display(_:)` instead, so it marks the layer itself.
-  override public func setNeedsDisplay() {
-    super.setNeedsDisplay()
+  /// Marks the layer for display, which the platform does only for a view that draws itself. This view renders in
+  /// ``displayLayer()`` instead.
+  func markLayerForDisplay() {
     awaitsDisplay = true
-    layer.setNeedsDisplay()
-  }
-
-  override public func setNeedsDisplay(_ rect: CGRect) {
-    super.setNeedsDisplay(rect)
-    awaitsDisplay = true
-    layer.setNeedsDisplay()
+    viewLayer.setNeedsDisplay()
   }
 
   /// Starts rendering the document for the layer's display, and stops the rendering in progress for another size,
   /// other data or another content mode.
   ///
   /// The view renders in the background and keeps showing its current image until the new one is ready,
-  /// so that it does not blink. Implementing `draw(_:)` instead would make UIKit replace the image with an
+  /// so that it does not blink. Implementing `draw(_:)` instead would make the platform replace the image with an
   /// empty one before drawing.
   ///
   /// Changes of the document don't stop the rendering in progress, whose result the view can still show. The view
   /// renders the latest document after it, so that it shows renderings while an app changes the document at every
   /// frame, even when rendering takes longer than a frame.
-  override public func display(_: CALayer) {
+  func displayLayer() {
     awaitsDisplay = false
     applyDocumentChanges()
     if isRendering, renderedInputs == renderingInputs {
@@ -678,7 +670,7 @@ public class SVGUIView: UIView {
     let size: CGSize
     let scale: CGFloat
     let wideGamut: Bool
-    let contentMode: UIView.ContentMode
+    let contentMode: SVGUIView.ContentMode
     let document: Int
     let externalResources: ExternalResources
     let inLayers: Bool
@@ -985,12 +977,12 @@ public class SVGUIView: UIView {
 
   /// Whether the animations advance: they play, and the view can be seen.
   private var advances: Bool {
-    playsAnimations && window != nil && !isHidden && bounds.width > 0 && bounds.height > 0 && !isInBackground
+    playsAnimations && window != nil && !isOutOfSight && bounds.width > 0 && bounds.height > 0 && !isInBackground
   }
 
   /// Starts or stops the clock, and renders the displayed time if it changed, or the frame in the other way if the
   /// animations start or stop playing.
-  private func updatePlayback() {
+  func updatePlayback() {
     clock.isRunning = advances
     if let renderedTime, renderedTime != displayedTime || renderedInLayers != rendersLayers {
       renderFrame()
@@ -1006,33 +998,6 @@ public class SVGUIView: UIView {
       // The clock stops after the frame that passes the end of the animations.
       updatePlayback()
     }
-  }
-
-  /// Observes the app moving to the background and back, and changes of Reduce Motion. The notification center
-  /// stops sending notifications to the view when it's released.
-  private func observeNotifications() {
-    let center = NotificationCenter.default
-    center.addObserver(
-      self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
-    center.addObserver(
-      self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
-    center.addObserver(
-      self, selector: #selector(reduceMotionStatusDidChange),
-      name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-  }
-
-  @objc private func didEnterBackground() {
-    isInBackground = true
-    updatePlayback()
-  }
-
-  @objc private func willEnterForeground() {
-    isInBackground = false
-    updatePlayback()
-  }
-
-  @objc private func reduceMotionStatusDidChange() {
-    updatePlayback()
   }
 
   @available(*, unavailable)
@@ -1053,11 +1018,6 @@ public class SVGUIView: UIView {
   /// points, or is 300 × 150 points without a view box. Percentages and
   /// viewport units aren't sizes, since they're relative to the view. The size
   /// is zero without a document.
-  /// The view takes the input of the keyboard while it edits text.
-  override public var canBecomeFirstResponder: Bool {
-    textEditing != nil
-  }
-
   override public var intrinsicContentSize: CGSize {
     svg?.size ?? .zero
   }
@@ -1078,7 +1038,7 @@ public class SVGUIView: UIView {
       layerTreeHost.removeFromSuperlayer()
       layerTree.clear()
       forgetShownLayers()
-      layer.contents = image
+      viewLayer.contents = image
     case .failure(let error):
       show(error)
     }
@@ -1101,14 +1061,14 @@ public class SVGUIView: UIView {
   func showLayers(_ result: Result<RenderedContainer, SVGRenderingError>) {
     switch result {
     case .success(let layers):
-      layer.contents = nil
+      viewLayer.contents = nil
       CATransaction.begin()
       CATransaction.setDisableActions(true)
-      if layerTreeHost.superlayer !== layer {
-        layer.insertSublayer(layerTreeHost, at: 0)
+      if layerTreeHost.superlayer !== viewLayer {
+        viewLayer.insertSublayer(layerTreeHost, at: 0)
       }
-      layerTreeHost.bounds = layer.bounds
-      layerTreeHost.position = layer.bounds.origin
+      layerTreeHost.bounds = viewLayer.bounds
+      layerTreeHost.position = viewLayer.bounds.origin
       CATransaction.commit()
       layerTree.show(layers)
       shownLayers = layers
@@ -1122,7 +1082,7 @@ public class SVGUIView: UIView {
   private func show(_ error: SVGRenderingError) {
     switch error {
     case .missingRootElement, .zeroSizedRect:
-      layer.contents = nil
+      viewLayer.contents = nil
       layerTree.clear()
       forgetShownLayers()
     case .cancelled:
@@ -1133,59 +1093,6 @@ public class SVGUIView: UIView {
     case .allocationFailed:
       Self.logger.warning("The memory for the image to render into couldn't be allocated. The view keeps its current image.")
     }
-  }
-
-  /// Renders the current SVG document into an image, as it is at a time of its
-  /// animations.
-  ///
-  /// The image includes every change made to ``document`` so far, even the
-  /// ones that the view hasn't rendered yet.
-  ///
-  /// The image is rendered with the view's current `contentMode`, and the
-  /// view's displayed contents do not change. Its width and height in pixels
-  /// are those of the rectangle times the scale, which is the scale of the
-  /// view's screen by default, or of the main screen for a view that isn't on
-  /// one. The image itself has a scale of 1, so its size in
-  /// points is its size in pixels.
-  ///
-  /// A view doesn't have to be on the screen to render: pass the rectangle to
-  /// render into. Without one, the view renders into its frame, which is empty
-  /// for a view that has no frame, and the method throws
-  /// ``SVGRenderingError/zeroSizedRect``.
-  ///
-  /// The image is in sRGB, as the view shows it. On a screen of a wide gamut,
-  /// such as the screen of the view, or the main screen for a view that isn't
-  /// on one, a document that paints colors outside sRGB, such as
-  /// `color(display-p3 1 0 0)`, or images of a wide gamut, renders into an
-  /// image in Display P3 instead, which shows those colors.
-  ///
-  /// The time starts at zero when the document is loaded. A view that doesn't
-  /// play its animations displays time zero, and a view that plays them
-  /// displays ``currentTime``. A document without animations looks the same at
-  /// any time, and ``SVGDocument/animationEnd`` is the time after which a
-  /// document looks the same.
-  ///
-  /// - Parameters:
-  ///   - rect: The rectangle to render into. Pass `nil` to use the view's
-  ///     frame.
-  ///   - time: The time of the document's animations.
-  ///   - scale: The number of pixels in a point of the image. Pass `nil` to use
-  ///     the scale of the view's screen, or of the main screen for a view that
-  ///     isn't on one.
-  /// - Returns: The rendered image.
-  /// - Throws: ``SVGRenderingError/missingRootElement`` if the document has no
-  ///   root `svg` element, ``SVGRenderingError/zeroSizedRect`` if the rectangle
-  ///   has no width or no height in pixels at the scale,
-  ///   ``SVGRenderingError/timedOut`` if rendering takes longer than
-  ///   ``SVGUIViewConfiguration/timeoutDuration``, or
-  ///   ``SVGRenderingError/cancelled`` if the task that calls this method is
-  ///   cancelled before rendering finishes, or
-  ///   ``SVGRenderingError/allocationFailed`` if the memory for the image
-  ///   couldn't be allocated.
-  public func takeSnapshot(
-    rect: CGRect? = nil, at time: Duration = .zero, scale: CGFloat? = nil
-  ) async throws(SVGRenderingError) -> UIImage {
-    UIImage(cgImage: try await snapshot(rect: rect, at: time, scale: scale))
   }
 
   /// Renders the current SVG document into a Core Graphics image, as it is at
@@ -1286,7 +1193,7 @@ public class SVGUIView: UIView {
 
   /// Whether a rendering is in progress, or the layer is to be displayed, which starts one.
   private var hasRenderingToShow: Bool {
-    isRendering || layer.needsDisplay()
+    isRendering || viewLayer.needsDisplay()
   }
 
   /// Lets the task go on that waits until the view shows the changes with a token, if it still waits.
@@ -1372,20 +1279,6 @@ public class SVGUIView: UIView {
     return ExternalResourceLoader(
       baseURL: baseURL, folder: baseURL.flatMap(resources.folder(forDocumentAt:)), allowsNetwork: resources.network,
       cache: presentation.resourceCache, fetch: Self.resourceFetch ?? ExternalResourceLoader.defaultFetch)
-  }
-
-  /// The number of pixels in a point of the screen of the view, or of the traits of the app for a view that isn't on
-  /// a screen, or of the main screen if neither has one.
-  private var displayScale: CGFloat {
-    if traitCollection.displayScale > 0 { return traitCollection.displayScale }
-    if UITraitCollection.current.displayScale > 0 { return UITraitCollection.current.displayScale }
-    return UIScreen.main.scale
-  }
-
-  /// Whether the screen of the view shows colors outside sRGB, or the main screen, for a view that isn't on one.
-  private var displaysWideGamut: Bool {
-    let gamut = traitCollection.displayGamut
-    return (gamut == .unspecified ? UIScreen.main.traitCollection.displayGamut : gamut) == .P3
   }
 
   /// Renders the document into an image.
@@ -1801,7 +1694,7 @@ extension SVGUIView: DocumentHost {
     let document: Int
     let size: CGSize
     let scale: CGFloat
-    let contentMode: UIView.ContentMode
+    let contentMode: SVGUIView.ContentMode
     let externalResources: ExternalResources
   }
 
@@ -2041,7 +1934,7 @@ extension Duration {
 
 extension ContentFit {
   /// How the view fits its document in its bounds with a content mode.
-  init(_ contentMode: UIView.ContentMode) {
+  init(_ contentMode: SVGUIView.ContentMode) {
     switch contentMode {
     case .scaleToFill:
       self.init(preserveAspectRatio: .none)

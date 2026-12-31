@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -44,10 +43,11 @@ struct SnapshotScaleTests {
   func defaultScale() async throws {
     let view = makeView(frame: rect)
     let image = try #require(try await view.takeSnapshot().cgImage)
-    #expect(image.width == Int(100 * UIScreen.main.scale))
-    #expect(try await view.takeCGImageSnapshot().height == Int(50 * UIScreen.main.scale))
+    #expect(image.width == Int(100 * mainScreenScale))
+    #expect(try await view.takeCGImageSnapshot().height == Int(50 * mainScreenScale))
   }
 
+  #if canImport(UIKit)
   @Test("without a scale, a snapshot is rendered at the display scale of the view's traits", arguments: [1, 2] as [CGFloat])
   func traitScale(scale: CGFloat) async throws {
     let view = makeView(frame: rect)
@@ -65,14 +65,15 @@ struct SnapshotScaleTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience)
     view.traitOverrides.displayScale = scale
     view.updateTraitsIfNeeded()
-    view.display(view.layer)
+    view.displayLayer()
     try await waitUntil("The view doesn't show an image at the scale") {
-      guard let contents = view.layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
+      guard let contents = view.viewLayer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
         return false
       }
       return (contents as! CGImage).width == Int(100 * scale)
     }
   }
+  #endif
 
   @Test("a view without a frame renders into a rectangle that it's given, and throws without one")
   func viewWithoutFrame() async throws {

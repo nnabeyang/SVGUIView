@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -199,8 +198,9 @@ struct TextLayoutTests {
     #expect(await view.document.element(id: "r")?.textLayout() == nil)
     let created = view.document.createElement("text")
     #expect(await created.textLayout() == nil)
-    let document = SVGUIView(data: Data(##"<svg xmlns="http://www.w3.org/2000/svg"><text id="t">a</text></svg>"##.utf8))
-      .document
+    let document = autoreleasepool {
+      SVGUIView(data: Data(##"<svg xmlns="http://www.w3.org/2000/svg"><text id="t">a</text></svg>"##.utf8)).document
+    }
     #expect(await document.element(id: "t")?.textLayout() == nil)
   }
 }

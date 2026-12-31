@@ -1,6 +1,6 @@
+import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -64,7 +64,7 @@ struct ChangesWhileRenderingTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience)
     // The changes of the tests are rendered into one image, not as continuous changes.
     view.continuousChangeInterval = .zero
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     return view
   }
 
@@ -76,17 +76,17 @@ struct ChangesWhileRenderingTests {
     try await SVGUIView.$resourceFetch.withValue(reading.fetch) {
       let view = renderingView()
       view.showsStillFramesInLayers = inLayers
-      if inLayers { view.display(view.layer) }
+      if inLayers { view.displayLayer() }
       var started = reading.started.makeAsyncIterator()
       _ = await started.next()
       let cover = try #require(view.document.element(id: "cover"))
       cover.setAttribute("visibility", to: "visible")
-      #expect(view.layer.needsDisplay())
+      #expect(view.viewLayer.needsDisplay())
       await reading.open()
       while view.isRendering { try await Task.sleep(for: .milliseconds(1)) }
       // Core Animation forgets that a layer needs display when it gets contents.
-      #expect(view.layer.needsDisplay())
-      view.layer.displayIfNeeded()
+      #expect(view.viewLayer.needsDisplay())
+      view.viewLayer.displayIfNeeded()
       try await waitForGreen(in: view) { $0 == 0 }
     }
   }
@@ -99,7 +99,7 @@ struct ChangesWhileRenderingTests {
       for await _ in reading.started { break }
       let first = try #require(view.renderingTask)
       try #require(view.document.element(id: "cover")).setAttribute("visibility", to: "visible")
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       #expect(!first.isCancelled)
       #expect(view.renderingTask == first)
       #expect(view.isRendering)
@@ -121,7 +121,7 @@ struct ChangesWhileRenderingTests {
       let cover = try #require(view.document.element(id: "cover"))
       for visibility in ["visible", "hidden", "visible"] {
         cover.setAttribute("visibility", to: visibility)
-        view.layer.displayIfNeeded()
+        view.viewLayer.displayIfNeeded()
       }
       #expect(view.renderingGeneration == first)
       await reading.open()
@@ -139,7 +139,7 @@ struct ChangesWhileRenderingTests {
       for await _ in reading.started { break }
       let first = view.renderingGeneration
       view.setNeedsDisplay()
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       #expect(view.renderingGeneration == first)
       await reading.open()
       try await waitForRendering(of: view)
@@ -159,7 +159,7 @@ struct ChangesWhileRenderingTests {
       try #require(view.document.element(id: "cover")).setAttribute("visibility", to: "visible")
       view.frame.size = CGSize(width: 40, height: 40)
       view.layoutIfNeeded()
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       #expect(first.isCancelled)
       let second = try #require(view.renderingTask)
       #expect(second != first)
@@ -178,7 +178,7 @@ struct ChangesWhileRenderingTests {
       for await _ in reading.started { break }
       let first = try #require(view.renderingTask)
       view.data = Data(document(#"<rect width="20" height="20" fill="blue"/>"#).utf8)
-      view.layer.displayIfNeeded()
+      view.viewLayer.displayIfNeeded()
       #expect(first.isCancelled)
       await reading.open()
       try await waitForRendering(of: view)

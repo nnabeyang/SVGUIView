@@ -1,9 +1,14 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// The minutes that a test waits for a rendering, which CI makes longer because its machines are busy.
 private let patienceMinutes = ProcessInfo.processInfo.environment["TEST_PATIENCE_MINUTES"].flatMap(Int.init) ?? 1
@@ -41,7 +46,7 @@ func green(in view: SVGUIView) -> UInt8? {
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
   else { return nil }
   context.translateBy(x: -view.bounds.midX, y: -view.bounds.midY)
-  view.layer.render(in: context)
+  view.viewLayer.render(in: context)
   return components[3] == 0 ? nil : components[1]
 }
 
@@ -79,7 +84,7 @@ func waitForGreen(
 @MainActor
 func waitForRendering(of view: SVGUIView, sourceLocation: SourceLocation = #_sourceLocation) async throws {
   try await waitUntil("The view is still rendering", sourceLocation: sourceLocation) {
-    !view.layer.needsDisplay() && !view.isRendering
+    !view.viewLayer.needsDisplay() && !view.isRendering
   }
 }
 
@@ -121,12 +126,12 @@ struct Rendering {
   }
 }
 
-/// The snapshot of a document that a view of 20 by 20 renders.
+/// The snapshot of a document that a view of 20 by 20 renders, with 3 pixels in a point, whatever screen it runs on.
 @MainActor
 func render(svg: String, sourceLocation: SourceLocation = #_sourceLocation) async throws -> Rendering {
   let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: Data(svg.utf8))
   view.configuration = SVGUIViewConfiguration(timeoutDuration: patience)
-  let image = try #require(try await view.takeSnapshot().cgImage, sourceLocation: sourceLocation)
+  let image = try await view.takeCGImageSnapshot(scale: 3)
   return Rendering(
     components: try pixels(of: image, sourceLocation: sourceLocation), width: image.width,
     scale: image.width / 20)
@@ -160,16 +165,16 @@ func pixel(svg: String, x: Int, y: Int, sourceLocation: SourceLocation = #_sourc
 /// the layout of the views when a window without a scene is released while other suites show views in theirs.
 @MainActor
 final class TestWindow {
-  private static var windows = [String: UIWindow]()
-  private let window: UIWindow
-  private var views = [UIView]()
+  private static var windows = [String: PlatformWindow]()
+  private let window: PlatformWindow
+  private var views = [_PlatformView]()
 
   init(width: CGFloat, height: CGFloat, fileID: String = #fileID) {
     let key = "\(fileID) \(width)x\(height)"
     if let window = Self.windows[key] {
       self.window = window
     } else {
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+      let window = PlatformWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
       Self.windows[key] = window
       self.window = window
     }
@@ -181,12 +186,13 @@ final class TestWindow {
     }
   }
 
-  func addSubview(_ view: UIView) {
+  func addSubview(_ view: _PlatformView) {
     window.addSubview(view)
     views.append(view)
   }
 }
 
+#if canImport(UIKit)
 /// Passes on what a view tells the keyboard, and records whether it told that the selection changed.
 private final class KeyboardObserver: NSObject, UITextInputDelegate {
   let keyboard: (any UITextInputDelegate)?
@@ -227,3 +233,73 @@ func beginTextEditingAndTellKeyboard(
   session.inputDelegate = keyboard
   return session
 }
+#endif
+
+#if canImport(UIKit)
+typealias PlatformWindow = UIWindow
+typealias PlatformImage = UIImage
+
+/// The number of pixels in a point of the main screen.
+@MainActor var mainScreenScale: CGFloat { UIScreen.main.scale }
+#else
+typealias PlatformImage = NSImage
+
+/// The number of pixels in a point of the main screen.
+@MainActor var mainScreenScale: CGFloat { NSScreen.main?.backingScaleFactor ?? 1 }
+
+/// A window whose views have their origin at the top left, as in a window of UIKit.
+@MainActor
+final class PlatformWindow: NSWindow {
+  /// Whether the views of the window can be seen, which AppKit doesn't tell for the windows of a process that isn't an
+  /// app. The animations of the views stop while they can't.
+  var isInSight = true {
+    didSet {
+      NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+  }
+
+  override var occlusionState: NSWindow.OcclusionState { isInSight ? .visible : [] }
+
+  /// The number of pixels in a point of the screen that the window is on, or `nil` for the one of its real screen.
+  var scale: CGFloat?
+
+  override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
+
+  /// The event that a view got while it followed the mouse, which is the current one then.
+  var trackedEvent: NSEvent?
+
+  override var currentEvent: NSEvent? { trackedEvent ?? super.currentEvent }
+
+  private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+  }
+
+  init(frame: CGRect) {
+    super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    isReleasedWhenClosed = false
+    ignoresMouseEvents = true
+    contentView = FlippedView(frame: frame)
+    orderFrontRegardless()
+  }
+
+  func addSubview(_ view: NSView) {
+    contentView?.addSubview(view)
+  }
+}
+
+extension NSView {
+  func layoutIfNeeded() {
+    layoutSubtreeIfNeeded()
+  }
+}
+
+extension NSImage {
+  var cgImage: CGImage? {
+    cgImage(forProposedRect: nil, context: nil, hints: nil)
+  }
+
+  func pngData() -> Data? {
+    cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+  }
+}
+#endif

@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import CoreGraphics
 import Foundation
 import Testing
@@ -276,3 +277,4 @@ struct TextFormattingTests {
     #expect(try pixels(of: found) == pixels(of: expected))
   }
 }
+#endif

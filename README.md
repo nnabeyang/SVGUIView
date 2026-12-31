@@ -3,11 +3,16 @@
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fnnabeyang%2FSVGUIView%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/nnabeyang/SVGUIView)
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fnnabeyang%2FSVGUIView%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/nnabeyang/SVGUIView)
 
-An UIView that displays a single SVG image in your interface.
+A view that displays a single SVG image in your interface, for SwiftUI, UIKit and AppKit.
 
 ## Documentation
 
 The documentation is hosted on the [Swift Package Index](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview).
+
+## Requirements
+
+- iOS 18 or later
+- macOS 15 or later, from 0.52.0. A person can't type into the text of a document there yet. [Showing documents on a Mac](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview/showingdocumentsonmac) lists what else differs.
 
 ## Demo
 
@@ -26,7 +31,8 @@ drawing, and hit testing. It builds without any assets that aren't in the
 repository:
 
 1. Open `Development/DemoApp/DemoApp.xcodeproj` in Xcode 27 or later.
-2. Choose the `SVGUIViewDemo` scheme and a simulator with iOS 18 or later, and run it.
+2. Choose the `SVGUIViewDemo` scheme and a simulator with iOS 18 or later, or My Mac, and run it. On a Mac, the app
+   has no demo of typing text.
 
 To run it on a device, choose your team in Signing & Capabilities of the
 `SVGUIViewDemo` target, and change the bundle identifier to one of yours.
@@ -98,11 +104,24 @@ The view plays the animations of the document by default, except while Reduce Mo
 svgView.configuration = SVGUIViewConfiguration(animation: .none)
 ```
 
+### AppKit
+
+On a Mac, `SVGUIView` is an `NSView`:
+```swift
+import AppKit
+import SVGUIView
+
+let url = Bundle.main.url(forResource: "example", withExtension: "svg")!
+let svgView = SVGUIView(contentsOf: url)!
+svgView.contentMode = .scaleAspectFit
+window.contentView?.addSubview(svgView)
+```
+
 ## Installation
 
 ### SwiftPM
 
-Add the package as a dependency, and the product `SVGView` for SwiftUI, `SVGUIView` for UIKit, or both:
+Add the package as a dependency, and the product `SVGView` for SwiftUI, `SVGUIView` for UIKit and AppKit, or both:
 
 ```swift
 let package = Package(

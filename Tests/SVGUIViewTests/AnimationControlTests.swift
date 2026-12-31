@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -37,7 +36,7 @@ struct AnimationControlTests {
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: animation)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     return (view, clock)
   }
@@ -139,7 +138,7 @@ struct AnimationControlTests {
   ) async throws {
     try await waitUntil(
       "The wait didn't return, with \(view.finishWaiters.count) tasks waiting, and the layer"
-        + (view.layer.needsDisplay() ? " needing display" : " displayed"),
+        + (view.viewLayer.needsDisplay() ? " needing display" : " displayed"),
       sourceLocation: sourceLocation, hasReturned)
     task.cancel()
   }

@@ -1,7 +1,6 @@
-import CoreGraphics
 import Foundation
+import QuartzCore
 import Testing
-import UIKit
 
 @testable import SVGUIView
 
@@ -18,7 +17,7 @@ struct ContinuousChange: CustomTestStringConvertible, Sendable {
 @Suite("Continuous changes of a document")
 struct ContinuousChangesTests {
   /// The scale of the screen, which the view renders at and the snapshots are taken at.
-  private let scale = UIScreen.main.scale
+  private let scale = mainScreenScale
 
   /// A view of 20 by 20 that shows a document in the user space of 20 by 20, whose changes stay continuous for the
   /// tests, and has shown its first rendering.
@@ -26,7 +25,7 @@ struct ContinuousChangesTests {
     let view = SVGUIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20), data: Data(document(content).utf8))
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience)
     view.continuousChangeInterval = .seconds(600)
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForRendering(of: view)
     return view
   }
@@ -42,7 +41,7 @@ struct ContinuousChangesTests {
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.translateBy(x: 0, y: CGFloat(height))
     context.scaleBy(x: scale, y: -scale)
-    view.layer.render(in: context)
+    view.viewLayer.render(in: context)
     return components
   }
 
@@ -57,7 +56,7 @@ struct ContinuousChangesTests {
   /// Makes a change, and waits until the view shows it.
   private func apply(_ change: (SVGDocument) throws -> Void, to view: SVGUIView) async throws {
     try change(view.document)
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForRendering(of: view)
   }
 
@@ -170,7 +169,7 @@ struct ContinuousChangesTests {
       try await apply(step, to: view)
       // The first change is shown in one image, and the next ones in layers.
       #expect(view.isChangingContinuously == (index > 0))
-      #expect((view.layer.contents == nil) == (index > 0))
+      #expect((view.viewLayer.contents == nil) == (index > 0))
       let difference = try await differenceFromSnapshot(of: view)
       #expect(difference <= 1, "step \(index)")
     }
@@ -208,7 +207,7 @@ struct ContinuousChangesTests {
     func contents(of layer: CALayer) -> [AnyObject] {
       (layer.contents.map { [$0 as AnyObject] } ?? []) + (layer.sublayers ?? []).flatMap(contents(of:))
     }
-    return LayerContents(contents(of: view.layer))
+    return LayerContents(contents(of: view.viewLayer))
   }
 
   @Test("moving a shape continuously moves its layer, and paints no layer again")
@@ -357,13 +356,13 @@ struct ContinuousChangesTests {
       try await apply({ _ in moving.setAttribute("transform", to: "translate(\(x) 0)") }, to: view)
     }
     #expect(view.isChangingContinuously)
-    #expect(view.layer.contents == nil)
+    #expect(view.viewLayer.contents == nil)
     // The last change ends the changes soon after it, which can be before the view shows it on a slow machine.
     view.continuousChangeInterval = .milliseconds(100)
     try await apply({ _ in moving.setAttribute("transform", to: "translate(4 0)") }, to: view)
     try await waitUntil("The changes are still continuous") { !view.isChangingContinuously }
     try await waitForRendering(of: view)
-    #expect(view.layer.contents != nil)
+    #expect(view.viewLayer.contents != nil)
     #expect(try await differenceFromSnapshot(of: view) == 0)
   }
 
@@ -376,7 +375,7 @@ struct ContinuousChangesTests {
       try await apply({ _ in moving.setAttribute("transform", to: "translate(\(x) 0)") }, to: view)
       try await Task.sleep(for: .milliseconds(20))
       #expect(!view.isChangingContinuously)
-      #expect(view.layer.contents != nil)
+      #expect(view.viewLayer.contents != nil)
     }
   }
 }

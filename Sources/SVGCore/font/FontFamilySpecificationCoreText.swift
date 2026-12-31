@@ -8,7 +8,7 @@ struct FontFamilySpecificationCoreText {
   func fontRanges(fontDescription: FontDescription) -> FontRanges {
     let size = fontDescription.computedSize
 
-    let unrealizedFont = UnrealizedCoreTextFont(font: CTFontCreateWithFontDescriptor(fontDescriptor, size, nil))
+    let unrealizedFont = UnrealizedCoreTextFont(font: FontServer.ask { CTFontCreateWithFontDescriptor(fontDescriptor, size, nil) })
     unrealizedFont.size = size
     let font = FontCacheCoreText.preparePlatformFont(
       originalFont: unrealizedFont,

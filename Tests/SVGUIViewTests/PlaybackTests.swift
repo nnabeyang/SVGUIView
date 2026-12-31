@@ -1,9 +1,12 @@
 import CoreGraphics
 import Foundation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests that a view plays, pauses and seeks the animations of its document.
 @MainActor
@@ -35,7 +38,7 @@ struct PlaybackTests {
       timeoutDuration: patience, animation: animation, playsWithReduceMotion: playsWithReduceMotion)
     window.addSubview(view)
     view.layoutIfNeeded()
-    view.layer.displayIfNeeded()
+    view.viewLayer.displayIfNeeded()
     try await waitForGreen(in: view) { _ in true }
     return (view, clock)
   }
@@ -142,6 +145,7 @@ struct PlaybackTests {
     #expect(!clock.isRunning)
   }
 
+  #if canImport(UIKit)
   @Test("the animations don't advance while the app is in the background")
   func stopsInBackground() async throws {
     let (_, clock) = try await makeView()
@@ -150,6 +154,7 @@ struct PlaybackTests {
     NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
     #expect(clock.isRunning)
   }
+  #endif
 
   @Test("Reduce Motion holds the animations at time zero, unless the configuration plays them anyway")
   func reduceMotion() async throws {
@@ -213,18 +218,18 @@ struct PlaybackTests {
   @Test("a view that can play animations shows its document in layers, and one that can't in an image")
   func showsLayers() async throws {
     let (view, _) = try await makeView()
-    #expect(view.layer.contents == nil)
-    #expect(try !#require(view.layer.sublayers).isEmpty)
+    #expect(view.viewLayer.contents == nil)
+    #expect(try !#require(view.viewLayer.sublayers).isEmpty)
     view.configuration = SVGUIViewConfiguration(timeoutDuration: patience, animation: .none)
-    try await waitUntil("The view shows no image") { view.layer.contents != nil }
-    #expect(view.layer.contents != nil)
-    #expect(view.layer.sublayers?.isEmpty ?? true)
+    try await waitUntil("The view shows no image") { view.viewLayer.contents != nil }
+    #expect(view.viewLayer.contents != nil)
+    #expect(view.viewLayer.sublayers?.isEmpty ?? true)
     #expect(green(in: view) == 0)
   }
 
   /// Whether the view shows its document in layers, and not in one image.
   private func showsLayers(_ view: SVGUIView) -> Bool {
-    view.layer.contents == nil && view.layer.sublayers?.isEmpty == false
+    view.viewLayer.contents == nil && view.viewLayer.sublayers?.isEmpty == false
   }
 
   /// Waits until the view shows its document in layers, or in one image.
@@ -233,7 +238,7 @@ struct PlaybackTests {
   ) async throws {
     try await waitUntil(
       "The view doesn't show its document \(inLayers ? "in layers" : "in one image")", sourceLocation: sourceLocation
-    ) { showsLayers(view) == inLayers && (inLayers || view.layer.contents != nil) }
+    ) { showsLayers(view) == inLayers && (inLayers || view.viewLayer.contents != nil) }
   }
 
   @Test("a view shows its document in layers while its animations play, and in one image while they don't")
@@ -271,7 +276,7 @@ struct PlaybackTests {
     clock.advance(by: .milliseconds(370))
     view.pause()
     try await wait(for: view, inLayers: false)
-    let shown = try pixels(of: try #require(view.layer.contents.map { $0 as! CGImage }))
+    let shown = try pixels(of: try #require(view.viewLayer.contents.map { $0 as! CGImage }))
     let snapshot = try pixels(of: try #require(try await view.takeSnapshot(at: view.currentTime).cgImage))
     #expect(shown == snapshot)
   }

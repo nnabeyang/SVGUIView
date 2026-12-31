@@ -26,7 +26,7 @@ the API.
   shape at every frame.
 - **Writing documents:** the whole document, or an element with what it
   references, as SVG, and inserting SVG data into a document.
-- **Typing text:** into a `<text>` element, with the system keyboard, the
+- **Typing text:** on iOS, into a `<text>` element, with the system keyboard, the
   caret, the selection, the loupe and the edit menu, with ranges of their own
   attributes, and in boxes whose lines wrap.
 
