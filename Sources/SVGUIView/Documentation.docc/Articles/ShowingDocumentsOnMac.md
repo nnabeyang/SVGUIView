@@ -21,6 +21,9 @@ window.contentView?.addSubview(svgView)
 
 In SwiftUI, `SVGView` is written as on iOS.
 
+The tests of the package run on macOS 27, and not on macOS 15 and 26, so test an
+app that supports those versions on them.
+
 > Note: This documentation is built for iOS, so it shows the declarations of
 > iOS, such as the ones with `UIImage`.
 
