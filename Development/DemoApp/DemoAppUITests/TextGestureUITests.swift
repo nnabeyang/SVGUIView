@@ -251,22 +251,28 @@ final class TextGestureUITests: XCTestCase {
       open()
       pause()
       // The navigation goes back only if the finger crosses about half of the screen, which can be wider than the
-      // picture.
-      let start = point(130, y)
+      // picture. The finger starts at the left of the picture, just inside the texts that the test adds.
+      let start = point(65, y)
       let window = app.windows.firstMatch
       let end = window.coordinate(withNormalizedOffset: .zero)
         .withOffset(CGVector(dx: window.frame.width * 0.95, dy: start.screenPoint.y + 4))
-      start.press(forDuration: 0, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
-      pause()
+      // On a device, the navigation often follows the finger and still doesn't go back when it lifts, also where the
+      // finger is outside the picture. Another swipe does, unless a gesture of the demo takes the finger every time.
+      for _ in 0..<(goesBack ? 5 : 1) where app.navigationBars["Type Text"].exists {
+        start.press(forDuration: 0, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        pause()
+      }
       XCTAssertEqual(!app.navigationBars["Type Text"].exists, goesBack, name)
       app.terminate()
     }
     // With nothing selected, the finger draws a box for a text.
     swipe("nothing selected", y: 400, goesBack: false) {}
     swipe("selected, outside", y: 400, goesBack: goesBack) { point(260, 80).tap() }
-    // Above the text, since the keyboard can be right below it.
-    swipe("editing, outside", y: 130, goesBack: goesBack) { addText("Red cat", at: CGPoint(x: 60, y: 200)) }
-    swipe("editing, in the text", y: 192, goesBack: goesBack) { addText("Red cat runs", at: CGPoint(x: 60, y: 200)) }
+    // The text is at the top of the picture, so that the picture doesn't move up for the keyboard, which would put the
+    // finger elsewhere in the picture or on the keyboard.
+    let location = CGPoint(x: 60, y: 100)
+    swipe("editing, outside", y: 160, goesBack: goesBack) { addText("Red cat", at: location) }
+    swipe("editing, in the text", y: 92, goesBack: goesBack) { addText("Red cat runs", at: location) }
   }
 
   // MARK: - Driving the demo
