@@ -223,8 +223,7 @@ final class TextEditingSession: NSObject {
   }
 
   private var cachedIsOnPath: Bool?
-  /// Where the caret of a text on a path stands while the text has no rendered character, or `nil` if it wasn't
-  /// found yet.
+  /// Where the caret stands while the text has no rendered character, or `nil` if it wasn't found yet.
   var cachedEmptyCaret: CaretGeometry?
   /// Whether the lines are vertical, which `writing-mode` decides.
   let isVertical: Bool
@@ -677,23 +676,30 @@ extension SVGUIView {
     // An empty line is a line after the nearest line with a character, or the position of the text.
     let lineStarts = session.lineStarts
     let line = lineStarts.lastIndex(where: { $0 <= offset }) ?? 0
-    let lineHeight = 1.2 * fontSize
+    let isRightToLeft = session.isVertical && session.element.computedStyle.property("writing-mode") == "vertical-rl"
+    func moved(_ point: CGPoint, byLines lines: Int) -> CGPoint {
+      let distance = 1.2 * fontSize * CGFloat(lines)
+      return session.isVertical
+        ? CGPoint(x: point.x + (isRightToLeft ? -distance : distance), y: point.y)
+        : CGPoint(x: point.x, y: point.y + distance)
+    }
     for (other, lineStart) in lineStarts.enumerated() where lineStart < text.count && text[lineStart] != "\n" {
       guard characters.indices.contains(rendered(lineStart)), let character = characters[rendered(lineStart)] else {
         continue
       }
-      let lines = CGFloat(line - other)
-      let isLeft = (session.element.computedStyle.property("writing-mode") ?? "") == "vertical-rl"
-      let shift =
-        session.isVertical ? CGPoint(x: (isLeft ? -1 : 1) * lines * lineHeight, y: 0) : CGPoint(x: 0, y: lines * lineHeight)
-      return (
-        CGPoint(x: character.start.x + shift.x, y: character.start.y + shift.y), character.ascent, character.descent
-      )
+      return (moved(character.start, byLines: line - other), character.ascent, character.descent)
     }
-    let x = Self.number(session.element.attribute("x")) ?? 0
-    let y = Self.number(session.element.attribute("y")) ?? 0
-    let shift = session.isVertical ? CGPoint(x: -CGFloat(line) * lineHeight, y: 0) : CGPoint(x: 0, y: CGFloat(line) * lineHeight)
-    return (CGPoint(x: x + shift.x, y: y + shift.y), defaultAscent, defaultDescent)
+    let first: CaretGeometry
+    if let caret = session.cachedEmptyCaret {
+      first = caret
+    } else {
+      // A text that isn't rendered has a caret of the size of its font at its position.
+      let position = CGPoint(
+        x: Self.number(session.element.attribute("x")) ?? 0, y: Self.number(session.element.attribute("y")) ?? 0)
+      first = emptyCaret(of: session.element) ?? (position, defaultAscent, defaultDescent)
+      session.cachedEmptyCaret = first
+    }
+    return (moved(first.point, byLines: line), first.ascent, first.descent)
   }
 
   /// Where a caret of a text on a path stands: at the start of the character after it, or where that isn't on the path,
@@ -716,15 +722,16 @@ extension SVGUIView {
     return caret
   }
 
-  /// Where the caret of a text on a path stands while the text is empty, or `nil` if its `textPath` has no path: where
-  /// a character typed into it goes, which is measured in a scratch copy of the document. If that isn't on the path,
-  /// the caret stands at the start of the path, or as close to it as a character is on the path.
+  /// Where the caret of a text stands while the text is empty, or `nil` if the text isn't rendered or its `textPath` has
+  /// no path: where a character typed into it goes, which is measured in a scratch copy of the document. If that isn't
+  /// on the path, the caret stands at the start of the path, or as close to it as a character is on the path.
   private func emptyCaret(of element: SVGDocument.Element) -> CaretGeometry? {
-    guard let textPath = StyledTextContent.textPath(of: element) else { return nil }
-    let style = textPath.computedStyle
+    let textPath = StyledTextContent.textPath(of: element)
+    let container = textPath ?? element
+    let style = container.computedStyle
     let isRightToLeft = style.property("direction") == "rtl"
-    for startOffset in [nil, "0", "50%", "100%"] {
-      let scratch = SVGDocument.Element(document: element.document.scratchCopy(), id: textPath.id)
+    for startOffset in textPath == nil ? [nil] : [nil, "0", "50%", "100%"] {
+      let scratch = SVGDocument.Element(document: element.document.scratchCopy(), id: container.id)
       scratch.textContent = "l"
       if let startOffset { scratch.setAttribute("startOffset", to: startOffset) }
       guard let measured = characterGeometry(of: element.id, writtenIn: scratch.document), !measured.text.isEmpty else {
@@ -740,7 +747,7 @@ extension SVGUIView {
         }
       return (point, character.ascent, character.descent)
     }
-    return (.zero, CGPoint(x: 0, y: -1), .zero)
+    return textPath == nil ? nil : (.zero, CGPoint(x: 0, y: -1), .zero)
   }
 
   /// The angle of the caret at an offset of a text on a path, in the coordinates of the view, which is the one of the

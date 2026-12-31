@@ -358,6 +358,42 @@ struct TextEditingTests {
     #expect(abs(rects[0].rect.minX - layout.characters[0].extent.minX) < 0.01)
   }
 
+  @Test(
+    "the caret of an empty text stands where a character that is typed goes, whatever the units of its position are",
+    arguments: [
+      #"x="10" y="50""#, #"x="50%" y="50%""#, #"x="2em" y="3em""#, #"x="calc(10px + 25%)" y="calc(100% - 2em)""#,
+      #"dx="30" dy="60""#, #"x="50%" y="20" writing-mode="vertical-rl""#,
+    ])
+  func emptyText(attributes: String) async throws {
+    let view = view(##"<text id="t" \##(attributes)></text>"##)
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    let empty = view.caretRect(for: TextEditingPosition(0))
+    #expect(text.textContent.isEmpty)
+    view.insertText("l")
+    let typed = view.caretRect(for: TextEditingPosition(0))
+    #expect(abs(empty.midX - typed.midX) < 0.01 && abs(empty.midY - typed.midY) < 0.01)
+    #expect(abs(empty.width - typed.width) < 0.01 && abs(empty.height - typed.height) < 0.01)
+  }
+
+  @Test(
+    "the caret of an empty text stands at its anchor, and in its next line where the lines go",
+    arguments: [
+      ("horizontal-tb", "middle", CGVector(dx: 0, dy: 48)), ("horizontal-tb", "end", CGVector(dx: 0, dy: 48)),
+      ("vertical-rl", "start", CGVector(dx: -48, dy: 0)), ("vertical-lr", "start", CGVector(dx: 48, dy: 0)),
+    ])
+  func emptyLines(mode: String, anchor: String, line: CGVector) async throws {
+    let view = view(##"<text id="t" x="50%" y="20" writing-mode="\##(mode)" text-anchor="\##(anchor)"></text>"##)
+    #expect(await view.beginTextEditing(of: try element("t", in: view)))
+    let first = view.caretRect(for: TextEditingPosition(0))
+    if mode == "horizontal-tb" { #expect(abs(first.midX - 200) < 0.01) }
+    view.insertText("\n")
+    let start = view.caretRect(for: TextEditingPosition(0))
+    #expect(abs(start.midX - first.midX) < 0.01 && abs(start.midY - first.midY) < 0.01)
+    let next = view.caretRect(for: TextEditingPosition(1))
+    #expect(abs(next.midX - first.midX - line.dx) < 0.01 && abs(next.midY - first.midY - line.dy) < 0.01)
+  }
+
   @Test("the caret and the selection of a turned text turn with it, and a point finds the caret it's on")
   func turnedText() async throws {
     let view = view(##"<text id="t" x="100" y="150" transform="rotate(30 100 150)">abc</text>"##)
