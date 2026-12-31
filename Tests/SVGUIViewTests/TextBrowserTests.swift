@@ -114,13 +114,30 @@ struct TextBrowserTests {
     #expect(green.allSatisfy { $0 >= middle - 1 })
   }
 
-  @Test("a combining mark that a tspan splits off is drawn in the tspan after the character before it")
-  func splitMark() async throws {
-    let rendering = try await render(#"<text x="1" y="16" font-size="12">и<tspan fill="lime">&#x306;</tspan></text>"#)
+  @Test(
+    "a combining mark that a tspan splits off is drawn in the tspan after the character before it",
+    arguments: ["", "Times", "Times New Roman", "Helvetica", "Menlo"])
+  func splitMark(family: String) async throws {
+    // The default font depends on the language of the system.
+    let font = family.isEmpty ? "" : #"font-family="\#(family)""#
+    let rendering = try await render(
+      #"<text x="1" y="16" font-size="8" \#(font)>и<tspan fill="lime">&#x306;</tspan></text>"#)
     let base = columns(of: rendering, where: isBlack)
     let mark = columns(of: rendering, where: isGreen)
     let (left, right) = try (#require(base.min()), #require(base.max()))
     // The mark starts where the advance of the character ends, which is after most of its outline.
     #expect(try #require(mark.min()) > (left + right) / 2)
+  }
+
+  @Test(
+    "the characters after a combining mark that a tspan splits off follow it",
+    arguments: ["Times New Roman", "Helvetica", "Menlo"])
+  func afterSplitMark(family: String) async throws {
+    func blue(_ mark: String) async throws -> Int {
+      let rendering = try await render(
+        #"<text x="1" y="16" font-size="6" font-family="\#(family)">и\#(mark)<tspan fill="blue">н</tspan></text>"#)
+      return try #require(columns(of: rendering) { $0[2] > 128 && $0[0] < 64 && $0[1] < 64 }.min())
+    }
+    #expect(try await blue(##"<tspan fill="lime">&#x306;</tspan>"##) > blue(""))
   }
 }

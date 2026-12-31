@@ -501,11 +501,14 @@ final class SVGTextElement: ShapeGeometry {
       for (index, character) in characters.enumerated() {
         guard let elementFont = fonts[character.owner] else { continue }
         let shape = shapes?[index]
-        let font = shape?.font ?? elementFont
+        var font = shape?.font ?? elementFont
         // A combining mark that starts an element, which splits a grapheme between elements, is a glyph of its own, as
-        // Chrome and Firefox draw it, instead of joining the glyph of the character before it in the other element. A
-        // zero width space before the mark keeps Core Text from composing them, and belongs to the mark.
+        // Firefox and Safari draw it, instead of joining the glyph of the character before it in the other element. A
+        // zero width space before the mark, which belongs to the mark, keeps Core Text from composing them in some
+        // fonts, and in the others, such as Times, only a font of another size does, which puts the mark in a run of
+        // its own.
         let splits = TextLayout.isSplitMark(index, in: characters)
+        if splits { font = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * 1.00001, nil, nil) }
         let string = (splits ? "\u{200B}" : "") + (shape?.text ?? String(character.character))
         let location = characterOfIndex.count
         let length = string.utf16.count
