@@ -1,11 +1,13 @@
-#if canImport(UIKit)
 import CoreGraphics
 import Foundation
 import Observation
 import Testing
-import UIKit
 
 @testable import SVGUIView
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Tests the state of the editing of text that a SwiftUI app observes, against the view that edits the text.
 @MainActor
@@ -297,7 +299,11 @@ struct SVGTextEditingTests {
     let caret = try #require(editing.caretFrame)
     view.frame.size = CGSize(width: 200, height: 150)
     // A rendering that follows the one in progress starts when that one ends, which can be before the layout.
+    #if canImport(UIKit)
     view.display(view.layer)
+    #else
+    view.updateLayer()
+    #endif
     view.layoutIfNeeded()
     try await waitUntil("The caret stays at \(String(describing: editing.caretFrame))") {
       (editing.caretFrame?.height ?? 100) < caret.height * 0.6
@@ -319,6 +325,7 @@ struct SVGTextEditingTests {
     editing.toggleBold()
     #expect(editing.attributes()["font-weight"] == nil)
 
+    #if canImport(UIKit)
     let bold = #selector(UIResponderStandardEditActions.toggleBoldface(_:))
     let underline = #selector(UIResponderStandardEditActions.toggleUnderline(_:))
     #expect(!view.canPerformAction(bold, withSender: nil))
@@ -328,6 +335,11 @@ struct SVGTextEditingTests {
     #expect(view.canPerformAction(bold, withSender: nil) && view.canPerformAction(underline, withSender: nil))
     view.toggleBoldface(nil)
     #expect(editing.attributes()["font-weight"] == "bold")
+    #else
+    #expect(!view.offersTextAttributes)
+    editing.allowsEditingTextAttributes = true
+    #expect(view.offersTextAttributes)
+    #endif
     editing.setAttribute("font-weight", to: nil)
     // At a caret, the attribute is of the characters that are typed next.
     editing.select(3..<3)
@@ -415,7 +427,7 @@ struct SVGTextEditingTests {
     try await waitUntil("The editing goes on") { editing.element == nil }
     #expect(events == ["change ab", "end abか false"])
     #expect(delegate.ended == [text])
-    #expect(view.editedTextElement == nil && !view.isFirstResponder)
+    #expect(view.editedTextElement == nil && !view.takesKeys)
     try await Task.sleep(for: .milliseconds(50))
     #expect(events.count == 2 && delegate.ended.count == 1)
   }
@@ -475,4 +487,3 @@ struct SVGTextEditingTests {
     }
   }
 }
-#endif
