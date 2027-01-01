@@ -132,12 +132,20 @@ extension SVGUIView {
   override public func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     setNeedsDisplay()
+    textEditing?.showSelection()
   }
 
   /// Passes the event on to the views around, as a view does. Some of them, such as the table of a `List`, follow the
   /// mouse until its button is up, so that the gesture of the links never gets the end of the click. The event is then
   /// the current one when they return, and the view taps where it is.
+  ///
+  /// While a person types into a text, a click on the text moves its caret, and one outside it ends the editing, without
+  /// tapping what's there.
   override public func mouseDown(with event: NSEvent) {
+    guard !isEditingText else {
+      if !clickEditedText(with: event) { super.mouseDown(with: event) }
+      return
+    }
     super.mouseDown(with: event)
     guard linkTaps.gesture.state == .possible, let end = window?.currentEvent, end.type == .leftMouseUp,
       end.windowNumber == event.windowNumber

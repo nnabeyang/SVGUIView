@@ -3,6 +3,8 @@ import SVGCore
 
 #if canImport(UIKit)
 import UIKit
+#else
+import AppKit
 #endif
 
 /// The methods that a view calls while a person types into a `text` element of its document, which an app adopts to
@@ -268,6 +270,22 @@ final class TextEditingSession: NSObject {
   /// The identifier of the configuration of the edit menu that the view shows, which tells it from a menu that hides
   /// after the view shows another one.
   var editMenuIdentifier: NSUUID?
+  #else
+  /// The view that draws the caret, and blinks it.
+  let caretView = NSTextInsertionIndicator(frame: .zero)
+  /// The area of the selected characters.
+  let selectionLayer = CAShapeLayer()
+  /// The thicker line under the marked characters that are converted now.
+  let clauseLayer = CAShapeLayer()
+  /// The marked characters that are converted now, counted from the first marked one.
+  var convertedClauses = [Range<Int>]()
+  /// The ends of the selection while a person extends it: the one that stays, and the one that moves.
+  var ends: (anchor: Int, head: Int)?
+  /// Where along its line the caret was before it moved over lines, and where it moved to, so that it goes on along the
+  /// same way after a shorter line.
+  var goal: (position: CGFloat, head: Int)?
+  /// What a person who drags the mouse selects by, and what the click that the drag began with selected, or `nil`.
+  var drag: (unit: TextUnit, origin: Range<Int>)?
   #endif
   /// Where the characters are, which the changes of the text find again.
   private var cachedLayout: (text: [Character], characters: [CharacterGeometry?])??
@@ -633,8 +651,13 @@ extension SVGUIView {
       session.markLayer.path = nil
       return
     }
+    session.markLayer.path = underline(of: marked, in: session)
+  }
+
+  /// The line under characters of the text, or to the left of vertical ones.
+  func underline(of range: Range<Int>, in session: TextEditingSession) -> CGPath {
     let path = CGMutablePath()
-    for rect in selectedRects(of: marked, in: session) {
+    for rect in selectedRects(of: range, in: session) {
       let line = rect.rect
       if session.isVertical {
         path.move(to: CGPoint(x: line.minX, y: line.minY), transform: rect.transform)
@@ -644,7 +667,7 @@ extension SVGUIView {
         path.addLine(to: CGPoint(x: line.maxX, y: line.maxY), transform: rect.transform)
       }
     }
-    session.markLayer.path = path
+    return path
   }
 
   // MARK: - Geometry
