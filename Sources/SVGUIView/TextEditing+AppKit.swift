@@ -30,6 +30,7 @@ extension TextEditingSession {
   /// Draws the caret, the selection and the line under the characters that are converted where they are now.
   func showSelection() {
     guard let view, hasBegun || caretView.superview != nil else { return }
+    view.updateSelectedFont()
     let isActive = view.window?.isKeyWindow == true && view.window?.firstResponder === view
     let caret = view.caret(at: selection.lowerBound, in: self)
     let turned = CGPoint(x: caret.rect.midX, y: caret.rect.midY).applying(caret.transform)
@@ -180,7 +181,7 @@ extension SVGUIView {
   }
 
   /// Commits the characters that the input method composes as they are, which it forgets.
-  private func commitMarkedText() {
+  func commitMarkedText() {
     guard textEditing?.marked != nil else { return }
     inputContext?.discardMarkedText()
     unmarkText()
@@ -280,7 +281,7 @@ extension SVGUIView {
   }
 
   /// The offset of the character that is the closest to a point.
-  private func characterOffset(at point: CGPoint, in session: TextEditingSession) -> Int {
+  func characterOffset(at point: CGPoint, in session: TextEditingSession) -> Int {
     guard let caret = closestOffset(to: point, in: 0..<(session.text.count + 1)) else { return 0 }
     func distance(_ offset: Int) -> CGFloat {
       guard session.text.indices.contains(offset) else { return .infinity }
@@ -298,6 +299,7 @@ extension SVGUIView {
       return
     }
     NSCursor.setHiddenUntilMouseMoves(true)
+    guard !toggleAttribute(with: event) else { return }
     interpretKeyEvents([Self.arrowKeyAlongLines(event, in: session)])
   }
 
@@ -395,7 +397,7 @@ extension SVGUIView {
   // MARK: - Moving the caret
 
   /// Selects the characters between an end that stays and one that moves.
-  private func select(from anchor: Int, to head: Int) {
+  func select(from anchor: Int, to head: Int) {
     guard let session = textEditing else { return }
     changeSelection(to: min(anchor, head)..<max(anchor, head))
     session.ends = (anchor, head)
@@ -583,7 +585,7 @@ extension SVGUIView {
   }
 
   /// The word or the paragraph with its line feed around the character at an offset.
-  private func range(of unit: TextUnit, around offset: Int) -> Range<Int> {
+  func range(of unit: TextUnit, around offset: Int) -> Range<Int> {
     guard let session = textEditing, !session.text.isEmpty else { return 0..<0 }
     let count = session.text.count
     if unit == .word {

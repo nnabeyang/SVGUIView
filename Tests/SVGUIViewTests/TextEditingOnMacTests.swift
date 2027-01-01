@@ -323,5 +323,123 @@ struct TextEditingOnMacTests {
     try click(CGPoint(x: 300, y: 200), in: view)
     #expect(view.textEditing == nil)
   }
+
+  // MARK: - The menus
+
+  /// The titles of the actions that a menu offers for the text.
+  private func offered(_ view: SVGUIView, _ actions: [String]) -> [String] {
+    actions.filter { view.validateMenuItem(NSMenuItem(title: $0, action: NSSelectorFromString($0), keyEquivalent: "")) }
+  }
+
+  @Test("the Edit menu copies, cuts, pastes, deletes and selects all, once for a change")
+  func editActions() async throws {
+    let (view, session) = try await editing("ab😀cd", selecting: 1..<3)
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    session.pasteboard = pasteboard
+    var changes = [String]()
+    view.onTextChange = { changes.append($0.oldText.string) }
+    let actions = ["cut:", "copy:", "paste:", "pasteAsPlainText:", "delete:", "selectAll:"]
+    #expect(offered(view, actions) == ["cut:", "copy:", "delete:", "selectAll:"])
+    view.copy(nil)
+    #expect(pasteboard.string(forType: .string) == "b😀")
+    #expect(offered(view, actions) == actions)
+    view.cut(nil)
+    #expect(view.editedText == "acd" && session.selection == 1..<1)
+    #expect(offered(view, actions) == ["paste:", "pasteAsPlainText:", "selectAll:"])
+    view.paste(nil)
+    #expect(view.editedText == "ab😀cd" && session.selection == 3..<3)
+    view.selectAll(nil)
+    #expect(session.selection == 0..<5)
+    view.delete(nil)
+    #expect(view.editedText == "" && session.selection == 0..<0)
+    #expect(changes == ["ab😀cd", "acd", "ab😀cd"])
+    // Without a selection, they change nothing.
+    view.copy(nil)
+    view.cut(nil)
+    view.delete(nil)
+    #expect(pasteboard.string(forType: .string) == "b😀" && changes.count == 3)
+    // The characters that the input method composes are committed first.
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    view.paste(nil)
+    #expect(view.editedText == "かb😀" && session.marked == nil)
+    #expect(changes.suffix(2) == ["", "か"])
+    view.endTextEditing()
+    #expect(offered(view, actions).isEmpty)
+  }
+
+  @Test("⌘B, ⌘I and ⌘U and the Format menu toggle the attributes only where the view allows it")
+  func attributes() async throws {
+    let (view, session) = try await editing("abc", selecting: 0..<2)
+    func press(_ key: String) throws {
+      view.keyDown(
+        with: try #require(
+          NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)))
+    }
+    let changeFont = #selector(TextEditingSession.changeFont(_:))
+    try press("b")
+    view.underline(nil)
+    #expect(view.textAttributes().isEmpty && view.editedText == "abc")
+    #expect(offered(view, ["underline:"]).isEmpty)
+    #expect(view.supplementalTarget(forAction: changeFont, sender: nil) as? TextEditingSession == nil)
+
+    view.allowsEditingTextAttributes = true
+    for key in ["b", "i", "u"] { try press(key) }
+    #expect(view.textAttributes() == ["font-weight": "bold", "font-style": "italic", "text-decoration": "underline"])
+    let underline = NSMenuItem(title: "", action: NSSelectorFromString("underline:"), keyEquivalent: "")
+    #expect(view.validateMenuItem(underline) && underline.state == .on)
+    for key in ["b", "i", "u"] { try press(key) }
+    #expect(view.textAttributes().isEmpty)
+    #expect(view.validateMenuItem(underline) && underline.state == .off)
+
+    // Bold and Italic of the menu ask the font manager, which asks the first responder to convert its font.
+    #expect(view.supplementalTarget(forAction: changeFont, sender: nil) as? TextEditingSession === session)
+    let manager = NSFontManager.shared
+    let target = manager.target
+    defer { manager.target = target }
+    manager.target = session
+    // At the caret, they change the characters that are typed next.
+    for range in [0..<2, 3..<3] {
+      view.changeSelection(to: range)
+      for (mask, attributes) in [
+        (NSFontTraitMask.boldFontMask, ["font-weight": "bold"]),
+        (.italicFontMask, ["font-weight": "bold", "font-style": "italic"]), (.unboldFontMask, ["font-style": "italic"]),
+        (.unitalicFontMask, [:]),
+      ] {
+        let item = NSMenuItem()
+        item.tag = Int(mask.rawValue)
+        manager.addFontTrait(item)
+        #expect(view.textAttributes() == attributes)
+        let traits = manager.selectedFont.map(manager.traits(of:)) ?? []
+        #expect(traits.contains(.boldFontMask) == (attributes["font-weight"] != nil))
+        #expect(traits.contains(.italicFontMask) == (attributes["font-style"] != nil))
+      }
+    }
+  }
+
+  @Test("a right click selects the word under it outside the selection, and shows the actions of the text")
+  func rightClicks() async throws {
+    let (view, session) = try await editing("foo bar baz", selecting: 0..<5)
+    func actions(at offset: Int) throws -> [String] {
+      let character = view.frame(of: offset..<(offset + 1), in: session)
+      let point = CGPoint(x: character.midX, y: character.midY)
+      let menu = try #require(view.menu(for: try event(.rightMouseDown, at: point, in: view)))
+      #expect(menu.items.allSatisfy { $0.isSeparatorItem || !$0.title.isEmpty })
+      return menu.items.compactMap { $0.action.map(NSStringFromSelector) }
+    }
+    #expect(try actions(at: 1) == ["cut:", "copy:", "paste:"])
+    #expect(session.selection == 0..<5)
+    #expect(try actions(at: 9) == ["cut:", "copy:", "paste:"])
+    #expect(session.selection == 8..<11)
+    view.allowsEditingTextAttributes = true
+    #expect(
+      try actions(at: 1) == ["cut:", "copy:", "paste:", "addFontTrait:", "addFontTrait:", "underline:"])
+    #expect(session.selection == 0..<3)
+    // Outside the text, the menu is the one of the app, and the editing goes on.
+    #expect(view.menu(for: try event(.rightMouseDown, at: CGPoint(x: 300, y: 200), in: view)) == nil)
+    #expect(view.textEditing === session && session.selection == 0..<3)
+  }
 }
 #endif

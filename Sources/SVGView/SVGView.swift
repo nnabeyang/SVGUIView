@@ -131,16 +131,11 @@ public struct SVGView: _PlatformViewRepresentable {
   }
 
   public func updateUIView(_ uiView: SVGUIView, context: Context) {
-    TextEditingEvents.updates += 1
-    defer { TextEditingEvents.updates -= 1 }
     update(uiView, context: context)
   }
 
   public static func dismantleUIView(_ uiView: SVGUIView, coordinator: Coordinator) {
-    TextEditingEvents.updates += 1
-    defer { TextEditingEvents.updates -= 1 }
-    uiView.endTextEditing()
-    coordinator.cancel()
+    dismantle(uiView, coordinator: coordinator)
   }
   #else
   public func makeNSView(context _: Context) -> SVGUIView {
@@ -151,18 +146,25 @@ public struct SVGView: _PlatformViewRepresentable {
     update(nsView, context: context)
   }
 
-  public static func dismantleNSView(_: SVGUIView, coordinator: Coordinator) {
-    coordinator.cancel()
+  public static func dismantleNSView(_ nsView: SVGUIView, coordinator: Coordinator) {
+    dismantle(nsView, coordinator: coordinator)
   }
   #endif
 
+  private static func dismantle(_ view: SVGUIView, coordinator: Coordinator) {
+    TextEditingEvents.updates += 1
+    defer { TextEditingEvents.updates -= 1 }
+    view.endTextEditing()
+    coordinator.cancel()
+  }
+
   private func update(_ view: SVGUIView, context: Context) {
+    TextEditingEvents.updates += 1
+    defer { TextEditingEvents.updates -= 1 }
     view.contentMode = contentMode.asUIView()
     view.configuration = context.environment.svgViewConfiguration
     view.onLinkTap = context.environment.svgLinkTap
-    #if canImport(UIKit)
     context.coordinator.updateTextEditing(of: view, in: context.environment)
-    #endif
     // A document is shown at once, with the configuration.
     context.coordinator.load(content, into: view)
   }
@@ -174,7 +176,6 @@ public struct SVGView: _PlatformViewRepresentable {
     private var content: Content?
     /// The loading in progress, which loading other content cancels.
     private(set) var task: Task<Void, Never>?
-    #if canImport(UIKit)
     /// The actions for the editing of text.
     private let textEditingEvents = TextEditingEvents()
 
@@ -190,7 +191,6 @@ public struct SVGView: _PlatformViewRepresentable {
       // Assigning the same state does nothing.
       uiView.textEditingState = environment.svgTextEditing
     }
-    #endif
 
     /// Starts loading the content, unless it's the content that the coordinator already loads.
     func load(_ content: Content, into uiView: SVGUIView) {
@@ -254,7 +254,6 @@ public struct SVGView: _PlatformViewRepresentable {
   }
 }
 
-#if canImport(UIKit)
 /// Performs the actions of a view for the editing of text, after SwiftUI updated its views.
 ///
 /// The editing can end while SwiftUI updates or removes a view, which commits the characters that the keyboard
@@ -297,7 +296,6 @@ final class TextEditingEvents {
     }
   }
 }
-#endif
 
 extension SwiftUI.ContentMode {
   /// Returns the content mode of an SVGUIView that corresponds to this content mode.
@@ -321,7 +319,6 @@ private struct SVGLinkTapKey: EnvironmentKey {
   static let defaultValue: (@MainActor (SVGUIView.Link) -> Void)? = nil
 }
 
-#if canImport(UIKit)
 private struct SVGTextEditingKey: EnvironmentKey {
   static let defaultValue: SVGTextEditing? = nil
 }
@@ -333,7 +330,6 @@ private struct SVGTextChangeKey: EnvironmentKey {
 private struct SVGTextEditingEndKey: EnvironmentKey {
   static let defaultValue: (@MainActor (SVGDocument.Element) -> Void)? = nil
 }
-#endif
 
 extension View {
   /// Adds an action to perform when a person taps a link in an
@@ -363,7 +359,6 @@ extension View {
     environment(\.svgLinkTap, action)
   }
 
-  #if canImport(UIKit)
   /// Edits text in the ``SVGView/SVGView`` instances in this view with the
   /// state of an editing.
   ///
@@ -439,7 +434,6 @@ extension View {
   public func onSVGTextEditingEnd(_ action: @escaping @MainActor (SVGDocument.Element) -> Void) -> some View {
     environment(\.svgTextEditingEnd, action)
   }
-  #endif
 }
 
 extension EnvironmentValues {
@@ -449,7 +443,6 @@ extension EnvironmentValues {
     set { self[SVGLinkTapKey.self] = newValue }
   }
 
-  #if canImport(UIKit)
   /// The state of the editing of text in the SVG views.
   var svgTextEditing: SVGTextEditing? {
     get { self[SVGTextEditingKey.self] }
@@ -467,7 +460,6 @@ extension EnvironmentValues {
     get { self[SVGTextEditingEndKey.self] }
     set { self[SVGTextEditingEndKey.self] = newValue }
   }
-  #endif
 
   /// The rendering settings for ``SVGView/SVGView`` instances in this
   /// environment.

@@ -286,6 +286,8 @@ final class TextEditingSession: NSObject {
   var goal: (position: CGFloat, head: Int)?
   /// What a person who drags the mouse selects by, and what the click that the drag began with selected, or `nil`.
   var drag: (unit: TextUnit, origin: Range<Int>)?
+  /// The pasteboard of Cut, Copy and Paste. Tests use one of their own.
+  var pasteboard = NSPasteboard.general
   #endif
   /// Where the characters are, which the changes of the text find again.
   private var cachedLayout: (text: [Character], characters: [CharacterGeometry?])??
@@ -1042,6 +1044,9 @@ extension SVGUIView {
       var typing = session.inheritedAttributes(at: range)
       typing[name] = value
       session.typingAttributes = typing
+      #if !canImport(UIKit)
+      updateSelectedFont()
+      #endif
       return
     }
     let old = session.styledText
@@ -1117,17 +1122,45 @@ extension SVGUIView {
   private func toggleTextAttribute(_ name: String, on: String, off: String, isOn valueIsOn: (String) -> Bool) {
     guard let session = textEditing else { return }
     let inherited = session.element.computedStyle.property(name).map(valueIsOn) ?? false
-    func isOn(_ attributes: [String: String]) -> Bool {
-      attributes[name].map(valueIsOn) ?? inherited
-    }
-    let range = session.selection
-    let characters = range.filter { session.text[$0] != "\n" }
-    let allOn =
-      characters.isEmpty
-      ? isOn(session.inheritedAttributes(at: range)) : characters.allSatisfy { isOn(session.attributes[$0]) }
+    let allOn = selection(has: name, valueIsOn)
     // The characters take the value that they inherit where it's the one that they get.
     setTextAttribute(
       name, to: allOn ? (inherited ? off : nil) : (inherited ? nil : on), ofCharactersIn: nil)
+  }
+
+  /// Whether every character of the selection is on with the attributes of its run, or the characters that are typed
+  /// next at the caret are.
+  private func isOnInSelection(_ isOn: ([String: String]) -> Bool) -> Bool {
+    guard let session = textEditing else { return false }
+    let characters = session.selection.filter { session.text[$0] != "\n" }
+    return characters.isEmpty
+      ? isOn(session.inheritedAttributes(at: session.selection))
+      : characters.allSatisfy { isOn(session.attributes[$0]) }
+  }
+
+  /// Whether all of the selection has a value of a property that is on, in its runs or from the text around them.
+  private func selection(has name: String, _ valueIsOn: (String) -> Bool) -> Bool {
+    let inherited = textEditing?.element.computedStyle.property(name).map(valueIsOn) ?? false
+    return isOnInSelection { $0[name].map(valueIsOn) ?? inherited }
+  }
+
+  private static func isBold(_ weight: String) -> Bool {
+    weight == "bold" || weight == "bolder" || (Double(weight) ?? 0) >= 600
+  }
+
+  private static func isItalic(_ style: String) -> Bool {
+    style.hasPrefix("italic") || style.hasPrefix("oblique")
+  }
+
+  /// Whether all of the selection is bold.
+  var isBold: Bool { selection(has: "font-weight", Self.isBold) }
+
+  /// Whether all of the selection is italic.
+  var isItalic: Bool { selection(has: "font-style", Self.isItalic) }
+
+  /// Whether the runs of all of the selection are underlined.
+  var isUnderlined: Bool {
+    isOnInSelection { $0["text-decoration"]?.split(separator: " ").contains("underline") ?? false }
   }
 
   /// Whether a person can change the attributes of the text with the edit menu and the keyboard, which the view or the
@@ -1138,16 +1171,12 @@ extension SVGUIView {
 
   /// Makes the selection bold, or not bold if all of it is.
   func toggleBold() {
-    toggleTextAttribute("font-weight", on: "bold", off: "normal") {
-      $0 == "bold" || $0 == "bolder" || (Double($0) ?? 0) >= 600
-    }
+    toggleTextAttribute("font-weight", on: "bold", off: "normal", isOn: Self.isBold)
   }
 
   /// Makes the selection italic, or not italic if all of it is.
   func toggleItalic() {
-    toggleTextAttribute("font-style", on: "italic", off: "normal") {
-      $0.hasPrefix("italic") || $0.hasPrefix("oblique")
-    }
+    toggleTextAttribute("font-style", on: "italic", off: "normal", isOn: Self.isItalic)
   }
 
   /// Underlines the selection, or removes the underline of its runs if every character of it has one.
@@ -1157,14 +1186,6 @@ extension SVGUIView {
   /// toggle does nothing in such text.
   func toggleUnderline() {
     guard let session = textEditing, !session.element.hasUnderlineInEffect else { return }
-    func isOn(_ attributes: [String: String]) -> Bool {
-      attributes["text-decoration"]?.split(separator: " ").contains("underline") ?? false
-    }
-    let range = session.selection
-    let characters = range.filter { session.text[$0] != "\n" }
-    let allOn =
-      characters.isEmpty
-      ? isOn(session.inheritedAttributes(at: range)) : characters.allSatisfy { isOn(session.attributes[$0]) }
-    setTextAttribute("text-decoration", to: allOn ? nil : "underline", ofCharactersIn: nil)
+    setTextAttribute("text-decoration", to: isUnderlined ? nil : "underline", ofCharactersIn: nil)
   }
 }
