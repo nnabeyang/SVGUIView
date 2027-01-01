@@ -1,6 +1,9 @@
-#if canImport(UIKit)
+import QuartzCore
 import SVGCore
+
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The methods that a view calls while a person types into a `text` element of its document, which an app adopts to
 /// know when the editing begins and ends, and to undo the changes of the text.
@@ -77,54 +80,6 @@ extension SVGUIViewTextEditingDelegate {
   public func svgView(_: SVGUIView, shouldEndTextEditingAt _: CGPoint) -> Bool { true }
 }
 
-/// A position in the text that is edited, as the number of characters before it.
-final class TextEditingPosition: UITextPosition {
-  let offset: Int
-
-  init(_ offset: Int) {
-    self.offset = offset
-  }
-
-  override var description: String { "\(offset)" }
-}
-
-/// A range of the text that is edited.
-final class TextEditingRange: UITextRange {
-  let range: Range<Int>
-
-  init(_ range: Range<Int>) {
-    self.range = range
-  }
-
-  override var start: UITextPosition { TextEditingPosition(range.lowerBound) }
-  override var end: UITextPosition { TextEditingPosition(range.upperBound) }
-  override var isEmpty: Bool { range.isEmpty }
-}
-
-/// The rectangle of a line of the selection.
-final class TextEditingSelectionRect: UITextSelectionRect {
-  private let storedRect: CGRect
-  private let storedContainsStart: Bool
-  private let storedContainsEnd: Bool
-  private let storedIsVertical: Bool
-  private let storedTransform: CGAffineTransform
-
-  init(rect: CGRect, containsStart: Bool, containsEnd: Bool, isVertical: Bool, transform: CGAffineTransform) {
-    storedRect = rect
-    storedContainsStart = containsStart
-    storedContainsEnd = containsEnd
-    storedIsVertical = isVertical
-    storedTransform = transform
-  }
-
-  override var rect: CGRect { storedRect }
-  override var writingDirection: NSWritingDirection { .natural }
-  override var containsStart: Bool { storedContainsStart }
-  override var containsEnd: Bool { storedContainsEnd }
-  override var isVertical: Bool { storedIsVertical }
-  override var transform: CGAffineTransform { storedTransform }
-}
-
 /// A rectangle that a transform turns in the coordinates of the view, as `UITextInput` tells the caret and the
 /// selection of a turned text. UIKit draws the caret with its transform about the origin of the view, while the
 /// loupe is placed by the rectangle alone, so the rectangle is where the turned one is, and the transform turns it
@@ -187,44 +142,13 @@ struct TurnedRect {
   }
 }
 
-/// The view that draws the caret of the text that is edited, which turns its bar by the angle of the text.
-///
-/// The caret of a turned text is an upright rectangle at its center, without a transform. UIKit places this view
-/// there, and also places a copy of it, of the same class, while a person drags the caret with the loupe, so both turn
-/// the bar about their centers. The view finds the angle in the `SVGUIView` that it's in, which is the one of the caret
-/// in a text on a path, and turns again where the caret moves.
-final class TextCursorView: UIStandardTextCursorView {
-  override func didMoveToSuperview() {
-    super.didMoveToSuperview()
-    session?.cursorViews.add(self)
-    setNeedsLayout()
-  }
-
-  /// The editing of the view that the caret is in.
-  private var session: TextEditingSession? {
-    var ancestor = superview
-    while let view = ancestor {
-      if let view = view as? SVGUIView { return view.textEditing }
-      ancestor = view.superview
-    }
-    return nil
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    let angle = session?.caretAngle ?? 0
-    layer.sublayerTransform =
-      angle == 0 ? CATransform3DIdentity : CATransform3DMakeAffineTransform(CGAffineTransform(rotationAngle: angle))
-  }
-}
-
 /// Where a caret stands: the point on the baseline, and the vectors from it to the top and the bottom of the line, in
 /// the user space of the text.
 typealias CaretGeometry = (point: CGPoint, ascent: CGPoint, descent: CGPoint)
 
 /// The `text` element that a person types into, its text, and the selection.
 @MainActor
-final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelectionDisplayInteractionDelegate {
+final class TextEditingSession: NSObject {
   let element: SVGDocument.Element
   weak var view: SVGUIView?
   /// The state of the editing that a SwiftUI app observes, or `nil`.
@@ -246,8 +170,10 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     // The edit menu that the view shows is for the selection that a dragged handle made.
     didSet {
       guard selection != oldValue else { return }
+      #if canImport(UIKit)
       dismissEditMenu()
-      turnCursorViews()
+      #endif
+      turnCaret()
       tellState(.selection)
     }
   }
@@ -259,8 +185,6 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   }
   /// The text and the selection before the marked characters began, which the change that commits them changes from.
   var beforeMarking: (text: SVGStyledText, selection: Range<Int>)?
-  var markedTextStyle: [NSAttributedString.Key: Any]?
-  weak var inputDelegate: (any UITextInputDelegate)?
   /// The characters that were replaced, and the counts of the characters that replaced them, while the view tells the
   /// keyboard that the selection changes, or `nil` while it doesn't.
   var replacementsDuringSelectionChange: [(range: Range<Int>, count: Int)]?
@@ -273,7 +197,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var transform: CGAffineTransform = .identity {
     didSet {
       // The caret turns its bar by the angle of the text.
-      turnCursorViews()
+      turnCaret()
       if transform != oldValue { tellState(.frames) }
     }
   }
@@ -290,15 +214,6 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     return view.angle(at: selection.lowerBound, in: self)
   }
 
-  /// The views that draw the caret: the one of the display interaction, and its copy while a person drags the caret.
-  let cursorViews = NSHashTable<TextCursorView>.weakObjects()
-
-  /// Turns the carets again, where the text, its place or the selection changed. A view that only moves doesn't lay
-  /// itself out.
-  private func turnCursorViews() {
-    for view in cursorViews.allObjects { view.setNeedsLayout() }
-  }
-
   /// Whether the text is on a path, in a `textPath` element, so that each character has an angle of its own.
   var isOnPath: Bool {
     if let cachedIsOnPath { return cachedIsOnPath }
@@ -308,11 +223,17 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   }
 
   private var cachedIsOnPath: Bool?
-  /// Where the caret of a text on a path stands while the text has no rendered character, or `nil` if it wasn't
-  /// found yet.
+  /// Where the caret stands while the text has no rendered character, or `nil` if it wasn't found yet.
   var cachedEmptyCaret: CaretGeometry?
   /// Whether the lines are vertical, which `writing-mode` decides.
   let isVertical: Bool
+  /// The line under the marked characters.
+  let markLayer = CAShapeLayer()
+  #if canImport(UIKit)
+  var markedTextStyle: [NSAttributedString.Key: Any]?
+  weak var inputDelegate: (any UITextInputDelegate)?
+  /// The views that draw the caret: the one of the display interaction, and its copy while a person drags the caret.
+  let cursorViews = NSHashTable<TextCursorView>.weakObjects()
   /// The interaction that shows the caret, the selection, the loupe and the edit menu.
   let interaction = UITextInteraction(for: .editable)
   /// The interaction that draws the caret and the selection, which the text interaction has, or one of the session.
@@ -321,8 +242,6 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var addsDisplay = false
   /// The view that drew the caret of the display interaction before the session, which it draws with again at the end.
   var replacedCursorView: (any UIView & UITextCursorView)?
-  /// The line under the marked characters.
-  let markLayer = CAShapeLayer()
   /// The gesture that drags a handle of the selection where the text interaction doesn't: on a turned text, and from
   /// the knob of a handle that sticks out of the lines.
   let handlePan = UIPanGestureRecognizer()
@@ -349,6 +268,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   /// The identifier of the configuration of the edit menu that the view shows, which tells it from a menu that hides
   /// after the view shows another one.
   var editMenuIdentifier: NSUUID?
+  #endif
   /// Where the characters are, which the changes of the text find again.
   private var cachedLayout: (text: [Character], characters: [CharacterGeometry?])??
 
@@ -454,7 +374,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     cachedLayout = nil
     cachedIsOnPath = nil
     cachedEmptyCaret = nil
-    turnCursorViews()
+    turnCaret()
     tellState(.frames)
   }
 
@@ -465,17 +385,6 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     for (index, character) in text.enumerated() where character == "\n" { starts.append(index + 1) }
     let wraps = StyledTextContent.wrapOffsets(of: element)
     return wraps.isEmpty ? starts : Array(Set(starts + wraps)).sorted()
-  }
-
-  func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
-    guard let view else { return true }
-    // A tap outside the text ends the editing, unless the delegate keeps it, as a tap outside a text view does.
-    guard view.isOutsideEditedText(point, of: self) else { return true }
-    if view.textEditingDelegate?.svgView(view, shouldEndTextEditingAt: point) ?? true {
-      view.endTextEditing()
-      return false
-    }
-    return true
   }
 }
 
@@ -546,68 +455,11 @@ extension SVGUIView {
     // The editing can have ended while the transform was found.
     guard textEditing === session else { return false }
     session.takeTransform(transform, of: request)
-    session.interaction.textInput = self
-    session.interaction.delegate = session
-    addInteraction(session.interaction)
-    // The loupe is the gesture of the interaction that a person holds, which is a long press.
-    for gesture in session.interaction.gesturesForFailureRequirements where gesture is UILongPressGestureRecognizer {
-      gesture.addTarget(session, action: #selector(TextEditingSession.pressCaret(_:)))
-    }
-    session.handlePan.addTarget(session, action: #selector(TextEditingSession.dragHandle(_:)))
-    session.handlePan.delegate = session
-    addGestureRecognizer(session.handlePan)
-    addInteraction(session.editMenu)
-    // The caret and the selection are drawn by the display interaction, which a custom text view activates when it
-    // becomes the first responder, as Apple's "Adopting system selection UI in custom text views" describes.
-    if let display = interactions.lazy.compactMap({ $0 as? UITextSelectionDisplayInteraction }).first {
-      session.display = display
-    } else {
-      let display = UITextSelectionDisplayInteraction(textInput: self, delegate: session)
-      addInteraction(display)
-      session.display = display
-      session.addsDisplay = true
-    }
-    layer.addSublayer(session.markLayer)
-    updateMarkColor(of: session)
-    if let display = session.display {
-      session.replacedCursorView = display.cursorView
-      display.cursorView = TextCursorView(frame: .zero)
-    }
-    becomeFirstResponder()
-    session.display?.isActivated = true
-    session.display?.setNeedsSelectionUpdate()
-    // The interaction shows the caret where the selection is, once the keyboard is connected to the view, which
-    // gives the view its input delegate after it becomes the first responder.
-    Task { @MainActor [weak self] in
-      await Task.yield()
-      guard let self, textEditing === session else { return }
-      session.inputDelegate?.selectionWillChange(self)
-      session.inputDelegate?.selectionDidChange(self)
-    }
-    Task { @MainActor [weak self] in
-      await Task.yield()
-      self?.prepareSpellChecker()
-    }
+    beginInput(of: session)
     session.hasBegun = true
     session.state?.sessionDidBegin(session)
     textEditingDelegate?.svgViewDidBeginTextEditing(self, element: element)
     return true
-  }
-
-  /// The languages that `UITextChecker` guessed words in, in the process, which it's ready for.
-  private static var spellCheckerLanguages: Set<String> = []
-
-  /// Asks `UITextChecker` for the words that can replace a word, in each language that Replace… of the edit menu
-  /// guesses words in, so that it readies itself before the edit menu asks, as a text view checks the spelling while a
-  /// person types.
-  ///
-  /// `UITextChecker` readies itself for a language the first time that it's asked in a process, and guesses no words
-  /// until it's ready, which takes a moment on a slow device.
-  private func prepareSpellChecker() {
-    for language in checkedLanguages where !Self.spellCheckerLanguages.contains(language) {
-      let guesses = UITextChecker().guesses(forWordRange: NSRange(location: 0, length: 3), in: "teh", language: language)
-      if guesses != nil { Self.spellCheckerLanguages.insert(language) }
-    }
   }
 
   /// Places the caret, the selection and the line under the marked characters again after an app changes the document
@@ -634,7 +486,7 @@ extension SVGUIView {
       guard session.needsPlacing else { return }
       session.needsPlacing = false
       updateMarkLayer(of: session)
-      session.display?.setNeedsSelectionUpdate()
+      session.showSelection()
       if session.marked != nil {
         reactivateDisplay(of: session)
       }
@@ -656,7 +508,7 @@ extension SVGUIView {
       // it hears that the selection changed.
       session.takeTransform(transform, of: request)
       updateMarkLayer(of: session)
-      session.display?.setNeedsSelectionUpdate()
+      session.showSelection()
     }
   }
 
@@ -670,23 +522,12 @@ extension SVGUIView {
       guard textEditing === session else { return }
     }
     textEditing = nil
-    session.display?.isActivated = false
-    if let display = session.display, let cursorView = session.replacedCursorView {
-      display.cursorView = cursorView
-    }
-    if session.addsDisplay, let display = session.display {
-      removeInteraction(display)
-    }
-    removeInteraction(session.interaction)
-    removeGestureRecognizer(session.handlePan)
-    session.handleLoupe?.invalidate()
-    session.dismissEditMenu()
-    removeInteraction(session.editMenu)
+    endInput(of: session)
     session.markLayer.removeFromSuperlayer()
     // The state changes before the keyboard hides. Hiding it lays out the SwiftUI views around, and on iOS 18 a view that
     // reads the state then can miss a change that comes right after, and keep showing the editing.
     session.state?.sessionDidEnd(session)
-    resignFirstResponder()
+    stopTakingKeys()
     textEditingDelegate?.svgViewDidEndTextEditing(self, element: session.element)
     if session.hasBegun { onTextEditingEnd?(session.element) }
   }
@@ -704,9 +545,9 @@ extension SVGUIView {
       session.isOnPath
       ? path(of: characterCells(in: 0..<session.text.count, of: session)).contains(point)
       : editedTextArea(of: session).contains(point)
-    guard !isInText, selectionHandle(at: point) == nil else { return false }
+    guard !isInText, !isOnSelectionHandle(point) else { return false }
     guard session.selection.isEmpty else { return true }
-    let reach = Self.selectionHandleReach
+    let reach = Self.caretReach
     return caret(at: session.selection.lowerBound, in: session).squaredDistance(to: point) > reach * reach
   }
 
@@ -714,9 +555,7 @@ extension SVGUIView {
   /// the view. It's the bounds of the caret and the lines for a text that isn't turned.
   func editedTextArea(of session: TextEditingSession) -> TurnedRect {
     var corners = caret(at: session.selection.lowerBound, in: session).corners
-    for rect in selectionRects(for: TextEditingRange(0..<session.text.count)) {
-      corners += TurnedRect(rect: rect.rect, transform: rect.transform).corners
-    }
+    for rect in selectedRects(of: 0..<session.text.count, in: session) { corners += rect.corners }
     return TurnedRect(around: corners, angle: session.angle)
   }
 
@@ -726,7 +565,7 @@ extension SVGUIView {
     let frame =
       range.isEmpty
       ? .null
-      : selectionRects(for: TextEditingRange(range)).reduce(CGRect.null) {
+      : selectedRects(of: range, in: session).reduce(CGRect.null) {
         $0.union($1.rect.applying($1.transform))
       }
     guard frame.isNull else { return frame }
@@ -737,18 +576,18 @@ extension SVGUIView {
   // MARK: - Changing the text
 
   /// Replaces characters of the text, and puts the selection and the marked characters where they're given.
-  private func replace(
+  func replace(
     _ range: Range<Int>, with characters: [Character], selection: Range<Int>, marked: Range<Int>?,
     notifies: Bool = false
   ) {
     guard let session = textEditing else { return }
     let range = range.clamped(to: 0..<session.text.count)
     session.replacementsDuringSelectionChange?.append((range, characters.count))
-    if notifies { session.inputDelegate?.textWillChange(self) }
+    if notifies { session.textWillChange() }
     // The interaction moves the caret with the selection. The selection doesn't change while the keyboard composes
     // characters, which it marks.
     let movesSelection = session.marked == nil && marked == nil
-    if movesSelection { session.inputDelegate?.selectionWillChange(self) }
+    if movesSelection { session.selectionWillChange() }
     let wasMarked = session.marked != nil
     // The text and the selection before the change that the delegate hears of, which are the ones before the marked
     // characters began.
@@ -765,12 +604,12 @@ extension SVGUIView {
     session.invalidateLayout()
     session.tellState(.text)
     updateMarkLayer(of: session)
-    if movesSelection { session.inputDelegate?.selectionDidChange(self) }
-    session.display?.setNeedsSelectionUpdate()
+    if movesSelection { session.selectionDidChange() }
+    session.showSelection()
     if wasMarked || isMarked {
       reactivateDisplay(of: session)
     }
-    if notifies { session.inputDelegate?.textDidChange(self) }
+    if notifies { session.textDidChange() }
     // The delegate can change the document or end the editing, so it's called once, after everything else. The marked
     // characters change the text once, when they're committed.
     if !isMarked, session.styledText != old.text {
@@ -786,38 +625,8 @@ extension SVGUIView {
     onTextChange?(SVGTextChange(element: element, oldText: old, oldSelection: selection))
   }
 
-  /// Activates the display of the selection again, after the marked characters or where they are change.
-  ///
-  /// When the keyboard begins or ends marking characters, UIKit deactivates the selection display of a view whose text
-  /// interaction the view adds itself, right after it sets or commits them, which hides the caret until the editing
-  /// ends. The display also keeps the selection that it had when the keyboard began marking, since the keyboard isn't
-  /// told that the selection changes while it marks. Activating the display again reads the selection again.
-  private func reactivateDisplay(of session: TextEditingSession) {
-    Task { @MainActor [weak self] in
-      guard let self, textEditing === session, let display = session.display else { return }
-      display.isActivated = false
-      display.isActivated = true
-      display.setNeedsSelectionUpdate()
-    }
-  }
-
-  /// Colors the line under the marked characters with the tint of the view in its appearance, as a text view does.
-  func updateMarkColor(of session: TextEditingSession) {
-    session.markLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
-  }
-
   /// Whether a person types into a text of the document.
   var isEditingText: Bool { textEditing != nil }
-
-  /// The view takes the input of the keyboard while it edits text.
-  override public var canBecomeFirstResponder: Bool {
-    textEditing != nil
-  }
-
-  override public func tintColorDidChange() {
-    super.tintColorDidChange()
-    textEditing.map(updateMarkColor(of:))
-  }
 
   func updateMarkLayer(of session: TextEditingSession) {
     guard let marked = session.marked, !marked.isEmpty else {
@@ -825,7 +634,7 @@ extension SVGUIView {
       return
     }
     let path = CGMutablePath()
-    for rect in selectionRects(for: TextEditingRange(marked)) {
+    for rect in selectedRects(of: marked, in: session) {
       let line = rect.rect
       if session.isVertical {
         path.move(to: CGPoint(x: line.minX, y: line.minY), transform: rect.transform)
@@ -867,23 +676,30 @@ extension SVGUIView {
     // An empty line is a line after the nearest line with a character, or the position of the text.
     let lineStarts = session.lineStarts
     let line = lineStarts.lastIndex(where: { $0 <= offset }) ?? 0
-    let lineHeight = 1.2 * fontSize
+    let isRightToLeft = session.isVertical && session.element.computedStyle.property("writing-mode") == "vertical-rl"
+    func moved(_ point: CGPoint, byLines lines: Int) -> CGPoint {
+      let distance = 1.2 * fontSize * CGFloat(lines)
+      return session.isVertical
+        ? CGPoint(x: point.x + (isRightToLeft ? -distance : distance), y: point.y)
+        : CGPoint(x: point.x, y: point.y + distance)
+    }
     for (other, lineStart) in lineStarts.enumerated() where lineStart < text.count && text[lineStart] != "\n" {
       guard characters.indices.contains(rendered(lineStart)), let character = characters[rendered(lineStart)] else {
         continue
       }
-      let lines = CGFloat(line - other)
-      let isLeft = (session.element.computedStyle.property("writing-mode") ?? "") == "vertical-rl"
-      let shift =
-        session.isVertical ? CGPoint(x: (isLeft ? -1 : 1) * lines * lineHeight, y: 0) : CGPoint(x: 0, y: lines * lineHeight)
-      return (
-        CGPoint(x: character.start.x + shift.x, y: character.start.y + shift.y), character.ascent, character.descent
-      )
+      return (moved(character.start, byLines: line - other), character.ascent, character.descent)
     }
-    let x = Self.number(session.element.attribute("x")) ?? 0
-    let y = Self.number(session.element.attribute("y")) ?? 0
-    let shift = session.isVertical ? CGPoint(x: -CGFloat(line) * lineHeight, y: 0) : CGPoint(x: 0, y: CGFloat(line) * lineHeight)
-    return (CGPoint(x: x + shift.x, y: y + shift.y), defaultAscent, defaultDescent)
+    let first: CaretGeometry
+    if let caret = session.cachedEmptyCaret {
+      first = caret
+    } else {
+      // A text that isn't rendered has a caret of the size of its font at its position.
+      let position = CGPoint(
+        x: Self.number(session.element.attribute("x")) ?? 0, y: Self.number(session.element.attribute("y")) ?? 0)
+      first = emptyCaret(of: session.element) ?? (position, defaultAscent, defaultDescent)
+      session.cachedEmptyCaret = first
+    }
+    return (moved(first.point, byLines: line), first.ascent, first.descent)
   }
 
   /// Where a caret of a text on a path stands: at the start of the character after it, or where that isn't on the path,
@@ -906,15 +722,16 @@ extension SVGUIView {
     return caret
   }
 
-  /// Where the caret of a text on a path stands while the text is empty, or `nil` if its `textPath` has no path: where
-  /// a character typed into it goes, which is measured in a scratch copy of the document. If that isn't on the path,
-  /// the caret stands at the start of the path, or as close to it as a character is on the path.
+  /// Where the caret of a text stands while the text is empty, or `nil` if the text isn't rendered or its `textPath` has
+  /// no path: where a character typed into it goes, which is measured in a scratch copy of the document. If that isn't
+  /// on the path, the caret stands at the start of the path, or as close to it as a character is on the path.
   private func emptyCaret(of element: SVGDocument.Element) -> CaretGeometry? {
-    guard let textPath = StyledTextContent.textPath(of: element) else { return nil }
-    let style = textPath.computedStyle
+    let textPath = StyledTextContent.textPath(of: element)
+    let container = textPath ?? element
+    let style = container.computedStyle
     let isRightToLeft = style.property("direction") == "rtl"
-    for startOffset in [nil, "0", "50%", "100%"] {
-      let scratch = SVGDocument.Element(document: element.document.scratchCopy(), id: textPath.id)
+    for startOffset in textPath == nil ? [nil] : [nil, "0", "50%", "100%"] {
+      let scratch = SVGDocument.Element(document: element.document.scratchCopy(), id: container.id)
       scratch.textContent = "l"
       if let startOffset { scratch.setAttribute("startOffset", to: startOffset) }
       guard let measured = characterGeometry(of: element.id, writtenIn: scratch.document), !measured.text.isEmpty else {
@@ -930,7 +747,7 @@ extension SVGUIView {
         }
       return (point, character.ascent, character.descent)
     }
-    return (.zero, CGPoint(x: 0, y: -1), .zero)
+    return textPath == nil ? nil : (.zero, CGPoint(x: 0, y: -1), .zero)
   }
 
   /// The angle of the caret at an offset of a text on a path, in the coordinates of the view, which is the one of the
@@ -1008,21 +825,19 @@ extension SVGUIView {
   }
 }
 
-// MARK: - UITextInput
+// MARK: - Input
 
-extension SVGUIView: UITextInput {
-  public var hasText: Bool {
-    !(textEditing?.text.isEmpty ?? true)
-  }
-
-  public func insertText(_ text: String) {
+extension SVGUIView {
+  /// Puts text that a person types in place of a range, or of the marked characters or the selection, and the caret after
+  /// it.
+  func type(_ text: String, in range: Range<Int>? = nil) {
     guard let session = textEditing else { return }
     // Text on a path is one line, so Return only commits the characters that the keyboard composes.
     if session.isOnPath, !text.isEmpty, text.allSatisfy(\.isNewline) {
       unmarkText()
       return
     }
-    let range = session.marked ?? session.selection
+    let range = range ?? session.marked ?? session.selection
     let characters = characters(of: text, in: session)
     let caret = range.lowerBound + characters.count
     replace(range, with: characters, selection: caret..<caret, marked: nil)
@@ -1030,168 +845,17 @@ extension SVGUIView: UITextInput {
 
   /// The characters of text that is put into the text that is edited, with a space in place of each line break in a text
   /// on a path.
-  private func characters(of text: String, in session: TextEditingSession) -> [Character] {
+  func characters(of text: String, in session: TextEditingSession) -> [Character] {
     session.isOnPath ? StyledTextContent.onOneLine(text) : Array(text)
   }
 
-  public func deleteBackward() {
-    guard let session = textEditing else { return }
-    var range = session.marked ?? session.selection
-    if range.isEmpty {
-      guard range.lowerBound > 0 else { return }
-      range = (range.lowerBound - 1)..<range.lowerBound
-    }
-    replace(range, with: [], selection: range.lowerBound..<range.lowerBound, marked: nil)
-  }
-
-  public func text(in range: UITextRange) -> String? {
-    guard let session = textEditing, let range = range as? TextEditingRange else { return nil }
-    return String(session.text[range.range.clamped(to: 0..<session.text.count)])
-  }
-
-  /// The menu of the text interaction, which offers Replace… with the words that can replace a selected word, as a
-  /// text view does.
+  /// Puts characters that the keyboard composes in place of a range, or of the marked characters or the selection, and
+  /// marks them.
   ///
-  /// UIKit suggests a Replace… command whose action a text view performs, but that action isn't API. The view offers
-  /// a menu of its own in its place, with the words that `UITextChecker` guesses for the word in the language of the
-  /// keyboard, and with the title of the command that UIKit suggests, which UIKit translates. The view offers no
-  /// menu, as a text view does, where the selection isn't a word or where no word can replace it, such as in Japanese.
-  public func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-    guard let session = textEditing, let range = (textRange as? TextEditingRange)?.range else { return nil }
-    let words = replacements(for: range)
-    guard !words.isEmpty else { return nil }
-    let original = String(session.text[range])
-    var offersReplace = false
-    let actions = suggestedActions.map { element -> UIMenuElement in
-      guard let menu = element as? UIMenu, menu.identifier == .replace,
-        let title = menu.children.first(where: { $0 is UICommand })?.title
-      else { return element }
-      offersReplace = true
-      let replace = UIMenu(
-        title: title,
-        children: words.map { word in
-          UIAction(title: word) { [weak self] _ in self?.replaceWord(original, in: range, with: word) }
-        })
-      return menu.replacingChildren([replace] + menu.children)
-    }
-    return offersReplace ? UIMenu(children: actions) : nil
-  }
-
-  /// The words that can replace the characters in a range of the text, which Replace… of the edit menu offers: up to
-  /// three words that `UITextChecker` guesses for the characters where they're a word, as a text view offers, in the
-  /// first language of the keyboard and of the person that it guesses words in.
-  func replacements(for range: Range<Int>) -> [String] {
-    guard let session = textEditing, !range.isEmpty, range.upperBound <= session.text.count,
-      let word = tokenizer.rangeEnclosingPosition(
-        TextEditingPosition(range.lowerBound), with: .word, inDirection: .storage(.forward)) as? TextEditingRange,
-      word.range == range
-    else { return [] }
-    let text = String(session.text)
-    let wordRange = NSRange(
-      location: String(session.text[..<range.lowerBound]).utf16.count, length: String(session.text[range]).utf16.count)
-    let checker = UITextChecker()
-    for language in checkedLanguages {
-      let guesses = checker.guesses(forWordRange: wordRange, in: text, language: language) ?? []
-      if !guesses.isEmpty { return Array(guesses.prefix(3)) }
-    }
-    return []
-  }
-
-  /// The languages that `UITextChecker` knows, such as `en_US`, of the keyboard and of the person, in that order.
-  private var checkedLanguages: [String] {
-    let available = UITextChecker.availableLanguages
-    var preferred = spellingLanguages()
-    if preferred.isEmpty {
-      preferred = [textInputMode?.primaryLanguage].compactMap { $0 } + Locale.preferredLanguages
-    }
-    var languages: [String] = []
-    for identifier in preferred {
-      let identifier = identifier.replacingOccurrences(of: "-", with: "_")
-      let language = identifier.prefix { $0 != "_" }
-      let match =
-        available.contains(identifier)
-        ? identifier : available.first { $0 == language || $0.hasPrefix("\(language)_") }
-      if let match, !languages.contains(match) { languages.append(match) }
-    }
-    return languages
-  }
-
-  /// Replaces the word in a range with another word, which a person chose under Replace…, and puts the caret after
-  /// it, as a text view does. Nothing changes if the text changed after the edit menu offered the word.
-  private func replaceWord(_ original: String, in range: Range<Int>, with word: String) {
-    guard let session = textEditing, range.upperBound <= session.text.count,
-      String(session.text[range]) == original
-    else { return }
-    let characters = Array(word)
-    let caret = range.lowerBound + characters.count
-    replace(range, with: characters, selection: caret..<caret, marked: nil, notifies: true)
-  }
-
-  public func replace(_ range: UITextRange, withText text: String) {
-    guard let session = textEditing, let range = range as? TextEditingRange else { return }
-    let characters = characters(of: text, in: session)
-    let caret = range.range.lowerBound + characters.count
-    replace(range.range, with: characters, selection: caret..<caret, marked: nil)
-  }
-
-  public var selectedTextRange: UITextRange? {
-    get { textEditing.map { TextEditingRange($0.selection) } }
-    set {
-      guard let session = textEditing, let range = newValue as? TextEditingRange else { return }
-      var selection = range.range
-      // While the keyboard marks characters, it sets the selection in them itself, and isn't told.
-      guard selection.clamped(to: 0..<session.text.count) != session.selection, session.marked == nil else {
-        session.selection = selection.clamped(to: 0..<session.text.count)
-        session.typingAttributes = nil
-        session.display?.setNeedsSelectionUpdate()
-        return
-      }
-      // The keyboard is told that the selection changes, as a text view tells it when a person selects text, so that
-      // it settles what it offers for the selection before, such as an autocorrection of the word at the caret.
-      // Otherwise it applies a pending autocorrection later, such as when the person touches a button, to the new
-      // selection. The keyboard replaces the characters while it's told, before the new selection, so the selection
-      // moves with the characters that it replaces.
-      let records = session.replacementsDuringSelectionChange == nil
-      if records { session.replacementsDuringSelectionChange = [] }
-      session.inputDelegate?.selectionWillChange(self)
-      for replacement in session.replacementsDuringSelectionChange ?? [] {
-        func moved(_ offset: Int) -> Int {
-          Self.offset(offset, after: replacement.range, replacedWith: replacement.count)
-        }
-        selection = moved(selection.lowerBound)..<moved(selection.upperBound)
-      }
-      if records { session.replacementsDuringSelectionChange = nil }
-      // The keyboard can end the editing while it's told.
-      guard textEditing === session else { return }
-      session.selection = selection.clamped(to: 0..<session.text.count)
-      session.typingAttributes = nil
-      session.inputDelegate?.selectionDidChange(self)
-      session.display?.setNeedsSelectionUpdate()
-    }
-  }
-
-  /// Where a position of the text is after a range of characters was replaced with a number of characters: a position
-  /// before them stays, one after them moves with the change of the count, and one in them goes to the end of the new
-  /// characters.
-  static func offset(_ offset: Int, after range: Range<Int>, replacedWith count: Int) -> Int {
-    if offset <= range.lowerBound { return offset }
-    if offset >= range.upperBound { return offset + count - range.count }
-    return range.lowerBound + count
-  }
-
-  public var markedTextRange: UITextRange? {
-    textEditing?.marked.map { TextEditingRange($0) }
-  }
-
-  public var markedTextStyle: [NSAttributedString.Key: Any]? {
-    get { textEditing?.markedTextStyle }
-    set { textEditing?.markedTextStyle = newValue }
-  }
-
-  public func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+  /// - Parameter selectedRange: The selection in them, in UTF-16 code units.
+  func mark(_ marked: String, selecting selectedRange: NSRange, in range: Range<Int>? = nil) {
     guard let session = textEditing else { return }
-    let range = session.marked ?? session.selection
-    let marked = markedText ?? ""
+    let range = range ?? session.marked ?? session.selection
     let characters = characters(of: marked, in: session)
     // The selected range is in UTF-16 code units of the marked text.
     func characterOffset(_ utf16Offset: Int) -> Int {
@@ -1211,100 +875,60 @@ extension SVGUIView: UITextInput {
     replace(marked, with: characters, selection: session.selection, marked: nil)
   }
 
-  public var beginningOfDocument: UITextPosition {
-    TextEditingPosition(0)
-  }
-
-  public var endOfDocument: UITextPosition {
-    TextEditingPosition(textEditing?.text.count ?? 0)
-  }
-
-  public func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
-    guard let from = fromPosition as? TextEditingPosition, let to = toPosition as? TextEditingPosition else {
-      return nil
+  /// Changes the selection, as a person or an app does.
+  func changeSelection(to range: Range<Int>) {
+    guard let session = textEditing else { return }
+    var selection = range
+    // While the keyboard marks characters, it sets the selection in them itself, and isn't told.
+    guard selection.clamped(to: 0..<session.text.count) != session.selection, session.marked == nil else {
+      session.selection = selection.clamped(to: 0..<session.text.count)
+      session.typingAttributes = nil
+      session.showSelection()
+      return
     }
-    return TextEditingRange(min(from.offset, to.offset)..<max(from.offset, to.offset))
-  }
-
-  public func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-    guard let position = position as? TextEditingPosition, let count = textEditing?.text.count else { return nil }
-    let moved = position.offset + offset
-    return (0...count).contains(moved) ? TextEditingPosition(moved) : nil
-  }
-
-  public func position(
-    from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int
-  ) -> UITextPosition? {
-    guard let session = textEditing, let position = position as? TextEditingPosition else { return nil }
-    switch direction {
-    case .left: return self.position(from: position, offset: -offset)
-    case .right: return self.position(from: position, offset: offset)
-    case .up, .down:
-      // The position in the line before or after, at the same column, or at the end of a shorter line.
-      let text = session.text
-      let lineStarts = session.lineStarts
-      guard let line = lineStarts.lastIndex(where: { $0 <= position.offset }) else { return nil }
-      let column = position.offset - lineStarts[line]
-      let target = line + (direction == .down ? offset : -offset)
-      guard lineStarts.indices.contains(target) else { return nil }
-      let end = target + 1 < lineStarts.count ? lineStarts[target + 1] - 1 : text.count
-      return TextEditingPosition(min(lineStarts[target] + column, end))
-    @unknown default:
-      return nil
+    // The keyboard is told that the selection changes, as a text view tells it when a person selects text, so that
+    // it settles what it offers for the selection before, such as an autocorrection of the word at the caret.
+    // Otherwise it applies a pending autocorrection later, such as when the person touches a button, to the new
+    // selection. The keyboard replaces the characters while it's told, before the new selection, so the selection
+    // moves with the characters that it replaces.
+    let records = session.replacementsDuringSelectionChange == nil
+    if records { session.replacementsDuringSelectionChange = [] }
+    session.selectionWillChange()
+    for replacement in session.replacementsDuringSelectionChange ?? [] {
+      func moved(_ offset: Int) -> Int {
+        Self.offset(offset, after: replacement.range, replacedWith: replacement.count)
+      }
+      selection = moved(selection.lowerBound)..<moved(selection.upperBound)
     }
+    if records { session.replacementsDuringSelectionChange = nil }
+    // The keyboard can end the editing while it's told.
+    guard textEditing === session else { return }
+    session.selection = selection.clamped(to: 0..<session.text.count)
+    session.typingAttributes = nil
+    session.selectionDidChange()
+    session.showSelection()
   }
 
-  public func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
-    guard let position = position as? TextEditingPosition, let other = other as? TextEditingPosition else {
-      return .orderedSame
-    }
-    return position.offset < other.offset
-      ? .orderedAscending : position.offset > other.offset ? .orderedDescending : .orderedSame
+  /// Where a position of the text is after a range of characters was replaced with a number of characters: a position
+  /// before them stays, one after them moves with the change of the count, and one in them goes to the end of the new
+  /// characters.
+  static func offset(_ offset: Int, after range: Range<Int>, replacedWith count: Int) -> Int {
+    if offset <= range.lowerBound { return offset }
+    if offset >= range.upperBound { return offset + count - range.count }
+    return range.lowerBound + count
   }
 
-  public func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
-    guard let from = from as? TextEditingPosition, let to = toPosition as? TextEditingPosition else { return 0 }
-    return to.offset - from.offset
-  }
-
-  public var inputDelegate: (any UITextInputDelegate)? {
-    get { textEditing?.inputDelegate }
-    set { textEditing?.inputDelegate = newValue }
-  }
-
-  public var tokenizer: any UITextInputTokenizer {
-    UITextInputStringTokenizer(textInput: self)
-  }
-
-  public func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
-    guard let range = range as? TextEditingRange else { return nil }
-    switch direction {
-    case .left, .up: return TextEditingPosition(range.range.lowerBound)
-    default: return TextEditingPosition(range.range.upperBound)
-    }
-  }
-
-  public func characterRange(
-    byExtending position: UITextPosition, in direction: UITextLayoutDirection
-  ) -> UITextRange? {
-    guard let position = position as? TextEditingPosition, let count = textEditing?.text.count else { return nil }
-    switch direction {
-    case .left, .up: return TextEditingRange(max(position.offset - 1, 0)..<position.offset)
-    default: return TextEditingRange(position.offset..<min(position.offset + 1, count))
-    }
-  }
-
-  public func baseWritingDirection(
-    for _: UITextPosition, in _: UITextStorageDirection
-  ) -> NSWritingDirection {
-    .natural
-  }
-
-  public func setBaseWritingDirection(_: NSWritingDirection, for _: UITextRange) {}
-
-  public func firstRect(for range: UITextRange) -> CGRect {
-    guard let range = range as? TextEditingRange else { return .null }
-    return selectionRects(for: range).first?.rect ?? caretRect(for: range.start)
+  /// The offset in the line a number of lines after the one of an offset, or before it, at the same column, or at the end
+  /// of a shorter line, or `nil` if there's no such line.
+  func offset(from offset: Int, movedByLines count: Int, in session: TextEditingSession) -> Int? {
+    let text = session.text
+    let lineStarts = session.lineStarts
+    guard let line = lineStarts.lastIndex(where: { $0 <= offset }) else { return nil }
+    let column = offset - lineStarts[line]
+    let target = line + count
+    guard lineStarts.indices.contains(target) else { return nil }
+    let end = target + 1 < lineStarts.count ? lineStarts[target + 1] - 1 : text.count
+    return min(lineStarts[target] + column, end)
   }
 
   /// The caret at an offset of the text: a thin bar across the line, which the angle of the text turns, or the one of
@@ -1323,25 +947,11 @@ extension SVGUIView: UITextInput {
       transform: line.transform)
   }
 
-  public func caretRect(for position: UITextPosition) -> CGRect {
-    guard let session = textEditing, let position = position as? TextEditingPosition else { return .null }
-    return caret(at: position.offset, in: session).rect
-  }
-
-  /// The transform of the caret, which is always the identity: the caret of a turned text is an upright rectangle at
-  /// its center, as ``caretRect(for:)`` gives it, and the view that draws the caret turns its bar by the angle of the
-  /// text. UIKit draws the caret that a person drags, with the loupe, with a copy of that view that doesn't get the
-  /// transform of the caret, so the view turns the bar instead, as it does for both.
-  public func caretTransform(for position: UITextPosition) -> CGAffineTransform {
-    .identity
-  }
-
-  public func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
-    guard let session = textEditing, let range = range as? TextEditingRange,
-      let characters = session.layout?.characters
-    else { return [] }
+  /// The rectangles of a range of the text, one for each line.
+  func selectedRects(of range: Range<Int>, in session: TextEditingSession) -> [TurnedRect] {
+    guard let characters = session.layout?.characters else { return [] }
     if session.isOnPath {
-      return selectionRects(of: selectionRects(onPath: range.range, of: session), in: session)
+      return selectedRects(onPath: range, of: session)
     }
     let text = session.text
     let angle = session.angle
@@ -1356,18 +966,18 @@ extension SVGUIView: UITextInput {
         if character == "\n" { continue }
       }
       defer { rendered += 1 }
-      guard range.range.contains(offset), characters.indices.contains(rendered),
+      guard range.contains(offset), characters.indices.contains(rendered),
         let geometry = characters[rendered]
       else { continue }
       line = (line ?? []) + geometry.textCorners.map { $0.applying(session.transform) }
     }
     if let current = line { rects.append(TurnedRect(around: current, angle: angle)) }
-    return selectionRects(of: rects, in: session)
+    return rects
   }
 
   /// The rectangles of a range of a text on a path, one for each character, or for characters next to each other where
   /// the path is straight.
-  private func selectionRects(onPath range: Range<Int>, of session: TextEditingSession) -> [TurnedRect] {
+  private func selectedRects(onPath range: Range<Int>, of session: TextEditingSession) -> [TurnedRect] {
     var pieces = [(corners: [CGPoint], angle: CGFloat, end: CGPoint)]()
     for cell in characterCells(in: range, of: session) {
       if let last = pieces.last, abs(last.angle - cell.angle) < 1e-4, Self.isClose(last.end, cell.start) {
@@ -1380,27 +990,8 @@ extension SVGUIView: UITextInput {
     return pieces.map { TurnedRect(around: $0.corners, angle: $0.angle) }
   }
 
-  /// The rectangles as UIKit takes them, where the first one has the start of the range, and the last one its end.
-  private func selectionRects(of rects: [TurnedRect], in session: TextEditingSession) -> [UITextSelectionRect] {
-    rects.enumerated().map { index, rect in
-      TextEditingSelectionRect(
-        rect: rect.rect, containsStart: index == 0, containsEnd: index == rects.count - 1,
-        isVertical: session.isVertical, transform: rect.transform)
-    }
-  }
-
-  public func closestPosition(to point: CGPoint) -> UITextPosition? {
-    guard let session = textEditing else { return nil }
-    return closestPosition(to: point, in: 0..<(session.text.count + 1))
-  }
-
-  public func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
-    guard let range = range as? TextEditingRange else { return nil }
-    return closestPosition(to: point, in: range.range.lowerBound..<(range.range.upperBound + 1))
-  }
-
   /// The offset whose caret is the closest to a point, among the offsets.
-  private func closestPosition(to point: CGPoint, in offsets: Range<Int>) -> UITextPosition? {
+  func closestOffset(to point: CGPoint, in offsets: Range<Int>) -> Int? {
     guard let session = textEditing else { return nil }
     var closest: (offset: Int, distance: CGFloat)?
     for offset in offsets {
@@ -1409,15 +1000,7 @@ extension SVGUIView: UITextInput {
         closest = (offset, distance)
       }
     }
-    return closest.map { TextEditingPosition($0.offset) }
-  }
-
-  public func characterRange(at point: CGPoint) -> UITextRange? {
-    guard let session = textEditing, let position = closestPosition(to: point) as? TextEditingPosition else {
-      return nil
-    }
-    let start = min(position.offset, max(session.text.count - 1, 0))
-    return TextEditingRange(start..<min(start + 1, session.text.count))
+    return closest?.offset
   }
 
   // MARK: - Attributes of runs
@@ -1427,26 +1010,11 @@ extension SVGUIView: UITextInput {
     textEditing?.styledText
   }
 
-  /// Sets an attribute of the characters of a range of the text that is edited, or removes it if the value is `nil`,
-  /// such as `font-weight` to `bold` or `fill` to `red`. The characters are written as a `tspan` element of a run
-  /// with the attribute.
-  ///
-  /// Without characters in the range, the attribute is set for the characters that are typed next at the caret,
-  /// until the selection moves. The attributes that place characters, such as `x` and `dy`, aren't set.
-  ///
-  /// ```swift
-  /// svgView.setTextAttribute("font-weight", to: "bold")
-  /// ```
-  ///
-  /// - Parameters:
-  ///   - name: The name of the attribute, which is a presentation attribute of `tspan` elements, such as `fill`.
-  ///   - value: The value of the attribute, or `nil` to remove it.
-  ///   - range: The characters, or `nil` for the selection.
-  public func setTextAttribute(_ name: String, to value: String?, in range: UITextRange? = nil) {
+  /// Sets an attribute of the characters of a range, or of the selection, or removes it if the value is `nil`.
+  func setTextAttribute(_ name: String, to value: String?, ofCharactersIn range: Range<Int>?) {
     guard let session = textEditing, !StyledTextContent.positionAttributes.contains(name), session.marked == nil
     else { return }
-    let range =
-      ((range as? TextEditingRange)?.range ?? session.selection).clamped(to: 0..<session.text.count)
+    let range = (range ?? session.selection).clamped(to: 0..<session.text.count)
     guard !range.isEmpty else {
       var typing = session.inheritedAttributes(at: range)
       typing[name] = value
@@ -1458,26 +1026,21 @@ extension SVGUIView: UITextInput {
       session.attributes[index][name] = value
     }
     guard session.styledText != old else { return }
-    session.inputDelegate?.selectionWillChange(self)
+    session.selectionWillChange()
     StyledTextContent.write(session.styledText, into: session.element)
     session.invalidateLayout()
     session.tellState(.text)
     updateMarkLayer(of: session)
-    session.inputDelegate?.selectionDidChange(self)
-    session.display?.setNeedsSelectionUpdate()
+    session.selectionDidChange()
+    session.showSelection()
     refreshTextEditingTransform()
     tellTextChange(of: session.element, from: old, selection: session.selection)
   }
 
-  /// The attributes that every character of a range of the text that is edited has with the same value, or the
-  /// attributes of the characters that are typed next at the caret without characters in the range, which an app
-  /// shows in its controls, such as whether bold is on.
-  ///
-  /// - Parameter range: The characters, or `nil` for the selection.
-  public func textAttributes(in range: UITextRange? = nil) -> [String: String] {
+  /// The attributes that every character of a range, or of the selection, has with the same value.
+  func textAttributes(ofCharactersIn range: Range<Int>?) -> [String: String] {
     guard let session = textEditing else { return [:] }
-    let range =
-      ((range as? TextEditingRange)?.range ?? session.selection).clamped(to: 0..<session.text.count)
+    let range = (range ?? session.selection).clamped(to: 0..<session.text.count)
     let characters = range.filter { session.text[$0] != "\n" }
     guard let first = characters.first else { return session.inheritedAttributes(at: range) }
     return session.attributes[first].filter { name, value in
@@ -1500,22 +1063,22 @@ extension SVGUIView: UITextInput {
     if session.hasTextOfElement {
       session.invalidateLayout()
       updateMarkLayer(of: session)
-      session.display?.setNeedsSelectionUpdate()
+      session.showSelection()
       if session.marked != nil {
         reactivateDisplay(of: session)
       }
       // A selection that the app gives moves as a person moves it, and the keyboard is told.
-      if let selection { selectedTextRange = TextEditingRange(selection) }
+      if let selection { changeSelection(to: selection) }
       return
     }
-    session.inputDelegate?.textWillChange(self)
-    session.inputDelegate?.selectionWillChange(self)
+    session.textWillChange()
+    session.selectionWillChange()
     let reloaded = session.reload()
     if let selection { session.selection = selection.clamped(to: 0..<session.text.count) }
     updateMarkLayer(of: session)
-    session.inputDelegate?.selectionDidChange(self)
-    session.inputDelegate?.textDidChange(self)
-    session.display?.setNeedsSelectionUpdate()
+    session.selectionDidChange()
+    session.textDidChange()
+    session.showSelection()
     if !reloaded {
       endTextEditing()
     }
@@ -1540,59 +1103,14 @@ extension SVGUIView: UITextInput {
       characters.isEmpty
       ? isOn(session.inheritedAttributes(at: range)) : characters.allSatisfy { isOn(session.attributes[$0]) }
     // The characters take the value that they inherit where it's the one that they get.
-    setTextAttribute(name, to: allOn ? (inherited ? off : nil) : (inherited ? nil : on))
+    setTextAttribute(
+      name, to: allOn ? (inherited ? off : nil) : (inherited ? nil : on), ofCharactersIn: nil)
   }
 
   /// Whether a person can change the attributes of the text with the edit menu and the keyboard, which the view or the
   /// state of the editing allows.
-  private var offersTextAttributes: Bool {
+  var offersTextAttributes: Bool {
     allowsEditingTextAttributes || textEditing?.state?.allowsEditingTextAttributes == true
-  }
-
-  /// Whether the edit menu and the keyboard offer an action for the text that is edited, as a text view offers it:
-  /// Cut and Copy with a selection, Select and Select All with a caret in text, Paste with text to paste, and the
-  /// toggles of bold, italic and underline with ``allowsEditingTextAttributes``, except underline in text that it or an
-  /// element around it underlines, which the toggle can't remove.
-  override public func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    guard let session = textEditing else { return super.canPerformAction(action, withSender: sender) }
-    switch action {
-    case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)):
-      return offersTextAttributes
-    case #selector(toggleUnderline(_:)):
-      // The underline of the text or of an element around it is on every character, and no run can remove it.
-      return offersTextAttributes && !session.element.hasUnderlineInEffect
-    case #selector(cut(_:)), #selector(copy(_:)):
-      return !session.selection.isEmpty
-    case #selector(select(_:)):
-      return session.selection.isEmpty && !session.text.isEmpty
-    case #selector(selectAll(_:)):
-      return session.selection.isEmpty && !session.text.isEmpty
-    case #selector(paste(_:)):
-      return UIPasteboard.general.hasStrings
-    default:
-      return super.canPerformAction(action, withSender: sender)
-    }
-  }
-
-  /// Selects the word at the caret, or the word before it where the caret isn't in a word, as the Select action of a
-  /// text view does.
-  override public func select(_: Any?) {
-    guard let session = textEditing, session.selection.isEmpty else { return }
-    let caret = TextEditingPosition(session.selection.lowerBound)
-    let word =
-      tokenizer.rangeEnclosingPosition(caret, with: .word, inDirection: .storage(.forward))
-      ?? tokenizer.rangeEnclosingPosition(caret, with: .word, inDirection: .storage(.backward))
-    guard let range = (word as? TextEditingRange)?.range, !range.isEmpty else { return }
-    session.inputDelegate?.selectionWillChange(self)
-    session.selection = range
-    session.typingAttributes = nil
-    session.inputDelegate?.selectionDidChange(self)
-    session.display?.setNeedsSelectionUpdate()
-  }
-
-  override public func toggleBoldface(_: Any?) {
-    guard offersTextAttributes else { return }
-    toggleBold()
   }
 
   /// Makes the selection bold, or not bold if all of it is.
@@ -1602,21 +1120,11 @@ extension SVGUIView: UITextInput {
     }
   }
 
-  override public func toggleItalics(_: Any?) {
-    guard offersTextAttributes else { return }
-    toggleItalic()
-  }
-
   /// Makes the selection italic, or not italic if all of it is.
   func toggleItalic() {
     toggleTextAttribute("font-style", on: "italic", off: "normal") {
       $0.hasPrefix("italic") || $0.hasPrefix("oblique")
     }
-  }
-
-  override public func toggleUnderline(_: Any?) {
-    guard offersTextAttributes else { return }
-    toggleUnderline()
   }
 
   /// Underlines the selection, or removes the underline of its runs if every character of it has one.
@@ -1634,36 +1142,6 @@ extension SVGUIView: UITextInput {
     let allOn =
       characters.isEmpty
       ? isOn(session.inheritedAttributes(at: range)) : characters.allSatisfy { isOn(session.attributes[$0]) }
-    setTextAttribute("text-decoration", to: allOn ? nil : "underline")
-  }
-
-  // MARK: - Editing actions
-
-  override public func copy(_: Any?) {
-    guard let session = textEditing, !session.selection.isEmpty else { return }
-    UIPasteboard.general.string = String(session.text[session.selection])
-  }
-
-  override public func cut(_ sender: Any?) {
-    guard let session = textEditing, !session.selection.isEmpty else { return }
-    copy(sender)
-    let start = session.selection.lowerBound
-    replace(session.selection, with: [], selection: start..<start, marked: nil, notifies: true)
-  }
-
-  override public func paste(_: Any?) {
-    guard let session = textEditing, let string = UIPasteboard.general.string else { return }
-    let characters = characters(of: string, in: session)
-    let caret = session.selection.lowerBound + characters.count
-    replace(session.selection, with: characters, selection: caret..<caret, marked: nil, notifies: true)
-  }
-
-  override public func selectAll(_: Any?) {
-    guard let session = textEditing else { return }
-    session.inputDelegate?.selectionWillChange(self)
-    session.selection = 0..<session.text.count
-    session.inputDelegate?.selectionDidChange(self)
-    session.display?.setNeedsSelectionUpdate()
+    setTextAttribute("text-decoration", to: allOn ? nil : "underline", ofCharactersIn: nil)
   }
 }
-#endif

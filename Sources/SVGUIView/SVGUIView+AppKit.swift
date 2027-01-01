@@ -202,13 +202,4 @@ extension SVGUIView {
     return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
   }
 }
-
-// The view doesn't edit text on a Mac.
-extension SVGUIView {
-  var isEditingText: Bool { false }
-  func endTextEditing() {}
-  func refreshTextEditingTransform() {}
-  func documentDidChangeWhileEditing() {}
-  func textDidChange(of _: SVGDocument.Element, selecting _: Range<Int>? = nil) {}
-}
 #endif
