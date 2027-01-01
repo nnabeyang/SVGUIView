@@ -288,6 +288,60 @@ struct TextWrappingTests {
     #expect(layout.characters.allSatisfy { $0.end.y <= 20 + 120 + 0.5 })
   }
 
+  @Test(
+    "a person types into the lines of the sideways modes, and each line is on the side that the mode puts it",
+    arguments: [("sideways-rl", 1, "-1.2em"), ("sideways-lr", -1, "1.2em")])
+  func sideways(mode: (name: String, sign: CGFloat, advance: String)) async throws {
+    let view = view(##"<text id="t" x="200" y="150" writing-mode="\##(mode.name)"></text>"##)
+    let text = try element("t", in: view)
+    #expect(await view.beginTextEditing(of: text))
+    view.insertText("abc\ndef")
+    #expect(text.children.map { $0.attribute("y") } == ["150", "150"])
+    #expect(text.children.map { $0.attribute("dx") } == ["0", mode.advance])
+    _ = try #require(await text.textLayout())
+    func caret(_ offset: Int) throws -> CGRect {
+      view.caretRect(for: try #require(view.position(from: view.beginningOfDocument, offset: offset)))
+    }
+    let carets = try (0...7).map(caret)
+    for line in [0...3, 4...7] {
+      for offset in line.dropLast() {
+        #expect(mode.sign * (carets[offset + 1].midY - carets[offset].midY) > 1, "\(carets)")
+        #expect(abs(carets[offset + 1].midX - carets[offset].midX) < 0.5)
+      }
+    }
+    #expect(mode.sign * (carets[0].midX - carets[4].midX) > 1)
+    // A point beside a caret finds it, and a selection covers its characters.
+    for (offset, caret) in carets.enumerated() {
+      let found = try #require(view.closestPosition(to: CGPoint(x: caret.midX, y: caret.midY)))
+      #expect(view.offset(from: view.beginningOfDocument, to: found) == offset)
+    }
+    let start = try #require(view.position(from: view.beginningOfDocument, offset: 1))
+    let end = try #require(view.position(from: view.beginningOfDocument, offset: 3))
+    let rects = view.selectionRects(for: try #require(view.textRange(from: start, to: end)))
+    try #require(rects.count == 1)
+    #expect(abs(rects[0].rect.minY - min(carets[1].midY, carets[3].midY)) < 1)
+    #expect(abs(rects[0].rect.maxY - max(carets[1].midY, carets[3].midY)) < 1)
+    // The top of the rectangle, in its own coordinates, is at the start of the range, where UIKit puts the handle.
+    let top = CGPoint(x: rects[0].rect.midX, y: rects[0].rect.minY).applying(rects[0].transform)
+    #expect(abs(top.y - carets[1].midY) < 1)
+    // A new empty line is after the last one.
+    view.selectedTextRange = view.textRange(from: view.endOfDocument, to: view.endOfDocument)
+    view.insertText("\n")
+    #expect(mode.sign * (try caret(4).midX - caret(8).midX) > 1)
+  }
+
+  @Test(
+    "an empty line of an empty vertical text is on the side that the mode puts its lines",
+    arguments: [("vertical-rl", -1), ("vertical-lr", 1), ("sideways-rl", -1), ("sideways-lr", 1)])
+  func emptyLines(mode: (name: String, sign: CGFloat)) async throws {
+    let view = view(##"<text id="t" x="200" y="150" writing-mode="\##(mode.name)"></text>"##)
+    #expect(await view.beginTextEditing(of: try element("t", in: view)))
+    view.insertText("\n")
+    let first = view.caretRect(for: view.beginningOfDocument)
+    let second = view.caretRect(for: view.endOfDocument)
+    #expect(mode.sign * (second.midX - first.midX) > 1, "\(first) \(second)")
+  }
+
   @Test("typing into a long paragraph that wraps takes a short time")
   func timing() async throws {
     let view = view(##"<text id="t" x="10" y="30" style="inline-size:380px"></text>"##)
