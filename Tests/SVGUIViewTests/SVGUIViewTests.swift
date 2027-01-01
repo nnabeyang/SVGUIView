@@ -525,17 +525,20 @@ struct SVGUIViewTests {
       </svg>
       """#)
     view.contentMode = .scaleAspectFit
-    // The view is as large as the document, so that the filter runs at the scale of the screen.
+    // The view is as large as the document, so that the filter runs at the scale of the snapshot. It's 3 on every
+    // screen, because on a screen of the scale 1 the bitmaps are so small that the other tests can allocate as much as
+    // a leak of them.
+    let scale: CGFloat = 3
     view.frame.size = CGSize(width: 100, height: 100)
-    for _ in 0..<2 { _ = try await view.takeSnapshot() }
+    for _ in 0..<2 { _ = try await view.takeSnapshot(scale: scale) }
     // The footprint of the process does not show the leak in the simulator, so count what malloc hands out.
     let renderings = 100
     let growth = try await smallestGrowth(of: mallocBytesInUse, renderings: renderings) {
-      _ = try await view.takeSnapshot()
+      _ = try await view.takeSnapshot(scale: scale)
     }
     // A leak keeps at least one bitmap of the view, which is smaller than the filter region, per rendering, in every
     // round. The allocations of the other tests can make a round grow by more than a few bitmaps, but not every one.
-    let pixels = (100 * mainScreenScale).rounded(.up)
+    let pixels = 100 * scale
     let bitmap = Int(pixels * pixels) * 4
     #expect(
       growth < bitmap * renderings / 4,

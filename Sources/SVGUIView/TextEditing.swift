@@ -279,9 +279,11 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   }
 
   /// The angle that the text is turned by in the view, which turns its caret and its selection. The baseline of a
-  /// horizontal line, or the x-axis of the text, goes along it.
+  /// horizontal line, or the x-axis of the text, goes along it. UIKit has the start of a vertical line at its top, so
+  /// a line that goes up is one that goes down, turned by a half turn more.
   var angle: CGFloat {
-    transform.b == 0 && transform.a >= 0 ? 0 : atan2(transform.b, transform.a)
+    let angle = transform.b == 0 && transform.a >= 0 ? 0 : atan2(transform.b, transform.a)
+    return goesUp && !isOnPath ? angle + .pi : angle
   }
 
   /// The angle of the caret, which is the one of the path at the caret for a text on a path.
@@ -313,6 +315,8 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
   var cachedEmptyCaret: CaretGeometry?
   /// Whether the lines are vertical, which `writing-mode` decides.
   let isVertical: Bool
+  /// Whether the vertical lines go from the bottom to the top.
+  private let goesUp: Bool
   /// The interaction that shows the caret, the selection, the loupe and the edit menu.
   let interaction = UITextInteraction(for: .editable)
   /// The interaction that draws the caret and the selection, which the text interaction has, or one of the session.
@@ -359,6 +363,7 @@ final class TextEditingSession: NSObject, UITextInteractionDelegate, UITextSelec
     self.text = Array(text.string)
     attributes = Self.lineFeedsWithoutAttributes(Array(text.string), text.characterAttributes)
     self.isVertical = isVertical
+    goesUp = StyledTextContent.goesUp(element)
     selection = self.text.count..<self.text.count
     super.init()
     markLayer.fillColor = nil
@@ -873,7 +878,7 @@ extension SVGUIView {
         continue
       }
       let lines = CGFloat(line - other)
-      let isLeft = (session.element.computedStyle.property("writing-mode") ?? "") == "vertical-rl"
+      let isLeft = StyledTextContent.linesGoLeft(session.element)
       let shift =
         session.isVertical ? CGPoint(x: (isLeft ? -1 : 1) * lines * lineHeight, y: 0) : CGPoint(x: 0, y: lines * lineHeight)
       return (
@@ -882,7 +887,10 @@ extension SVGUIView {
     }
     let x = Self.number(session.element.attribute("x")) ?? 0
     let y = Self.number(session.element.attribute("y")) ?? 0
-    let shift = session.isVertical ? CGPoint(x: -CGFloat(line) * lineHeight, y: 0) : CGPoint(x: 0, y: CGFloat(line) * lineHeight)
+    let direction: CGFloat = StyledTextContent.linesGoLeft(session.element) ? -1 : 1
+    let shift =
+      session.isVertical
+      ? CGPoint(x: direction * CGFloat(line) * lineHeight, y: 0) : CGPoint(x: 0, y: CGFloat(line) * lineHeight)
     return (CGPoint(x: x + shift.x, y: y + shift.y), defaultAscent, defaultDescent)
   }
 

@@ -58,6 +58,18 @@ enum WritingMode: String, CaseIterable {
   case horizontalTB = "horizontal-tb"
   case verticalRL = "vertical-rl"
   case verticalLR = "vertical-lr"
+  case sidewaysRL = "sideways-rl"
+  case sidewaysLR = "sideways-lr"
+
+  /// Whether the lines are vertical.
+  var isVertical: Bool { self != .horizontalTB }
+
+  /// Whether the glyphs are set for vertical lines, where those of East Asia stand upright. The sideways modes turn
+  /// lines that are set as horizontal ones.
+  var hasVerticalTypography: Bool { self == .verticalRL || self == .verticalLR }
+
+  /// Whether the lines go from the bottom to the top.
+  var goesUp: Bool { self == .sidewaysLR }
 }
 
 enum DrawMode: Hashable, Sendable {

@@ -194,6 +194,12 @@ browsers don't:
   for them, `startOffset` places the text away from that point.
 - `glyph-orientation-vertical="0"` sets the characters of vertical text
   upright.
+- The central baseline of vertical text is at its `x` also with
+  `text-orientation: sideways` and with the `sideways-rl` and `sideways-lr`
+  values of `writing-mode`, as CSS Inline 3 places the glyphs of SVG text.
+  Chrome and Firefox place the alphabetic baseline there.
+- Text with `writing-mode: sideways-lr` starts at its `y` and goes up. Of the
+  browsers, only Chrome draws it so.
 - Selectors match the copies that `<use>` elements make within their own tree.
 - `context-fill` and `context-stroke` paint with the fill and the stroke of
   the shape that references a marker, for the content of the marker, and of
