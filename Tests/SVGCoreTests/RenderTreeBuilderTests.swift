@@ -916,12 +916,43 @@ struct RenderTreeBuilderTests {
     (#"<text x="2" y="10"><tspan writing-mode="tb">Ab</tspan></text>"#, #"<text x="2" y="10">Ab</text>"#),
     // dy moves vertical text along its line, and dx across it.
     (#"<text x="10" y="2" dx="1" dy="3" writing-mode="tb">Ab</text>"#, #"<text x="11" y="5" writing-mode="tb">Ab</text>"#),
+    // The sideways modes turn the line, and sideways-lr goes up, which its y and dy are in the other direction of.
+    (#"<text x="10" y="2" writing-mode="sideways-rl">Ab</text>"#, #"<text x="10" y="2" writing-mode="tb">Ab</text>"#),
+    (
+      #"<text x="10" y="18" dx="1" dy="-3" writing-mode="sideways-lr">Ab</text>"#,
+      #"<text x="11" y="15" writing-mode="sideways-lr">Ab</text>"#
+    ),
+    (
+      #"<text x="10" y="18 9" writing-mode="sideways-lr">Ab</text>"#,
+      #"<text x="10" y="18" writing-mode="sideways-lr">A<tspan y="9">b</tspan></text>"#
+    ),
+    // vi is of the size of the viewport along the line.
+    (
+      #"<text x="10" y="2" dy="10vi" writing-mode="sideways-rl">Ab</text>"#,
+      #"<text x="10" y="2" dy="10vh" writing-mode="sideways-rl">Ab</text>"#
+    ),
   ]
 
   @Test("vertical text is laid out down its line", arguments: verticalTexts)
   func verticalText(text: String, same: String) async throws {
     let actual = try await verticalGlyphBounds(text)
     let expected = try await verticalGlyphBounds(same)
+    #expect(!actual.isEmpty)
+    for (a, e) in [(actual.minX, expected.minX), (actual.minY, expected.minY), (actual.maxX, expected.maxX), (actual.maxY, expected.maxY)] {
+      #expect(abs(a - e) < 0.001, "\(actual) isn't \(expected)")
+    }
+  }
+
+  @Test(
+    "a line of the sideways modes is the horizontal one turned about its start, with its decoration and its length",
+    arguments: [("sideways-rl", CGFloat.pi / 2), ("sideways-lr", -CGFloat.pi / 2)],
+    ["", #"text-decoration="underline""#, #"text-decoration="overline""#, #"textLength="14""#, #"text-anchor="end""#])
+  func sidewaysText(mode: (name: String, angle: CGFloat), attributes: String) async throws {
+    let actual = try await verticalGlyphBounds(
+      #"<text x="10" y="20" writing-mode="\#(mode.name)" dominant-baseline="alphabetic" \#(attributes)>Ab</text>"#)
+    let horizontal = try await verticalGlyphBounds(#"<text x="10" y="20" \#(attributes)>Ab</text>"#)
+    let turn = CGAffineTransform(translationX: 10, y: 20).rotated(by: mode.angle).translatedBy(x: -10, y: -20)
+    let expected = horizontal.applying(turn)
     #expect(!actual.isEmpty)
     for (a, e) in [(actual.minX, expected.minX), (actual.minY, expected.minY), (actual.maxX, expected.maxX), (actual.maxY, expected.maxY)] {
       #expect(abs(a - e) < 0.001, "\(actual) isn't \(expected)")
