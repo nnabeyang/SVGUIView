@@ -82,7 +82,7 @@ attribute does.
 
 To let a person type into a `<text>` element of the document, keep an
 `SVGTextEditing`, also a type of the `SVGUIView` module, and give it to the view
-with ``SwiftUICore/View/svgTextEditing(_:)``. That works on iOS only.
+with ``SwiftUICore/View/svgTextEditing(_:)``.
 
 <doc:EditingInSwiftUI> builds a small editor that selects, moves and types into
 the elements of a document, undoes the changes, and saves the document.

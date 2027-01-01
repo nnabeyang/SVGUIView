@@ -29,17 +29,24 @@ app that supports those versions on them.
 
 ### Editing text
 
-A person can't type into the text of a document on a Mac yet. The API of typing
-isn't declared there, so that an app that uses it doesn't compile rather than
-do nothing: ``SVGTextEditing``, ``SVGTextChange``,
-``SVGUIViewTextEditingDelegate``,
-``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` and the other members of
-the view for editing text, and the modifiers of `SVGView` for it.
+A person types into the text of a document with the keys, the input method and
+the mouse, as into a text view. The API is the same as on iOS:
+``SVGTextEditing`` and the modifiers of `SVGView` in SwiftUI, and
+``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` and
+``SVGUIViewTextEditingDelegate`` with the view itself. The methods of the view
+that take a `UITextRange` on iOS take a `Range<Int>` of characters.
 
-An app can still change the text itself, such as with
-``SVGDocument/Element/textContent`` or
-``SVGDocument/Element/setStyledText(_:selecting:)``, and everything else of the
-document. See <doc:ChangingDocuments>.
+- The Edit menu of the app cuts, copies, pastes, deletes and selects all, and a
+  right click on the text shows a menu with Cut, Copy and Paste. Copied text
+  has no attributes.
+- Where ``SVGTextEditing/allowsEditingTextAttributes`` is `true`, ⌘B, ⌘I and ⌘U
+  and the menu of a right click change the text to bold, italic and underlined.
+  The Format menu does too, which `TextFormattingCommands` of SwiftUI adds to
+  an app. A menu item or a button of the app with the same keys gets them
+  first.
+- The app undoes the changes, as on iOS.
+
+See <doc:ChangingDocuments>.
 
 ### Types of AppKit
 
