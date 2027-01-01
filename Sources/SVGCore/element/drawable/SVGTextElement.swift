@@ -577,7 +577,7 @@ final class SVGTextElement: ShapeGeometry {
     var movesGlyphs = false
     // The fonts that Core Text found, in their own sizes, which few elements ask for.
     var adjusted: [CharacterShape?]?
-    if usedFonts.contains(where: { $0?.adjustment != nil }) {
+    if usedFonts.contains(where: { $0?.adjustsFallbacks == true }) {
       adjusted = adjustedShapes(of: characters, in: line, characterOfIndex: characterOfIndex, fonts: usedFonts)
       if let adjusted {
         setText(shapes: adjusted)
@@ -606,8 +606,8 @@ final class SVGTextElement: ShapeGeometry {
       smallCapitals: smallCapitals, movesGlyphs: movesGlyphs)
   }
 
-  /// How the characters are drawn in the fonts that Core Text found for them, which `font-size-adjust` gives other sizes
-  /// than the font of the element, or `nil` if there are none.
+  /// How the characters are drawn in the fonts that Core Text found for them, which `font-size-adjust`, or `size-adjust`
+  /// for the font of the element, gives other sizes than the font of the element, or `nil` if there are none.
   ///
   /// Core Text finds a font in the size of the font of the element, so the letters of the fonts of a line would look as
   /// large as each other only where the fonts have the same metrics.
@@ -709,7 +709,7 @@ final class SVGTextElement: ShapeGeometry {
           return SVGUIFont(
             name: style.fontFamily, size: .medium, weight: style.fontWeight, style: style.fontStyle,
             width: style.fontStretch, synthesisWeight: style.fontSynthesisWeight, synthesisStyle: style.fontSynthesisStyle,
-            sizeAdjust: style.fontSizeAdjust, language: style.language?.tag)
+            sizeAdjust: style.fontSizeAdjust, variationSettings: style.fontVariationSettings, language: style.language?.tag)
         }
       default:
         break

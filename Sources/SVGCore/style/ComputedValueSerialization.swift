@@ -75,6 +75,7 @@ extension ComputedStyle {
     case .fontVariantEastAsian: CSSText.fontVariant(fontVariants.eastAsian)
     case .fontVariantPosition: fontVariants.position.rawValue
     case .fontFeatureSettings: CSSText.fontFeatureSettings(fontVariants.settings)
+    case .fontVariationSettings: CSSText.fontVariationSettings(fontVariationSettings)
     case .writingMode: writingMode.rawValue
     case .color: colorMissing.map(CSSText.color) ?? CSSText.color(color)
     case .fill: paintText(fill)
@@ -577,9 +578,18 @@ enum CSSText {
   static func fontFeatureSettings(_ settings: [FontFeatureSetting]) -> String {
     guard !settings.isEmpty else { return "normal" }
     return settings.map { setting in
-      let tag = setting.tag.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
-      return "\"\(tag)\"" + (setting.value == 1 ? "" : " \(setting.value)")
+      fontTag(setting.tag) + (setting.value == 1 ? "" : " \(setting.value)")
     }.joined(separator: ", ")
+  }
+
+  static func fontVariationSettings(_ settings: [FontVariationSetting]) -> String {
+    guard !settings.isEmpty else { return "normal" }
+    return settings.map { fontTag($0.tag) + " " + number($0.value) }.joined(separator: ", ")
+  }
+
+  /// The tag of a feature or an axis of a font as a string.
+  private static func fontTag(_ tag: String) -> String {
+    "\"" + tag.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
   }
 
   static func fontStyle(_ style: FontStyle) -> String {
