@@ -1,4 +1,3 @@
-#if canImport(UIKit)
 import SVGUIView
 import SVGView
 import SwiftUI
@@ -24,8 +23,9 @@ struct TextDemo: Hashable {}
 /// The share menu writes the picture to an SVG file with `writeSVG(to:options:)`: as the document is, or with the circle
 /// that a text follows as a path, since Chrome doesn't draw text on a circle.
 ///
-/// The demonstration has no view of UIKit: the gestures are the ones of SwiftUI, which are off while a text is edited,
-/// so that the taps and the drags in the text move the caret and select characters.
+/// The demonstration has no view of UIKit or AppKit, so it's the same on a Mac, where a person clicks and turns a text on
+/// the trackpad, and ⌘Z undoes the changes. The gestures are the ones of SwiftUI, which are off while a text is
+/// edited, so that the taps and the drags in the text move the caret and select characters.
 struct TextDemoView: View {
   @State private var model = TextDemoModel()
 
@@ -40,7 +40,7 @@ struct TextDemoView: View {
     .navigationTitle("Type Text")
     .inlineNavigationTitle()
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
+      ToolbarItem(placement: .primaryAction) {
         Menu("Share", systemImage: "square.and.arrow.up") {
           shareLink("SVG File", options: [])
           shareLink("SVG File with Paths", options: .textShapesAsPaths)
@@ -80,6 +80,7 @@ struct TextDemoView: View {
           Image(systemName: "text.alignright").tag("end")
         }
         .pickerStyle(.segmented)
+        .labelsHidden()
         Toggle("Outline", isOn: control(\.outlined) { model.applyOutline() })
           .toggleStyle(.button)
       }
@@ -100,6 +101,7 @@ struct TextDemoView: View {
           .disabled(model.element == nil)
         Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
           .disabled(!model.canUndo)
+          .keyboardShortcut("z")
       }
       .labelStyle(.iconOnly)
       .buttonStyle(.bordered)
@@ -437,4 +439,3 @@ private struct AccessibilityProbe: View {
       .position(x: rect.midX, y: rect.midY)
   }
 }
-#endif
