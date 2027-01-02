@@ -276,8 +276,10 @@ extension SVGUIView {
       session.isVertical
       ? (local.x < area.rect.minX, local.x > area.rect.maxX) : (local.y < area.rect.minY, local.y > area.rect.maxY)
     guard before || after else { return nil }
-    let isRightToLeft = session.isVertical && session.element.computedStyle.property("writing-mode") == "vertical-rl"
-    return before != isRightToLeft ? 0 : session.text.count
+    // The area of lines that go up is turned by a half turn more, so that their first line is on its right too.
+    let startsAtRight =
+      session.isVertical && (StyledTextContent.linesGoLeft(session.element) || StyledTextContent.goesUp(session.element))
+    return before != startsAtRight ? 0 : session.text.count
   }
 
   /// The offset of the character that is the closest to a point.
@@ -309,7 +311,7 @@ extension SVGUIView {
     let left = 123 as UInt16
     let right = 124 as UInt16
     guard session.isVertical, event.keyCode == left || event.keyCode == right,
-      session.element.computedStyle.property("writing-mode") != "vertical-rl"
+      !StyledTextContent.linesGoLeft(session.element)
     else { return event }
     let isLeft = event.keyCode == left
     let key = String(UnicodeScalar(isLeft ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey).map(Character.init) ?? " ")
@@ -453,7 +455,8 @@ extension SVGUIView {
     replace(range, with: [], selection: range.lowerBound..<range.lowerBound, marked: nil)
   }
 
-  /// Whether a direction goes to the characters after an offset, which the left does in text from right to left.
+  /// Whether a direction goes to the characters after an offset, which the left does in text from right to left. In
+  /// vertical text, the left is the top, which the lines of `sideways-lr` go to.
   private func isForward(
     _ direction: Direction, _ unit: TextUnit, from offset: Int, in session: TextEditingSession
   ) -> Bool {
@@ -461,9 +464,10 @@ extension SVGUIView {
     case .forward, .down: return true
     case .backward, .up: return false
     case .left, .right:
+      let goesUp = !session.isOnPath && StyledTextContent.goesUp(session.element)
       let isRightToLeft =
         unit == .line
-        ? session.element.computedStyle.property("direction") == "rtl" : isRightToLeftText(at: offset, in: session)
+        ? (session.element.computedStyle.property("direction") == "rtl") != goesUp : isRightToLeftText(at: offset, in: session)
       return (direction == .right) != isRightToLeft
     }
   }

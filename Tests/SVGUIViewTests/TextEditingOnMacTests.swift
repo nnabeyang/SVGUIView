@@ -168,6 +168,7 @@ struct TextEditingOnMacTests {
     "the arrow keys go along the lines of vertical text, and over them to where they go",
     arguments: [
       ("vertical-rl", [123: 4, 124: 0, 125: 2, 126: 0]), ("vertical-lr", [123: 0, 124: 4, 125: 2, 126: 0]),
+      ("sideways-rl", [123: 4, 124: 0, 125: 2, 126: 0]), ("sideways-lr", [123: 0, 124: 4, 125: 0, 126: 2]),
       ("horizontal-tb", [123: 0, 124: 2, 125: 4, 126: 0]),
     ])
   func arrowKeys(mode: String, offsets: [UInt16: Int]) async throws {
@@ -186,6 +187,19 @@ struct TextEditingOnMacTests {
             charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)))
       #expect(session.selection == offset..<offset, "\(code)")
     }
+  }
+
+  @Test(
+    "the commands to the ends of a line go to its top and its bottom in vertical text",
+    arguments: [("vertical-rl", 0, 2), ("vertical-lr", 0, 2), ("sideways-rl", 0, 2), ("sideways-lr", 2, 0)])
+  func endsOfVerticalLines(mode: String, top: Int, bottom: Int) async throws {
+    let (view, session) = try await editing("ab\ncd", attributes: #"x="200" y="140" writing-mode="\#(mode)""#)
+    view.changeSelection(to: 1..<1)
+    view.doCommand(by: #selector(NSResponder.moveToLeftEndOfLine(_:)))
+    #expect(session.selection == top..<top)
+    view.changeSelection(to: 1..<1)
+    view.doCommand(by: #selector(NSResponder.moveToRightEndOfLine(_:)))
+    #expect(session.selection == bottom..<bottom)
   }
 
   // MARK: - Composed characters
@@ -306,6 +320,21 @@ struct TextEditingOnMacTests {
         from: CGPoint(x: word.midX, y: word.midY), to: [try center(1, in: view), try center(9, in: view)], clicks: 2)
         == [0..<7, 4..<13])
     #expect(session.drag == nil)
+  }
+
+  @Test(
+    "a drag past the lines of vertical text selects to the end of the text on that side",
+    arguments: [("vertical-rl", true), ("vertical-lr", false), ("sideways-rl", true), ("sideways-lr", false)])
+  func dragsPastVerticalLines(mode: String, linesGoLeft: Bool) async throws {
+    let (view, session) = try await editing("abc\ndef", attributes: #"x="200" y="150" writing-mode="\#(mode)""#)
+    let start = try center(5, in: view)
+    view.mouseDown(with: try event(.leftMouseDown, at: start, in: view))
+    #expect(session.selection == 5..<5)
+    view.mouseDragged(with: try event(.leftMouseDragged, at: CGPoint(x: 20, y: start.y), in: view))
+    #expect(session.selection == (linesGoLeft ? 5..<7 : 0..<5))
+    view.mouseDragged(with: try event(.leftMouseDragged, at: CGPoint(x: 380, y: start.y), in: view))
+    #expect(session.selection == (linesGoLeft ? 0..<5 : 5..<7))
+    view.mouseUp(with: try event(.leftMouseUp, at: start, in: view))
   }
 
   @Test("a click outside the text ends the editing and taps nothing, unless the delegate keeps the editing")
