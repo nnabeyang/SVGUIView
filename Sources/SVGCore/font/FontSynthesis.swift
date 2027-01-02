@@ -31,8 +31,9 @@ struct FontSynthesis {
   /// How much larger the fonts are than in the user space.
   private let textScale: CGFloat
   /// The name of the font of an `@font-face` rule, and whether it has the faces, which the descriptors of the rule and
-  /// the axes of the font say instead of its traits, or `nil` if the text is in a font of the system.
-  private let documentFont: (name: String, isSlanted: Bool, isBold: Bool)?
+  /// the axes of the font say instead of its traits, or of a font of the system whose axes `font-variation-settings`
+  /// sets, which has the faces that it was found with, or `nil` for another font of the system.
+  private let knownFont: (name: String, isSlanted: Bool, isBold: Bool)?
 
   /// The angle of `oblique` without an angle, which `italic` is synthesized at too.
   static let defaultAngle = 14.0
@@ -42,9 +43,10 @@ struct FontSynthesis {
   /// - Parameters:
   ///   - style: The font of the element, as its style gives it.
   ///   - font: The font that was found for it.
+  ///   - matchedFont: The font before `font-variation-settings`, which doesn't change what is synthesized.
   ///   - face: The face of the `@font-face` rule that the font is of, or `nil` for a font of the system.
   ///   - textScale: How much larger the font is than in the user space.
-  init?(style: SVGUIFont, font: CTFont, face: DocumentFonts.Face?, textScale: CGFloat) {
+  init?(style: SVGUIFont, font: CTFont, matchedFont: CTFont, face: DocumentFonts.Face?, textScale: CGFloat) {
     let angle =
       switch (style.style, style.synthesisStyle) {
       case (_, .none), (.normal, _), (.italic, .obliqueOnly): 0.0
@@ -56,24 +58,37 @@ struct FontSynthesis {
     guard angle != 0 || isBold else { return nil }
     self.angle = angle
     self.textScale = textScale
-    documentFont = face.map { (CTFontCopyPostScriptName(font) as String, $0.isSlanted(for: style.style), $0.isBold) }
+    if let face {
+      knownFont = (CTFontCopyPostScriptName(font) as String, face.isSlanted(for: style.style), face.isBold)
+    } else if !style.variationSettings.isEmpty {
+      knownFont = (CTFontCopyPostScriptName(font) as String, Self.isSlanted(matchedFont), Self.isBold(matchedFont))
+    } else {
+      knownFont = nil
+    }
   }
 
   /// What to do to the glyphs of a font of the line, or `nil` if the font has the face.
   func glyphs(of font: CTFont) -> GlyphSynthesis? {
-    let traits = CTFontGetSymbolicTraits(font)
     let hasSlant: Bool
     let hasBold: Bool
-    if let documentFont, CTFontCopyPostScriptName(font) as String == documentFont.name {
-      hasSlant = documentFont.isSlanted
-      hasBold = documentFont.isBold
+    if let knownFont, CTFontCopyPostScriptName(font) as String == knownFont.name {
+      hasSlant = knownFont.isSlanted
+      hasBold = knownFont.isBold
     } else {
-      hasSlant = traits.contains(.traitItalic)
-      hasBold = !isBold || traits.contains(.traitBold) || Self.weight(of: font) >= FontWeight.semibold
+      hasSlant = Self.isSlanted(font)
+      hasBold = !isBold || Self.isBold(font)
     }
     let slant = hasSlant ? 0 : tan(angle * .pi / 180)
     let emboldening = hasBold || !isBold ? 0 : Self.emboldening(ofSize: CTFontGetSize(font) / textScale)
     return slant == 0 && emboldening == 0 ? nil : GlyphSynthesis(slant: slant, emboldening: emboldening)
+  }
+
+  private static func isSlanted(_ font: CTFont) -> Bool {
+    CTFontGetSymbolicTraits(font).contains(.traitItalic)
+  }
+
+  private static func isBold(_ font: CTFont) -> Bool {
+    CTFontGetSymbolicTraits(font).contains(.traitBold) || weight(of: font) >= FontWeight.semibold
   }
 
   /// The weight of a font of the system, from -1 to 1.

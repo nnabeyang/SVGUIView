@@ -291,6 +291,17 @@ browsers don't:
   and doesn't use the font's `ital` axis. Where a font has axes for both,
   `italic` and `oblique` text differ, as in Firefox and Safari, while Chrome
   draws both of them like the one that it draws first.
+- `font-variation-settings` sets the axes of a variable font after its weight, its
+  width and its angle, and after the descriptor `font-variation-settings` of its
+  `@font-face` rule, as CSS Fonts 4 says and Chrome and Firefox do. Safari doesn't
+  read the descriptor. The settings don't change whether bold or oblique glyphs are
+  synthesized, as in browsers. The descriptor `font-named-instance` isn't read, as
+  in browsers.
+- `size-adjust` scales the glyphs of the font of an `@font-face` rule and all of
+  its metrics, such as `ex` and its underline, as CSS Fonts 5 says. Chrome and
+  Safari don't move the underline. With a number in `font-size-adjust`, it has
+  no effect, and with `from-font`, the text is as large as without
+  `font-size-adjust`, as in Firefox and Safari. With `0%`, the text isn't drawn.
 - Small capitals of `font-variant-caps` that a font doesn't have are its capital
   letters at 0.7 times the size, as in Chrome and Safari. Firefox draws them at
   0.8 times. Digits and punctuation keep their size, as CSS Fonts 4 says and
@@ -329,7 +340,7 @@ These features are planned, but not supported yet:
 
 - Math functions other than `calc()`, `min()`, `max()` and `clamp()`, such as
   `round()` and `sin()`.
-- `font-variant-alternates`, `font-variant-emoji` and `font-variation-settings`,
-  and the descriptors of `@font-face` for font features and `size-adjust`.
+- `font-variant-alternates` and `font-variant-emoji`, and the descriptors of
+  `@font-face` for font features.
 - The pseudo-element `::first-line` of text.
 - Colors wider than Display P3.

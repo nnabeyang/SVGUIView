@@ -34,6 +34,10 @@ struct FontFaceRule: Sendable, Equatable {
   let declaresWeight: Bool
   let declaresWidth: Bool
   let declaresStyle: Bool
+  /// The values that the rule gives the axes of the font, which the text can set again.
+  let variationSettings: [FontVariationSetting]
+  /// How many times as large the glyphs and the metrics of the font are as in a size.
+  let sizeAdjust: Double
 
   /// The formats of fonts that Core Text reads.
   static let supportedFormats: Set<String> = ["woff", "woff2", "truetype", "opentype", "collection"]
@@ -57,6 +61,26 @@ struct FontFaceRule: Sendable, Equatable {
     let style = descriptors["font-style"].flatMap(Self.style)
     self.style = style ?? .normal
     declaresStyle = style != nil
+    variationSettings = descriptors["font-variation-settings"].flatMap(FontVariationSetting.parse) ?? []
+    sizeAdjust = descriptors["size-adjust"].flatMap(Self.sizeAdjust) ?? 1
+  }
+
+  /// The factor of `size-adjust`: a percentage that isn't negative.
+  private static func sizeAdjust(_ text: String) -> Double? {
+    var input = _CSSParser.Parser(input: ParserInput(input: text))
+    let value: Double?
+    switch input.next() {
+    case .success(.percentage(let percentage)):
+      value = Double(percentage.unitValue)
+    case .success(.function(let name)):
+      let node = CalcParser(percentages: .alone).parseFunction(named: name, &input, types: [.percentage])
+      // A percentage that's out of range is clamped in a math function, and invalid without one.
+      value = node.map { max($0.constant(), 0) / 100 }
+    default:
+      value = nil
+    }
+    guard let value, value.isFinite, value >= 0, input.isExhausted() else { return nil }
+    return value
   }
 
   /// A family name: a string, or identifiers separated by spaces.
@@ -217,6 +241,10 @@ final class DocumentFonts: Sendable {
     var axes: [String: ClosedRange<Double>] = [:]
     /// Whether the font is a bold instance of a variable font, which `local()` names, such as "PingFang SC Semibold".
     var isBoldInstance = false
+    /// The values that the rule sets the axes of the font to, after the ones that the text asks for.
+    var variationSettings: [FontVariationSetting] = []
+    /// How many times as large the glyphs and the metrics of the font are as in a size.
+    var sizeAdjust = 1.0
 
     /// Whether the font isn't slanted by synthesis for a style: the rule says that it's italic or oblique, or leaves
     /// that to a font that has an axis for the style.
@@ -292,7 +320,8 @@ final class DocumentFonts: Sendable {
       family: rule.family.lowercased(), weight: rule.weight, width: rule.width, style: rule.style,
       descriptor: descriptor, declaresWeight: rule.declaresWeight, declaresWidth: rule.declaresWidth,
       declaresStyle: rule.declaresStyle, axes: isLocal && !isRegular ? [:] : axes,
-      isBoldInstance: isLocal && values["wght", default: 0] >= FontSelectionValue.boldThreshold.double)
+      isBoldInstance: isLocal && values["wght", default: 0] >= FontSelectionValue.boldThreshold.double,
+      variationSettings: rule.variationSettings, sizeAdjust: rule.sizeAdjust)
   }
 
   /// The values that a variable font has on each of its axes, and the ones that it's at, by the tags of the axes.
@@ -355,7 +384,7 @@ final class DocumentFonts: Sendable {
     guard !variation.isEmpty else { return (FontServer.ask { CTFontCreateWithFontDescriptor(face.descriptor, size, nil) }, face) }
     let values = Dictionary(
       uniqueKeysWithValues: variation.map { tag, value in
-        (tag.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } as NSNumber, value as NSNumber)
+        (FontVariation.identifier(of: tag), value as NSNumber)
       })
     let descriptor = CTFontDescriptorCreateCopyWithAttributes(
       face.descriptor, [kCTFontVariationAttribute: values] as CFDictionary)

@@ -32,7 +32,8 @@ enum FontSizeAdjust: Equatable, Sendable {
       case .number(let value):
         return value
       case .font(let font):
-        return metric.aspect(of: font.unadjustedFont(context: context, textScale: 1).ctFont)
+        let font = font.unadjustedFont(context: context, textScale: 1)
+        return metric.aspect(of: font.ctFont) * font.sizeAdjust
       case .between(let from, let to, let progress):
         let (from, to) = (from.value(of: metric, context: context), to.value(of: metric, context: context))
         return max(from + (to - from) * progress, 0)
