@@ -12,7 +12,7 @@ The documentation is hosted on the [Swift Package Index](https://swiftpackageind
 ## Requirements
 
 - iOS 18 or later
-- macOS 15 or later, from 0.52.0. The tests run on macOS 27, and not on macOS 15 and 26. A person can't type into the text of a document there yet. [Showing documents on a Mac](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview/showingdocumentsonmac) lists what else differs.
+- macOS 15 or later, from 0.52.0. The tests run on macOS 27, and not on macOS 15 and 26. [Showing documents on a Mac](https://swiftpackageindex.com/nnabeyang/SVGUIView/documentation/svguiview/showingdocumentsonmac) lists what differs from iOS.
 - Xcode 27 or later, to build the package
 
 ## Demo
@@ -32,8 +32,7 @@ drawing, and hit testing. It builds without any assets that aren't in the
 repository:
 
 1. Open `Development/DemoApp/DemoApp.xcodeproj` in Xcode 27 or later.
-2. Choose the `SVGUIViewDemo` scheme and a simulator with iOS 18 or later, or My Mac, and run it. On a Mac, the app
-   has no demo of typing text.
+2. Choose the `SVGUIViewDemo` scheme and a simulator with iOS 18 or later, or My Mac, and run it.
 
 To run it on a device, choose your team in Signing & Capabilities of the
 `SVGUIViewDemo` target, and change the bundle identifier to one of yours.

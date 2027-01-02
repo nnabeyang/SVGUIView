@@ -21,10 +21,8 @@ struct ContentView: View {
 }
 ```
 
-The view works on iOS 18 and later, and on macOS 15 and later. On a Mac, a person
-can't type into the text of a document yet, and the modifiers for it aren't
-declared. The article "Showing documents on a Mac" of the `SVGUIView` module
-lists what else differs.
+The view works on iOS 18 and later, and on macOS 15 and later. The article
+"Showing documents on a Mac" of the `SVGUIView` module lists what differs there.
 
 Rendering settings come from the environment. Set
 ``SwiftUICore/EnvironmentValues/svgViewConfiguration`` to change them for every
