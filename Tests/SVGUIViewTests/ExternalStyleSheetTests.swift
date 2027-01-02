@@ -90,7 +90,7 @@ struct ExternalStyleSheetViewTests {
   @Test("an image of a document that no view shows has the style sheets that its last view read, as it allows")
   func imageWithoutView() async throws {
     func center(of document: SVGDocument) async throws -> [UInt8] {
-      let image = try await document.takeSnapshot(scale: 1)
+      let image = try await document.takeSnapshot(scale: 1, timeoutDuration: patience)
       return Rendering(components: try pixels(of: image), width: image.width, scale: 1).pixel(x: 10, y: 10)
     }
     let folder = try StyleFolder(Self.files)
