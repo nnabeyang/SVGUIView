@@ -13,6 +13,25 @@ import XCTest
 final class TextEditingUITests: XCTestCase {
   private var app: XCUIApplication!
 
+  #if targetEnvironment(simulator)
+  /// Shows a keyboard in Settings before the tests. The first keyboard after a simulator boots starts services of the
+  /// system, and on a busy machine UIKit gives up showing it when they take seconds, and doesn't try again.
+  override static func setUp() {
+    super.setUp()
+    MainActor.assumeIsolated {
+      let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+      settings.launch()
+      let search = settings.searchFields.firstMatch
+      // The tests tell whether the keyboard shows, so this only tries.
+      if search.waitForExistence(timeout: 20), search.isHittable {
+        search.tap()
+        _ = settings.keyboards.firstMatch.waitForExistence(timeout: 20)
+      }
+      settings.terminate()
+    }
+  }
+  #endif
+
   override func setUpWithError() throws {
     continueAfterFailure = false
   }
@@ -441,17 +460,27 @@ final class TextEditingUITests: XCTestCase {
       XCTAssertTrue(sheet.waitForExistence(timeout: 20), "The share sheet shows for \(item).")
       XCTAssertTrue(sheet.navigationBars["Picture.svg"].waitForExistence(timeout: 5), "The sheet shares the file for \(item).")
       snap("share sheet of \(item)")
-      closeShareSheet(sheet)
-      XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The share sheet closes for \(item).")
+      XCTAssertTrue(closeShareSheet(sheet), "The share sheet closes for \(item).")
     }
   }
 
   // MARK: - Driving the demo
 
-  /// Closes the share sheet with its close button, or with a tap beside it where it has none. The sheet can be at the top
-  /// or at the bottom of the screen.
+  /// Closes the share sheet with its close button, or with a tap beside it where it has none, and returns whether it
+  /// closed. The sheet can be at the top or at the bottom of the screen.
+  ///
+  /// On a busy machine, the app below gets a tap beside a sheet that has just come, so this tries again.
   @MainActor
-  private func closeShareSheet(_ sheet: XCUIElement) {
+  private func closeShareSheet(_ sheet: XCUIElement) -> Bool {
+    for _ in 0..<3 where sheet.exists {
+      tapToCloseShareSheet(sheet)
+      if sheet.waitForNonExistence(timeout: 10) { return true }
+    }
+    return !sheet.exists
+  }
+
+  @MainActor
+  private func tapToCloseShareSheet(_ sheet: XCUIElement) {
     let close = sheet.buttons.matching(
       NSPredicate(format: "identifier == %@ OR label IN %@", "header.closeButton", ["Close", "閉じる"])
     ).firstMatch
@@ -462,7 +491,8 @@ final class TextEditingUITests: XCTestCase {
     let window = app.windows.firstMatch
     let above = sheet.frame.minY
     let below = window.frame.maxY - sheet.frame.maxY
-    let y = above > below ? above / 2 : sheet.frame.maxY + below / 2
+    // Below the sheet, the tap is under the picture, where it changes nothing if the app gets it.
+    let y = above > below ? above / 2 : window.frame.maxY - 40
     window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.frame.midX, dy: y)).tap()
   }
 
@@ -479,7 +509,8 @@ final class TextEditingUITests: XCTestCase {
     let window = app.windows.firstMatch
     window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45))
       .press(forDuration: 0.3, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Drawing a box begins the editing.")
+    XCTAssertTrue(frame.waitForExistence(timeout: 10), "Drawing a box begins the editing.")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The keyboard shows for the editing.")
     switch keyboard {
     case .kana: try showKanaKeyboard()
     case .english: try showEnglishKeyboard()
