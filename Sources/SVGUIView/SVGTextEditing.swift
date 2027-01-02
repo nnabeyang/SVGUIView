@@ -1,7 +1,5 @@
-#if canImport(UIKit)
 public import CoreGraphics
 import Observation
-import UIKit
 
 /// The editing of text in a document that a SwiftUI view shows: the `text` element that a person types into, its
 /// text, the selection, and what an app does with them.
@@ -187,7 +185,7 @@ public final class SVGTextEditing {
   /// - Parameter range: The characters. The range is cut to the text.
   public func select(_ range: Range<Int>) {
     guard let session, session.marked == nil else { return }
-    session.view?.selectedTextRange = TextEditingRange(range.clamped(to: 0..<session.text.count))
+    session.view?.changeSelection(to: range.clamped(to: 0..<session.text.count))
   }
 
   // MARK: - Attributes
@@ -204,7 +202,7 @@ public final class SVGTextEditing {
     access(keyPath: \.styledText)
     access(keyPath: \.typingAttributes)
     if range == nil { access(keyPath: \.selection) }
-    return current?.view?.textAttributes(in: range.map { TextEditingRange($0) }) ?? [:]
+    return current?.view?.textAttributes(ofCharactersIn: range) ?? [:]
   }
 
   /// Sets an attribute of characters, or removes it if the value is `nil`, such as `fill` to `red`.
@@ -218,7 +216,7 @@ public final class SVGTextEditing {
   ///   - value: The value of the attribute, or `nil` to remove it.
   ///   - range: The characters, or `nil` for the selection.
   public func setAttribute(_ name: String, to value: String?, in range: Range<Int>? = nil) {
-    session?.view?.setTextAttribute(name, to: value, in: range.map { TextEditingRange($0) })
+    session?.view?.setTextAttribute(name, to: value, ofCharactersIn: range)
   }
 
   /// Makes the selection bold, or not bold if all of it is, as ⌘B does in a text view.
@@ -306,4 +304,3 @@ public struct SVGTextChange {
   /// characters of the old text.
   public let oldSelection: Range<Int>
 }
-#endif

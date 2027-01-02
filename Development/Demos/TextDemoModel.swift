@@ -1,4 +1,3 @@
-#if canImport(UIKit)
 import SVGUIView
 import SwiftUI
 
@@ -16,8 +15,15 @@ final class TextDemoModel {
   var outlined = true
   /// Whether the picture is narrower, which changes the size of the view.
   var isNarrow = false
+  #if os(macOS)
+  /// What a person does to a text, which the hints say.
+  private static let tap = "Click"
+  #else
+  /// What a person does to a text, which the hints say.
+  private static let tap = "Tap"
+  #endif
   /// What a person can do while no text is edited, or until the edited text changes.
-  private(set) var hint = "Tap to add text, or drag to add a box of text."
+  private(set) var hint = "\(TextDemoModel.tap) to add text, or drag to add a box of text."
   /// Whether the edited text changed since its editing began, so that its count shows.
   private(set) var showsCount = false
   /// The selected text, which the controls change.
@@ -120,6 +126,13 @@ final class TextDemoModel {
     </svg>
     """#
 
+  init() {
+    #if os(macOS)
+    // ⌘B, ⌘I and ⌘U change the selection, as the buttons do.
+    editing.allowsEditingTextAttributes = true
+    #endif
+  }
+
   // MARK: - Selecting
 
   /// The text at a point of the view: a `text` element, or the one of a line that a `tspan` element is.
@@ -174,10 +187,10 @@ final class TextDemoModel {
       read(element)
       hint =
         element.textPath != nil
-        ? "Drag the handle along the path, or tap the text to type."
-        : "Drag or turn the text, drag the handle to wrap it, or tap it to type."
+        ? "Drag the handle along the path, or \(Self.tap.lowercased()) the text to type."
+        : "Drag or turn the text, drag the handle to wrap it, or \(Self.tap.lowercased()) it to type."
     } else {
-      hint = "Tap to add text, drag to add a box of text, or tap a text to select it."
+      hint = "\(Self.tap) to add text, drag to add a box of text, or \(Self.tap.lowercased()) a text to select it."
     }
     updateFrames()
   }
@@ -365,7 +378,7 @@ final class TextDemoModel {
     read(element)
     selectionFrame = nil
     showsCount = false
-    hint = "Type. Tap outside the text to finish."
+    hint = "Type. \(Self.tap) outside the text to finish."
     updateFrames()
   }
 
@@ -674,4 +687,3 @@ struct TextPlace {
     if let text { element.setStyledText(text) }
   }
 }
-#endif

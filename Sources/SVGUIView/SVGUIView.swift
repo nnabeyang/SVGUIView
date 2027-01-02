@@ -394,7 +394,6 @@ public class SVGUIView: _PlatformView {
   public var onLinkTap: ((Link) -> Void)?
   /// The gesture that finds the taps on links and on what begins and ends animations.
   let linkTaps = LinkTapRecognition()
-  #if canImport(UIKit)
   /// The text element that a person types into, and where the caret is, or `nil` if no text is edited.
   var textEditing: TextEditingSession?
   /// The object that the view tells when the editing of text begins, changes the text and ends.
@@ -413,6 +412,7 @@ public class SVGUIView: _PlatformView {
   /// as bold with ⌘B, as `allowsEditingTextAttributes` lets them in a text view. It's `false` by default, and an app
   /// can always change them with ``setTextAttribute(_:to:in:)``.
   public var allowsEditingTextAttributes = false
+  #if canImport(UIKit)
   /// The languages of the words that Replace… of the edit menu offers, first that of the keyboard, which tests
   /// replace.
   var spellingLanguages: () -> [String] = { [] }

@@ -239,7 +239,6 @@ struct SVGViewTests {
     #expect(await isShown(in: first))
   }
 
-  #if canImport(UIKit)
   /// What the views of a test of the editing show, and what their actions hear.
   @MainActor
   @Observable
@@ -389,8 +388,43 @@ struct SVGViewTests {
     events.send(.end(document.createElement("d")))
     #expect(heard.last == "d")
   }
+
+  #if !canImport(UIKit)
+  @Test("the window gives the keys and the clicks to the text that is edited in a SwiftUI view")
+  func typingInWindow() async throws {
+    try await withEditingViews { model, window, settle in
+      #expect(await model.editing.begin(try model.text(0), selecting: 0..<1))
+      model.editing.allowsEditingTextAttributes = true
+      let view = try #require(Self.editor(in: window.root))
+      try window.press("b", keyCode: 11, .command)
+      #expect(model.editing.attributes() == ["font-weight": "bold"])
+      try window.press("x", keyCode: 7)
+      #expect(model.editing.text == "xb")
+      try await settle { model.events.count == 2 }
+      #expect(model.events == ["change ab 0", "change ab 0"])
+      let caret = try #require(model.editing.frame(of: 0..<0))
+      try window.click(view.convert(CGPoint(x: caret.midX, y: caret.midY), to: nil))
+      #expect(model.editing.selection == 0..<0)
+      try window.click(view.convert(CGPoint(x: view.bounds.maxX - 2, y: view.bounds.maxY - 2), to: nil))
+      try await settle { model.editing.element == nil }
+    }
+  }
   #endif
 }
+
+#if !canImport(UIKit)
+extension SVGUIView {
+  /// The characters that the input method composes, or `nil`, as with the property of UIKit.
+  fileprivate var markedTextRange: NSRange? {
+    hasMarkedText() ? markedRange() : nil
+  }
+
+  /// Marks the characters that the input method composes, as with the method of UIKit.
+  fileprivate func setMarkedText(_ text: String, selectedRange: NSRange) {
+    setMarkedText(text, selectedRange: selectedRange, replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+}
+#endif
 
 /// A window that shows a SwiftUI view.
 @MainActor
@@ -437,6 +471,26 @@ struct HostingWindow {
 
   func hide() {
     window.orderOut(nil)
+  }
+
+  /// Presses a key in the window.
+  func press(_ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
+    window.sendEvent(
+      try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+          context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode)))
+  }
+
+  /// Clicks a point of the window.
+  func click(_ point: CGPoint) throws {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      window.sendEvent(
+        try #require(
+          NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    }
   }
   #endif
 }

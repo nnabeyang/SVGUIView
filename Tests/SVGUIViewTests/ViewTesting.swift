@@ -303,3 +303,26 @@ extension NSImage {
   }
 }
 #endif
+
+extension SVGUIView {
+  /// Whether the view gets the keys.
+  var takesKeys: Bool {
+    #if canImport(UIKit)
+    isFirstResponder
+    #else
+    window?.firstResponder === self
+    #endif
+  }
+
+  #if !canImport(UIKit)
+  /// Types characters, as with the method of UIKit.
+  func insertText(_ text: String) {
+    insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+
+  /// Marks the characters that the input method composes, as with the method of UIKit.
+  func setMarkedText(_ text: String, selectedRange: NSRange) {
+    setMarkedText(text, selectedRange: selectedRange, replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+  #endif
+}

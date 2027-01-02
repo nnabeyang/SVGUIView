@@ -264,7 +264,9 @@ actor, as a rendering is, so read it again after changing the text.
 
 ### Typing text
 
-Typing works on iOS only: this API isn't declared on macOS.
+This section describes typing on iOS. On a Mac, a person types with the keys,
+the input method and the mouse instead, and
+<doc:ShowingDocumentsOnMac#Editing-text> lists what differs.
 
 A person types into a `<text>` element of the document as into a text field:
 ``SVGUIView/SVGUIView/beginTextEditing(of:selecting:)`` makes the view the first
