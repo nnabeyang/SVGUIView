@@ -353,15 +353,21 @@ struct TextLayout {
   ///   - paths: The paths that the characters in `<textPath>` elements are laid out along.
   ///   - isVertical: Whether the text is in a vertical writing mode, where the line goes down: the `y` and `dy` of a
   ///     character are along the line, and its `x` and `dx` across it.
-  ///   - uprights: Whether each character stands upright in vertical text, instead of being turned with the line.
+  ///   - goesUp: Whether the vertical line goes up, and is turned counterclockwise.
+  ///   - uprights: Whether each character stands upright in vertical text, instead of being turned with the line, or
+  ///     an empty array if the line is set as a horizontal one and then turned.
   ///   - centralBaselines: How far up the central baseline of the font of each element is, in the user space, which
   ///     the glyphs that stand upright are centered on.
   ///   - lengthAdjustments: The lengths that `textLength` sets, with the descendants before their ancestors.
   init(
     characters: [TextCharacter], line: TextLine, anchors: [TextAnchor], directions: [TextDirection]? = nil,
     baselineOffsets: [CGFloat], textScale: CGFloat, paths: [TextPathLayout] = [], isVertical: Bool = false,
-    uprights: [Bool] = [], centralBaselines: [CGFloat] = [], lengthAdjustments: [TextLengthAdjustment] = []
+    goesUp: Bool = false, uprights: [Bool] = [], centralBaselines: [CGFloat] = [],
+    lengthAdjustments: [TextLengthAdjustment] = []
   ) {
+    // Which way the line goes along its axis, and how far it's turned.
+    let sign: CGFloat = goesUp ? -1 : 1
+    let lineAngle = sign * .pi / 2
     struct LineGlyph {
       let font: CTFont
       let glyph: CGGlyph
@@ -424,7 +430,7 @@ struct TextLayout {
         )
       }
     }
-    if line.movesGlyphs, !isVertical {
+    if line.movesGlyphs, uprights.isEmpty {
       // Core Text gives the positions of the outlines, and advances between them. Each glyph starts where its outline
       // would be without the feature moving it, and advances to the start of the next one.
       struct Shape: Hashable {
@@ -453,7 +459,7 @@ struct TextLayout {
         lineGlyphs[index].placement = placements[index]
       }
     }
-    if isVertical {
+    if !uprights.isEmpty {
       // Down a vertical line, a glyph that stands upright advances by its vertical advance with the spacing after
       // its character, and the glyphs turned with the line keep their places in the line from where they start.
       var pen: CGFloat = 0
@@ -528,15 +534,15 @@ struct TextLayout {
       let entersPath = character.path != nil && character.path != previousPath
       let leavesPath = previousPath != nil && character.path == nil
       // The positions along the line and across it.
-      let (inline, cross) = isVertical ? (character.y, character.x) : (character.x, character.y)
-      let (inlineDelta, crossDelta) = isVertical ? (character.dy, character.dx) : (character.dx, character.dy)
+      let (inline, cross) = isVertical ? (character.y.map { sign * $0 }, character.x) : (character.x, character.y)
+      let (inlineDelta, crossDelta) = isVertical ? (character.dy.map { sign * $0 }, character.dx) : (character.dx, character.dy)
       if entersPath {
         // The characters on a path start at its start, and the position across the line of a character on a path
         // doesn't apply.
         offset = -positions[index]
         pathY = 0
       } else if leavesPath, let previousPath, let pathEnd = paths[previousPath].measure.end {
-        offset = (isVertical ? pathEnd.y : pathEnd.x) - positions[index]
+        offset = (isVertical ? sign * pathEnd.y : pathEnd.x) - positions[index]
         y = isVertical ? pathEnd.x : pathEnd.y
       }
       if let inline { offset = inline - positions[index] }
@@ -628,13 +634,13 @@ struct TextLayout {
       var uprightCenter: CGFloat?
       let scale = CGAffineTransform(scaleX: 1.0 / textScale, y: -1.0 / textScale)
       if isVertical {
-        // The line is turned clockwise, and the baselines move the glyphs left. A glyph that stands upright has its
-        // vertical origin on the central baseline of its element at its start, and Core Text gives it a position
-        // and a font for the vertical forms, which aren't the ones of the line.
+        // The line is turned clockwise, and the baselines move the glyphs left, or the other way around if it goes up.
+        // A glyph that stands upright has its vertical origin on the central baseline of its element at its start, and
+        // Core Text gives it a position and a font for the vertical forms, which aren't the ones of the line.
         let baseline = baselineOffsets[character.owner]
         let line = scale.concatenating(CGAffineTransform(translationX: 0, y: baseline))
-          .concatenating(CGAffineTransform(rotationAngle: .pi / 2))
-        let along = CGAffineTransform(translationX: crosses[glyph.character], y: chunks[chunk].path == nil ? x : 0)
+          .concatenating(CGAffineTransform(rotationAngle: lineAngle))
+        let along = CGAffineTransform(translationX: crosses[glyph.character], y: chunks[chunk].path == nil ? sign * x : 0)
         // `rotate` turns a glyph about the current text position, which is on the line that the baselines move the
         // glyph from, as Chrome and Firefox turn it, instead of about the origin of the glyph.
         let onLine = CGAffineTransform(translationX: 0, y: baseline * textScale)
@@ -666,7 +672,7 @@ struct TextLayout {
         if let pathIndex = chunks[chunk].path {
           // On a path, the line goes along the path, which turns it back.
           let path = paths[pathIndex]
-          let toPath = CGAffineTransform(rotationAngle: -.pi / 2)
+          let toPath = CGAffineTransform(rotationAngle: -lineAngle)
           let middle = path.startOffset + x + stretch * glyph.inlineAdvance / textScale / 2
           guard
             let onPath = Self.place(

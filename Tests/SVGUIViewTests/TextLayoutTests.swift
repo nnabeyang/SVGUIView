@@ -117,6 +117,41 @@ struct TextLayoutTests {
     #expect(turned.start.y >= upright.end.y - 0.01)
   }
 
+  @Test(
+    "the characters of the sideways modes are turned with the line, which goes down or up",
+    arguments: [("sideways-rl", 1), ("sideways-lr", -1)], ["mixed", "upright", "sideways"])
+  func sideways(mode: (name: String, sign: CGFloat), orientation: String) async throws {
+    let view = view(
+      ##"<text id="t" x="350" y="200" style="writing-mode: \##(mode.name); text-orientation: \##(orientation)">あbc</text>"##
+        + ##"<text id="h" x="10" y="100">あbc</text>"##)
+    let layout = try await layout("t", in: view)
+    let horizontal = try await self.layout("h", in: view)
+    try #require(layout.characters.count == 3)
+    for (character, other) in zip(layout.characters, horizontal.characters) {
+      #expect(abs(character.angle - mode.sign * .pi / 2) < 1e-6)
+      // The line is the horizontal one, turned about its start.
+      #expect(isClose(character.start, CGPoint(x: 350, y: 200 + mode.sign * (other.start.x - 10)), tolerance: 0.01))
+      #expect(isClose(character.end, CGPoint(x: 350, y: 200 + mode.sign * (other.end.x - 10)), tolerance: 0.01))
+    }
+  }
+
+  @Test(
+    "the characters of the sideways modes follow a path as horizontal ones do", arguments: ["sideways-rl", "sideways-lr"])
+  func sidewaysOnPath(mode: String) async throws {
+    let view = view(
+      ##"<path id="p" d="M 40 40 L 200 200"/><text id="h"><textPath href="#p">あbc</textPath></text>"##
+        + ##"<text id="t" style="writing-mode: \##(mode)"><textPath href="#p">あbc</textPath></text>"##)
+    let layout = try await layout("t", in: view)
+    let horizontal = try await self.layout("h", in: view)
+    try #require(layout.characters.count == 3)
+    for (character, other) in zip(layout.characters, horizontal.characters) {
+      #expect(character.isRendered)
+      #expect(abs(character.angle - .pi / 4) < 1e-6)
+      #expect(isClose(character.start, other.start, tolerance: 0.01))
+      #expect(isClose(character.end, other.end, tolerance: 0.01))
+    }
+  }
+
   @Test("text-orientation of the style attribute stands Latin letters upright, and an attribute of it doesn't")
   func textOrientation() async throws {
     let view = view(

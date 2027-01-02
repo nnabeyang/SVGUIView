@@ -105,8 +105,9 @@ final class SVGTextElement: ShapeGeometry {
     }
     TextCharacter.carryLaterShifts(in: &characters)
     let owners = owners(of: content)
-    let isVertical = owners[0].style.writingMode != .horizontalTB
-    let uprights = isVertical ? characters.map { Self.isUpright($0, style: owners[$0.owner].style) } : []
+    let writingMode = owners[0].style.writingMode
+    let isVertical = writingMode.isVertical
+    let uprights = writingMode.hasVerticalTypography ? characters.map { Self.isUpright($0, style: owners[$0.owner].style) } : []
     guard
       let line = Self.line(
         of: characters, owners: owners, parents: content.parents, uprights: uprights, context: context)
@@ -131,7 +132,7 @@ final class SVGTextElement: ShapeGeometry {
       characters: characters, line: line, anchors: owners.map(\.style.textAnchor),
       directions: owners.map(\.style.direction),
       baselineOffsets: baselineOffsets(of: content, context: context), textScale: context.textScale,
-      paths: pathLayouts, isVertical: isVertical, uprights: uprights,
+      paths: pathLayouts, isVertical: isVertical, goesUp: writingMode.goesUp, uprights: uprights,
       centralBaselines: isVertical
         ? owners.map { owner in
           Self.usedFont(of: owner.style, context: context).map { Self.position(of: .central, in: $0.font) / context.textScale } ?? 0
@@ -217,7 +218,8 @@ final class SVGTextElement: ShapeGeometry {
     var through = [Int: CGMutablePath]()
     let owners = owners(of: content)
     let decorators = owners + outsideDecorators(context: context)
-    let isVertical = style.writingMode != .horizontalTB
+    // The sideways modes have the lines where horizontal text has them, as browsers draw them.
+    let isVertical = style.writingMode.hasVerticalTypography
     // The glyphs that have one line, with their first glyph and their advance in the coordinates of the line.
     var segments = [(glyph: PlacedGlyph, advance: CGFloat)]()
     for glyph in layout.glyphs {
@@ -342,7 +344,7 @@ final class SVGTextElement: ShapeGeometry {
   /// position of the baseline that it aligns by, minus the sum of the `baseline-shift` of the tspans from the text
   /// to the owner.
   private func baselineOffsets(of content: TextContent, context: any GeometryContext) -> [CGFloat] {
-    let isVertical = style.writingMode != .horizontalTB
+    let isVertical = style.writingMode.isVertical
     let owners = owners(of: content)
     let parents = content.parents
     let textScale = context.textScale
@@ -375,7 +377,8 @@ final class SVGTextElement: ShapeGeometry {
         }
       }
       shifts.append(shift)
-      // Vertical text aligns by its central baseline by default.
+      // Vertical text aligns by its central baseline by default, also where its glyphs are turned with the line: CSS
+      // Inline 3 has the origin of the glyphs of SVG text on it in every vertical writing mode.
       let dominant: TextBaseline =
         isVertical && [.auto, .useScript].contains(style.dominantBaseline) ? .central : style.dominantBaseline.baseline
       let baseline = style.alignmentBaseline.baseline ?? dominant
@@ -574,7 +577,7 @@ final class SVGTextElement: ShapeGeometry {
     var movesGlyphs = false
     // The fonts that Core Text found, in their own sizes, which few elements ask for.
     var adjusted: [CharacterShape?]?
-    if usedFonts.contains(where: { $0?.adjustment != nil }) {
+    if usedFonts.contains(where: { $0?.adjustsFallbacks == true }) {
       adjusted = adjustedShapes(of: characters, in: line, characterOfIndex: characterOfIndex, fonts: usedFonts)
       if let adjusted {
         setText(shapes: adjusted)
@@ -603,8 +606,8 @@ final class SVGTextElement: ShapeGeometry {
       smallCapitals: smallCapitals, movesGlyphs: movesGlyphs)
   }
 
-  /// How the characters are drawn in the fonts that Core Text found for them, which `font-size-adjust` gives other sizes
-  /// than the font of the element, or `nil` if there are none.
+  /// How the characters are drawn in the fonts that Core Text found for them, which `font-size-adjust`, or `size-adjust`
+  /// for the font of the element, gives other sizes than the font of the element, or `nil` if there are none.
   ///
   /// Core Text finds a font in the size of the font of the element, so the letters of the fonts of a line would look as
   /// large as each other only where the fonts have the same metrics.
@@ -706,7 +709,7 @@ final class SVGTextElement: ShapeGeometry {
           return SVGUIFont(
             name: style.fontFamily, size: .medium, weight: style.fontWeight, style: style.fontStyle,
             width: style.fontStretch, synthesisWeight: style.fontSynthesisWeight, synthesisStyle: style.fontSynthesisStyle,
-            sizeAdjust: style.fontSizeAdjust, language: style.language?.tag)
+            sizeAdjust: style.fontSizeAdjust, variationSettings: style.fontVariationSettings, language: style.language?.tag)
         }
       default:
         break

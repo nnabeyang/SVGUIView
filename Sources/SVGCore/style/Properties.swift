@@ -527,6 +527,43 @@ enum FontFeatureSettingsProperty: FontVariantProperty {
   }
 }
 
+/// `font-variation-settings`, the axes of a variable font with their values. It isn't a presentation attribute, as SVG 2
+/// doesn't list it.
+enum FontVariationSettingsProperty: StyleProperty {
+  static let id = PropertyID.fontVariationSettings
+  static let isInherited = true
+  static let initial: [FontVariationSetting] = []
+  static var computed: WritableKeyPath<ComputedStyle, [FontVariationSetting]> & Sendable { \.fontVariationSettings }
+
+  static func accepts(attributeOn _: SVGElementName) -> Bool {
+    false
+  }
+
+  /// Most elements and their parents have no value.
+  static func inherit(in resolver: inout StyleResolver) {
+    guard resolver.style.hasRareValues || resolver.parent.hasRareValues else { return }
+    resolver.style.fontVariationSettings = resolver.parent.fontVariationSettings
+  }
+
+  static func parse(_ text: String, origin _: DeclarationOrigin) -> [FontVariationSetting]? {
+    FontVariationSetting.parse(text)
+  }
+
+  static var isInterpolable: Bool { true }
+
+  /// Settings are interpolated only between lists of the same axes.
+  static func interpolates(_ from: [FontVariationSetting], _ to: [FontVariationSetting], in _: StyleResolver) -> Bool {
+    !from.isEmpty && from.map(\.tag) == to.map(\.tag)
+  }
+
+  static func interpolated(
+    _ from: [FontVariationSetting], _ to: [FontVariationSetting], progress: Double, in resolver: StyleResolver
+  ) -> [FontVariationSetting] {
+    guard interpolates(from, to, in: resolver) else { return discrete(from, to, progress: progress) }
+    return zip(from, to).map { FontVariationSetting(tag: $0.tag, value: $0.value.animated(to: $1.value, progress: progress)) }
+  }
+}
+
 enum WritingModeProperty: StyleProperty {
   static let id = PropertyID.writingMode
   static let isInherited = true
@@ -1655,7 +1692,10 @@ enum FontShorthand {
       FontStyleProperty.self, FontWeightProperty.self, FontStretchProperty.self, FontSizeProperty.self,
       FontFamilyProperty.self,
     ]
-      + FontVariantShorthand.longhands + [FontSizeAdjustProperty.self, FontKerningProperty.self, FontFeatureSettingsProperty.self]
+      + FontVariantShorthand.longhands + [
+        FontSizeAdjustProperty.self, FontKerningProperty.self, FontFeatureSettingsProperty.self,
+        FontVariationSettingsProperty.self,
+      ]
   }
 
   private static let systemFonts: Set<String> = [

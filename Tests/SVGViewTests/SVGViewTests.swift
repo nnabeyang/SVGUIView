@@ -10,8 +10,9 @@ import UIKit
 import AppKit
 #endif
 
+/// The tests run one after another, because the views that they edit share the keyboard.
 @MainActor
-@Suite("SVGView")
+@Suite("SVGView", .serialized)
 struct SVGViewTests {
   /// A document whose size is 200 × 200 points, from its view box.
   nonisolated fileprivate static let document = Data(
@@ -19,17 +20,19 @@ struct SVGViewTests {
       .utf8)
 
   /// Lays out a SwiftUI view in a window and returns the size of the SVGUIView in it, after it shows its data, which
-  /// it parses off the main actor. SwiftUI makes the views of a representable only in a window.
-  private func sizeOfSVGUIView(in rootView: some View) async throws -> CGSize {
+  /// it parses off the main actor, and gets the expected size. SwiftUI makes the views of a representable only in a
+  /// window, and can take the new size of one later than in the next layout.
+  private func sizeOfSVGUIView(in rootView: some View, expected: CGSize) async throws -> CGSize {
     let window = HostingWindow(rootView: rootView)
     defer { window.hide() }
     window.layoutIfNeeded()
     let view = try #require(Self.svgUIView(in: window.root))
-    let deadline = ContinuousClock.now + .seconds(10)
-    while view.data.isEmpty, ContinuousClock.now < deadline {
+    // The limit only catches a size that never comes, also while the machine is busy.
+    let deadline = ContinuousClock.now + .seconds(60)
+    while view.data.isEmpty || view.bounds.size != expected, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
+      window.layoutIfNeeded()
     }
-    window.layoutIfNeeded()
     return view.bounds.size
   }
 
@@ -52,8 +55,10 @@ struct SVGViewTests {
 
   @Test("a view takes the size of a frame smaller or larger than its document", arguments: [CGFloat(80), 150, 300])
   func takesFrameSize(side: CGFloat) async throws {
-    let size = try await sizeOfSVGUIView(in: SVGView(data: Self.document).frame(width: side, height: side))
-    #expect(size == CGSize(width: side, height: side))
+    let expected = CGSize(width: side, height: side)
+    let size = try await sizeOfSVGUIView(
+      in: SVGView(data: Self.document).frame(width: side, height: side), expected: expected)
+    #expect(size == expected)
   }
 
   @Test(
@@ -67,7 +72,7 @@ struct SVGViewTests {
       ),
     ])
   func takesDocumentSizeWithoutProposal(document: Data, expected: CGSize) async throws {
-    let size = try await sizeOfSVGUIView(in: SVGView(data: document).fixedSize())
+    let size = try await sizeOfSVGUIView(in: SVGView(data: document).fixedSize(), expected: expected)
     #expect(size == expected)
   }
 
@@ -301,20 +306,37 @@ struct SVGViewTests {
     return view.subviews.lazy.compactMap(editor(in:)).first
   }
 
+  /// Marks a character after the text of a view, as a keyboard that composes it does.
+  ///
+  /// A Japanese keyboard of iOS 18 removes the characters that it didn't mark itself as it gets ready, from a text view
+  /// too, so this marks the character again until the keyboard leaves it.
+  private func markCharacter(in view: SVGUIView) async throws {
+    let deadline = ContinuousClock.now + .seconds(20)
+    var start = ContinuousClock.now
+    view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+    while ContinuousClock.now < min(start + .milliseconds(300), deadline) {
+      try await Task.sleep(for: .milliseconds(10))
+      if view.markedTextRange == nil {
+        start = ContinuousClock.now
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+      }
+    }
+  }
+
   @Test("a view that disappears tells the change that it commits and the end, once and after the update")
   func disappearingWhileEditing() async throws {
     try await withEditingViews { model, window, settle in
       #expect(await model.editing.begin(try model.text(0)))
       model.view = Self.editor(in: window.root)
-      #expect(model.view != nil)
-      model.view?.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+      try await markCharacter(in: try #require(model.view))
       model.shown = [1]
       try await settle { model.events.count >= 2 }
       #expect(model.events == ["change ab 0", "end abか 0"])
       #expect(model.editing.element == nil)
-      try await settle { model.view == nil }
       // An empty text, which an app removes at the end.
       #expect(await model.editing.begin(try model.text(1)))
+      // UIKit keeps the view that was edited last until the editing of another one, a text view too, on iOS 18.
+      try await settle { model.view == nil }
       model.events = []
       model.shown = []
       try await settle { !model.events.isEmpty }
@@ -327,7 +349,7 @@ struct SVGViewTests {
     try await withEditingViews { model, window, settle in
       #expect(await model.editing.begin(try model.text(0)))
       let view = try #require(Self.editor(in: window.root))
-      view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+      try await markCharacter(in: view)
       for _ in 0..<3 {
         model.updates += 1
         try await Task.sleep(for: .milliseconds(30))
@@ -392,6 +414,11 @@ struct SVGViewTests {
 
 #if !canImport(UIKit)
 extension SVGUIView {
+  /// The characters that the input method composes, or `nil`, as with the property of UIKit.
+  fileprivate var markedTextRange: NSRange? {
+    hasMarkedText() ? markedRange() : nil
+  }
+
   /// Marks the characters that the input method composes, as with the method of UIKit.
   fileprivate func setMarkedText(_ text: String, selectedRange: NSRange) {
     setMarkedText(text, selectedRange: selectedRange, replacementRange: NSRange(location: NSNotFound, length: 0))

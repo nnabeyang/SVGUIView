@@ -13,7 +13,7 @@ final class FirstLetterCascade: Sendable {
   static let properties: Set<PropertyID> = [
     .fontFamily, .fontSize, .fontWeight, .fontStyle, .fontStretch, .fontSynthesisWeight, .fontSynthesisStyle,
     .fontSizeAdjust, .fontSynthesisSmallCaps, .fontKerning, .fontVariantLigatures, .fontVariantCaps,
-    .fontVariantNumeric, .fontVariantEastAsian, .fontVariantPosition, .fontFeatureSettings, .color, .opacity,
+    .fontVariantNumeric, .fontVariantEastAsian, .fontVariantPosition, .fontFeatureSettings, .fontVariationSettings, .color, .opacity,
     .textDecorationLine, .textDecorationStyle, .textDecorationColor, .textDecorationThickness, .textUnderlineOffset,
     .letterSpacing, .wordSpacing, .dominantBaseline, .alignmentBaseline, .baselineShift, .fill, .fillOpacity, .stroke,
     .strokeOpacity, .strokeWidth, .strokeLinecap, .strokeLinejoin, .strokeMiterlimit, .strokeDasharray,

@@ -60,13 +60,13 @@ struct DocumentSnapshotTests {
   @Test("a document that no view shows renders its changes, and the next view still finds them")
   func withoutView() async throws {
     let document = SVGDocument(data: Self.animated)
-    let image = try await document.takeSnapshot(scale: 1)
+    let image = try await document.takeSnapshot(scale: 1, timeoutDuration: patience)
     #expect(image.width == 40 && image.height == 20)
     #expect(try green(of: image) == 0xff)
     document.element(id: "r")?.setAttribute("fill", to: "#008000")
-    #expect(try green(of: try await document.takeSnapshot(scale: 1)) == 0x80)
+    #expect(try green(of: try await document.takeSnapshot(scale: 1, timeoutDuration: patience)) == 0x80)
     // The document fits in another size.
-    let square = try await document.takeSnapshot(size: CGSize(width: 40, height: 40), scale: 1)
+    let square = try await document.takeSnapshot(size: CGSize(width: 40, height: 40), scale: 1, timeoutDuration: patience)
     #expect(try green(of: square, x: 10, y: 20) == 0x80)
     #expect(try green(of: square, x: 10, y: 5) == 0)
     #expect(document.host == nil)
@@ -81,8 +81,8 @@ struct DocumentSnapshotTests {
     view.seek(to: .seconds(6))
     view.document = SVGDocument(data: Data())
     #expect(document.host == nil)
-    #expect(try green(of: try await document.takeSnapshot(scale: 1)) == 0)
-    #expect(try green(of: try await document.takeSnapshot(at: .zero, scale: 1)) == 0xff)
+    #expect(try green(of: try await document.takeSnapshot(scale: 1, timeoutDuration: patience)) == 0)
+    #expect(try green(of: try await document.takeSnapshot(at: .zero, scale: 1, timeoutDuration: patience)) == 0xff)
     #expect(makeView(document).currentTime == .seconds(6))
   }
 

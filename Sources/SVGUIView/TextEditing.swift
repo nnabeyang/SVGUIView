@@ -205,9 +205,11 @@ final class TextEditingSession: NSObject {
   }
 
   /// The angle that the text is turned by in the view, which turns its caret and its selection. The baseline of a
-  /// horizontal line, or the x-axis of the text, goes along it.
+  /// horizontal line, or the x-axis of the text, goes along it. UIKit has the start of a vertical line at its top, so
+  /// a line that goes up is one that goes down, turned by a half turn more.
   var angle: CGFloat {
-    transform.b == 0 && transform.a >= 0 ? 0 : atan2(transform.b, transform.a)
+    let angle = transform.b == 0 && transform.a >= 0 ? 0 : atan2(transform.b, transform.a)
+    return goesUp && !isOnPath ? angle + .pi : angle
   }
 
   /// The angle of the caret, which is the one of the path at the caret for a text on a path.
@@ -229,6 +231,8 @@ final class TextEditingSession: NSObject {
   var cachedEmptyCaret: CaretGeometry?
   /// Whether the lines are vertical, which `writing-mode` decides.
   let isVertical: Bool
+  /// Whether the vertical lines go from the bottom to the top.
+  private let goesUp: Bool
   /// The line under the marked characters.
   let markLayer = CAShapeLayer()
   #if canImport(UIKit)
@@ -299,6 +303,7 @@ final class TextEditingSession: NSObject {
     self.text = Array(text.string)
     attributes = Self.lineFeedsWithoutAttributes(Array(text.string), text.characterAttributes)
     self.isVertical = isVertical
+    goesUp = StyledTextContent.goesUp(element)
     selection = self.text.count..<self.text.count
     super.init()
     markLayer.fillColor = nil
@@ -701,11 +706,11 @@ extension SVGUIView {
     // An empty line is a line after the nearest line with a character, or the position of the text.
     let lineStarts = session.lineStarts
     let line = lineStarts.lastIndex(where: { $0 <= offset }) ?? 0
-    let isRightToLeft = session.isVertical && session.element.computedStyle.property("writing-mode") == "vertical-rl"
+    let linesGoLeft = StyledTextContent.linesGoLeft(session.element)
     func moved(_ point: CGPoint, byLines lines: Int) -> CGPoint {
       let distance = 1.2 * fontSize * CGFloat(lines)
       return session.isVertical
-        ? CGPoint(x: point.x + (isRightToLeft ? -distance : distance), y: point.y)
+        ? CGPoint(x: point.x + (linesGoLeft ? -distance : distance), y: point.y)
         : CGPoint(x: point.x, y: point.y + distance)
     }
     for (other, lineStart) in lineStarts.enumerated() where lineStart < text.count && text[lineStart] != "\n" {

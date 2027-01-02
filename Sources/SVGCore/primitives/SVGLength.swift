@@ -373,25 +373,11 @@ enum SVGLength: Equatable, Sendable {
     case .vi(let value):
       let viewPort = context.viewPort
       let writingMode = context.writingMode ?? .horizontalTB
-      let scale: CGFloat
-      switch writingMode {
-      case .horizontalTB:
-        scale = viewPort.width / 100.0
-      case .verticalLR, .verticalRL:
-        scale = viewPort.height / 100.0
-      }
-      return value * scale
+      return value * (writingMode.isVertical ? viewPort.height : viewPort.width) / 100.0
     case .vb(let value):
       let viewPort = context.viewPort
       let writingMode = context.writingMode ?? .horizontalTB
-      let scale: CGFloat
-      switch writingMode {
-      case .horizontalTB:
-        scale = viewPort.height / 100.0
-      case .verticalLR, .verticalRL:
-        scale = viewPort.width / 100.0
-      }
-      return value * scale
+      return value * (writingMode.isVertical ? viewPort.width : viewPort.height) / 100.0
     case .vmin(let value):
       return value * min(context.viewPort.width, context.viewPort.height) / 100.0
     case .vmax(let value):

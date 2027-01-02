@@ -7,6 +7,7 @@ struct LinkDemo: Hashable {}
 
 /// Shows a document with links and an animation that waits for a click in a list that scrolls: alone, and with a tap
 /// gesture of the app. The counts under each of them tell what a tap does, which the UI tests read.
+/// A button with a document as its label counts its taps too.
 struct LinkDemoView: View {
   @State private var taps = [String: Int]()
   @State private var last = "None"
@@ -25,6 +26,17 @@ struct LinkDemoView: View {
         document("Gesture")
           .onTapGesture { taps["Gesture View", default: 0] += 1 }
         counts("Gesture")
+      }
+      Section("In a button") {
+        Button {
+          taps["Button", default: 0] += 1
+        } label: {
+          SVGView(data: Data(Self.icon.utf8))
+            .frame(height: 60)
+        }
+        .accessibilityIdentifier("Image Button")
+        Text("Button: \(taps["Button", default: 0])")
+          .accessibilityIdentifier("Button Taps")
       }
       Section("To scroll") {
         ForEach(0..<20) { Text("Row \($0)") }
@@ -54,6 +66,14 @@ struct LinkDemoView: View {
         .accessibilityIdentifier("\(name) View")
     }
   }
+
+  /// A document without links, as the image of a button.
+  private static let icon = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">
+      <circle cx="30" cy="30" r="26" fill="royalblue"/>
+      <path d="M30 16v28M16 30h28" stroke="white" stroke-width="6" stroke-linecap="round"/>
+    </svg>
+    """
 
   /// A document whose left third is a link to a page, whose middle is a circle that bounces with a tap and gets an
   /// outline until the next one, and is no link, and whose right third fades in the circle.

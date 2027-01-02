@@ -114,6 +114,16 @@ enum StyledTextContent {
     return writingMode.hasPrefix("vertical") || writingMode.hasPrefix("sideways")
   }
 
+  /// Whether each vertical line of a text is on the left of the one before it, which `writing-mode` decides.
+  static func linesGoLeft(_ text: SVGDocument.Element) -> Bool {
+    (text.computedStyle.property("writing-mode") ?? "").hasSuffix("-rl")
+  }
+
+  /// Whether the vertical lines of a text go from the bottom to the top, which `writing-mode` decides.
+  static func goesUp(_ text: SVGDocument.Element) -> Bool {
+    text.computedStyle.property("writing-mode") == "sideways-lr"
+  }
+
   /// Whether an element is the `tspan` of a run: one without position attributes or child elements.
   private static func isRun(_ element: SVGDocument.Element) -> Bool {
     element.localName == "tspan" && element.children.isEmpty
@@ -273,15 +283,13 @@ enum StyledTextContent {
       let start =
         text.attribute(lineAttribute)?.split(whereSeparator: { $0 == " " || $0 == "," }).first
         .map(String.init) ?? "0"
-      let isRightToLeft = (text.computedStyle.property("writing-mode") ?? "") == "vertical-rl"
-      let advance =
-        isVertical(text) ? (isRightToLeft ? ("dx", "-1.2em") : ("dx", "1.2em")) : ("dy", "1.2em")
+      let advance = lineAdvance(of: text)
       text.textContent = ""
       children = []
       for index in lines.indices {
         let tspan = text.document.createElement("tspan")
         tspan.setAttribute(lineAttribute, to: start)
-        tspan.setAttribute(advance.0, to: index == 0 ? "0" : advance.1)
+        tspan.setAttribute(advance.name, to: index == 0 ? "0" : advance.value)
         try? text.append(tspan)
         children.append(tspan)
       }
@@ -306,10 +314,10 @@ enum StyledTextContent {
   }
 
   /// The attribute that moves each line after the first one, and its value: `dy` for horizontal lines, and `dx` for
-  /// vertical ones, which go to the left in `vertical-rl`.
+  /// vertical ones, which go to the left in `vertical-rl` and `sideways-rl`.
   private static func lineAdvance(of text: SVGDocument.Element) -> (name: String, value: String) {
     guard isVertical(text) else { return ("dy", "1.2em") }
-    return (text.computedStyle.property("writing-mode") ?? "") == "vertical-rl" ? ("dx", "-1.2em") : ("dx", "1.2em")
+    return linesGoLeft(text) ? ("dx", "-1.2em") : ("dx", "1.2em")
   }
 
   /// The first number of the line attribute of a text, where its lines start.

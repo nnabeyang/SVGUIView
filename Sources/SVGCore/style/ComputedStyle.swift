@@ -24,6 +24,7 @@ enum PropertyID: String, CaseIterable, Sendable {
   case fontVariantEastAsian = "font-variant-east-asian"
   case fontVariantPosition = "font-variant-position"
   case fontFeatureSettings = "font-feature-settings"
+  case fontVariationSettings = "font-variation-settings"
   case writingMode = "writing-mode"
   case color
   case fill
@@ -134,6 +135,7 @@ enum PropertyID: String, CaseIterable, Sendable {
     case .fontVariantEastAsian: visitor.visit(FontVariantEastAsianProperty.self)
     case .fontVariantPosition: visitor.visit(FontVariantPositionProperty.self)
     case .fontFeatureSettings: visitor.visit(FontFeatureSettingsProperty.self)
+    case .fontVariationSettings: visitor.visit(FontVariationSettingsProperty.self)
     case .writingMode: visitor.visit(WritingModeProperty.self)
     case .color: visitor.visit(ColorProperty.self)
     case .fill: visitor.visit(FillProperty.self)
@@ -430,6 +432,14 @@ struct ComputedStyle: Sendable, Equatable {
       updateRareValues { $0.fontVariants = newValue }
     }
   }
+  /// The values of the axes of variable fonts that `font-variation-settings` sets.
+  var fontVariationSettings: [FontVariationSetting] {
+    get { rareValues?.values.fontVariationSettings ?? [] }
+    set {
+      guard newValue != fontVariationSettings else { return }
+      updateRareValues { $0.fontVariationSettings = newValue }
+    }
+  }
   /// Whether the element has any of the values that few elements have.
   var hasRareValues: Bool { rareValues != nil }
   /// The values that few elements have, apart from the others, or `nil` if the element has none of them. A style is
@@ -449,13 +459,14 @@ struct ComputedStyle: Sendable, Equatable {
     var fontVariants = FontVariants.initial
     var fontStretch = FontStretchProperty.initial
     var fontSizeAdjust = FontSizeAdjust.none
+    var fontVariationSettings: [FontVariationSetting] = []
 
     /// Whether every value is its initial value.
     var isInitial: Bool {
       motion == .identity && customProperties.isEmpty && inlineSize == .auto && textDecorationStyle == .solid
         && textDecorationColor == .currentColor && textDecorationThickness == .auto && textUnderlineOffset == .auto
         && colorMissing == nil && fontVariants == .initial && fontStretch == FontStretchProperty.initial
-        && fontSizeAdjust == .none
+        && fontSizeAdjust == .none && fontVariationSettings.isEmpty
     }
   }
 
@@ -750,7 +761,8 @@ struct ComputedStyle: Sendable, Equatable {
   var font: SVGUIFont {
     SVGUIFont(
       name: fontFamily, size: fontSize, weight: fontWeight, style: fontStyle, width: fontStretch, synthesisWeight: fontSynthesisWeight,
-      synthesisStyle: fontSynthesisStyle, sizeAdjust: fontSizeAdjust, language: language?.tag)
+      synthesisStyle: fontSynthesisStyle, sizeAdjust: fontSizeAdjust, variationSettings: fontVariationSettings,
+      language: language?.tag)
   }
 
   /// The paint with `currentColor` resolved.
