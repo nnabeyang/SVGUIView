@@ -85,6 +85,21 @@ final class LinkUITests: XCTestCase {
     XCTAssertTrue(waitForText("View: 2", in: "Gesture View"))
   }
 
+  @MainActor
+  func testTappingButtonWithDocument() {
+    let button = app.buttons["Image Button"].firstMatch
+    let count = app.staticTexts["Button Taps"]
+    // The list makes the rows as they come onto the screen.
+    for _ in 0..<5 where !(button.exists && button.isHittable && count.exists && count.isHittable) {
+      app.swipeUp(velocity: .slow)
+    }
+    XCTAssertTrue(waitForText("Button: 0", in: "Button Taps"))
+    for taps in 1...2 {
+      button.tap()
+      XCTAssertTrue(waitForText("Button: \(taps)", in: "Button Taps"))
+    }
+  }
+
   // The places of the links in the document, which fits the height or the width of its view.
   private static let link = CGVector(dx: 0.2, dy: 0.5)
   private static let middle = CGVector(dx: 0.5, dy: 0.5)

@@ -492,6 +492,15 @@ public final class SVGDocument {
   public func takeSnapshot(
     size: CGSize? = nil, at time: Duration? = nil, scale: CGFloat? = nil
   ) async throws(SVGRenderingError) -> CGImage {
+    try await takeSnapshot(
+      size: size, at: time, scale: scale, timeoutDuration: SVGUIViewConfiguration().timeoutDuration)
+  }
+
+  /// Renders the document into an image, with the longest time that the rendering may take if no view shows the
+  /// document. A view has its own in its configuration.
+  func takeSnapshot(
+    size: CGSize? = nil, at time: Duration? = nil, scale: CGFloat? = nil, timeoutDuration: Duration
+  ) async throws(SVGRenderingError) -> CGImage {
     if let host {
       return try await host.snapshot(size: size, at: time, scale: scale)
     }
@@ -500,7 +509,7 @@ public final class SVGDocument {
     let view = SVGUIView()
     view.contentMode = .scaleAspectFit
     view.configuration = SVGUIViewConfiguration(
-      animation: .paused, playsWithReduceMotion: true,
+      timeoutDuration: timeoutDuration, animation: .paused, playsWithReduceMotion: true,
       externalResources: presentation.externalResources ?? view.configuration.externalResources)
     view.document = scratchCopy()
     return try await view.snapshot(size: size, at: time, scale: scale)
