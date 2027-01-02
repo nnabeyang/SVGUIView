@@ -46,7 +46,17 @@ that take a `UITextRange` on iOS take a `Range<Int>` of characters.
   first.
 - The app undoes the changes, as on iOS.
 
-See <doc:ChangingDocuments>.
+<doc:ChangingDocuments#Typing-text> describes the editing. It works as in an
+`NSTextView`, with these differences from it:
+
+- The view doesn't check or correct the spelling, and the selected text can't be
+  dragged to another place.
+- ⌘B, ⌘I and ⌘U work in an app without a Format menu too.
+- ↓ and ↑ that go on over shorter lines return to the place in the line where
+  the caret was before them.
+- ⌘→ in a line that wraps within a word stops before its last character.
+- The keys that insert a separator of lines or paragraphs, such as ⌃Return,
+  insert a line feed.
 
 ### Types of AppKit
 
